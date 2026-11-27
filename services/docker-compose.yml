@@ -109,7 +109,7 @@ services:
   ###########################
 
   postgres:
-    image: "postgres:14.23@sha256:2f439458ab6a57a925825ae14f9d06910e4fe4a41c8d4a0ae06397e65b707e1b"
+    image: "postgres:14.25@sha256:c0e9c0e9bac7e4c1834b698217a03ee5c708de30d313c84a506972de0e24b059"
     init: true
     hostname: "{{.Node.Hostname}}-{{.Task.Slot}}"
     environment:
@@ -176,7 +176,7 @@ services:
       ]
 
   redis:
-    image: "valkey/valkey:7.2@sha256:1bbb912679bea3ec2c1b21af3860beb4397774e9118eddad4ae50d8e97fabb99"
+    image: "valkey/valkey:7.2.16@sha256:edf27a750238c2a8be56d6c365d21930926cfee23385efe88cc6df9df2c911a1"
     init: true
     hostname: "{{.Node.Hostname}}-{{.Task.Slot}}"
     command: [
@@ -189,7 +189,7 @@ services:
         "--loglevel",
         "verbose",
         "--databases",
-        "12",
+        "14",
 
         # Persist mutations in AOF as well.
         "--appendonly",
@@ -257,7 +257,7 @@ services:
   # use fallback routes to return proper 503 (instead of 404)
   # this service must be running at all times
   traefik-config-placeholder:
-    image: busybox:1.35.0
+    image: busybox:1.38.0
     command: sleep infinity
     networks:
       - default
@@ -307,7 +307,7 @@ services:
       retries: 3
 
   traefik:
-    image: "traefik:v3.6.7@sha256:a9890c898f379c1905ee5b28342f6b408dc863f08db2dab20e46c267d1ff463a"
+    image: "traefik:v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17"
     init: true
     hostname: "{{.Node.Hostname}}-{{.Task.Slot}}"
     # https://github.com/traefik/traefik/blob/v3.5.2/docs/content/reference/static-configuration/env-ref.md
@@ -684,6 +684,9 @@ services:
       labels:
         - io.simcore.zone=${TRAEFIK_SIMCORE_ZONE}
         - traefik.http.middlewares.${SWARM_STACK_NAME}_gzip.compress=true
+        # response headers: no referrer leaks across origins, no server version disclosure
+        - traefik.http.middlewares.${SWARM_STACK_NAME}_security_headers.headers.referrerpolicy=strict-origin-when-cross-origin
+        - traefik.http.middlewares.${SWARM_STACK_NAME}_security_headers.headers.customresponseheaders.Server=
         - traefik.enable=true
         - traefik.http.services.${SWARM_STACK_NAME}_static_webserver.loadbalancer.server.port=8000
         - traefik.http.services.${SWARM_STACK_NAME}_static_webserver.loadbalancer.healthcheck.path=/
@@ -695,7 +698,7 @@ services:
         - traefik.http.routers.${SWARM_STACK_NAME}_static_webserver.service=${SWARM_STACK_NAME}_static_webserver
         - traefik.http.routers.${SWARM_STACK_NAME}_static_webserver.entrypoints=http
         - traefik.http.routers.${SWARM_STACK_NAME}_static_webserver.priority=6
-        - traefik.http.routers.${SWARM_STACK_NAME}_static_webserver.middlewares=${SWARM_STACK_NAME}_gzip@swarm,${SWARM_STACK_NAME}_static_webserver_retry
+        - traefik.http.routers.${SWARM_STACK_NAME}_static_webserver.middlewares=${SWARM_STACK_NAME}_gzip@swarm,${SWARM_STACK_NAME}_security_headers@swarm,${SWARM_STACK_NAME}_static_webserver_retry
         # catchall for legacy services (this happens if a backend disappears and a frontend tries to reconnect, the right return value is a 503)
         - traefik.http.routers.${SWARM_STACK_NAME}_legacy_services_catchall.service=${SWARM_STACK_NAME}_legacy_services_catchall
         - traefik.http.routers.${SWARM_STACK_NAME}_legacy_services_catchall.priority=3
@@ -856,6 +859,8 @@ services:
       DIRECTOR_V2_LOGLEVEL: ${DIRECTOR_V2_LOGLEVEL}
       MONITORING_ENABLED: ${MONITORING_ENABLED}
 
+      POSTGRES_MAX_POOLSIZE: ${DIRECTOR_V2_POSTGRES_MAX_POOLSIZE}
+
       R_CLONE_PROVIDER: ${R_CLONE_PROVIDER}
       R_CLONE_SIMCORE_SDK_MOUNT_SETTINGS: ${R_CLONE_SIMCORE_SDK_MOUNT_SETTINGS}
       R_CLONE_SIMCORE_SDK_SYNC_SETTINGS: ${R_CLONE_SIMCORE_SDK_SYNC_SETTINGS}
@@ -1004,6 +1009,8 @@ services:
       LOGIN_REGISTRATION_INVITATION_REQUIRED: ${LOGIN_REGISTRATION_INVITATION_REQUIRED}
       LOGIN_2FA_REQUIRED: ${LOGIN_2FA_REQUIRED}
       LOGIN_2FA_CODE_EXPIRATION_SEC: ${LOGIN_2FA_CODE_EXPIRATION_SEC}
+      LOGIN_2FA_CODE_RESEND_COOLDOWN_SEC: ${LOGIN_2FA_CODE_RESEND_COOLDOWN_SEC}
+      LOGIN_THROTTLE: ${LOGIN_THROTTLE}
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID}
       TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN}
       TWILIO_COUNTRY_CODES_W_ALPHANUMERIC_SID_SUPPORT: ${TWILIO_COUNTRY_CODES_W_ALPHANUMERIC_SID_SUPPORT}
@@ -1085,6 +1092,9 @@ services:
         - traefik.http.middlewares.${SWARM_STACK_NAME}_gzip.compress=true
         # ssl header necessary so that socket.io upgrades correctly from polling to websocket mode. the middleware must be attached to the right connection.
         - traefik.http.middlewares.${SWARM_STACK_NAME_NO_HYPHEN}_sslheader.headers.customrequestheaders.X-Forwarded-Proto=http
+        # response headers: no referrer leaks across origins, no server version disclosure
+        - traefik.http.middlewares.${SWARM_STACK_NAME}_security_headers.headers.referrerpolicy=strict-origin-when-cross-origin
+        - traefik.http.middlewares.${SWARM_STACK_NAME}_security_headers.headers.customresponseheaders.Server=
         - traefik.enable=true
         - traefik.http.services.${SWARM_STACK_NAME}_webserver.loadbalancer.server.port=8080
         - traefik.http.services.${SWARM_STACK_NAME}_webserver.loadbalancer.healthcheck.path=/v0/
@@ -1097,7 +1107,7 @@ services:
         - traefik.http.routers.${SWARM_STACK_NAME}_webserver.rule=(Path(`/`) || Path(`/v0`) || Path(`/socket.io/`) || Path(`/static-frontend-data.json`) || PathRegexp(`^/study/(?P<study_uuid>\b[0-9a-f]{8}\b-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-\b[0-9a-f]{12}\b)`) || Path(`/view`) || Path(`/#/view`) || Path(`/#/error`) || PathPrefix(`/v0/`))
         - traefik.http.routers.${SWARM_STACK_NAME}_webserver.entrypoints=http
         - traefik.http.routers.${SWARM_STACK_NAME}_webserver.priority=6
-        - traefik.http.routers.${SWARM_STACK_NAME}_webserver.middlewares=${SWARM_STACK_NAME}_gzip@swarm, ${SWARM_STACK_NAME_NO_HYPHEN}_sslheader@swarm, ${SWARM_STACK_NAME}_webserver_retry
+        - traefik.http.routers.${SWARM_STACK_NAME}_webserver.middlewares=${SWARM_STACK_NAME}_gzip@swarm, ${SWARM_STACK_NAME_NO_HYPHEN}_sslheader@swarm, ${SWARM_STACK_NAME}_security_headers@swarm, ${SWARM_STACK_NAME}_webserver_retry
         # Create a dedicated sticky service for specific endpoints
         - traefik.http.services.${SWARM_STACK_NAME}_webserver_sticky.loadbalancer.server.port=8080
         - traefik.http.services.${SWARM_STACK_NAME}_webserver_sticky.loadbalancer.healthcheck.path=/v0/
@@ -1121,7 +1131,18 @@ services:
         - traefik.http.routers.${SWARM_STACK_NAME}_webserver_sticky.priority=8
         - traefik.http.routers.${SWARM_STACK_NAME}_webserver_sticky.entrypoints=http
         - traefik.http.routers.${SWARM_STACK_NAME}_webserver_sticky.service=${SWARM_STACK_NAME}_webserver_sticky
-        - traefik.http.routers.${SWARM_STACK_NAME}_webserver_sticky.middlewares=${SWARM_STACK_NAME}_gzip@swarm, ${SWARM_STACK_NAME_NO_HYPHEN}_sslheader@swarm, ${SWARM_STACK_NAME}_webserver_retry
+        - traefik.http.routers.${SWARM_STACK_NAME}_webserver_sticky.middlewares=${SWARM_STACK_NAME}_gzip@swarm, ${SWARM_STACK_NAME_NO_HYPHEN}_sslheader@swarm, ${SWARM_STACK_NAME}_security_headers@swarm, ${SWARM_STACK_NAME}_webserver_retry
+        # login guard: rejects login attempts of emails in back-off, before any password hashing
+        - traefik.http.middlewares.${SWARM_STACK_NAME}_login_guard.forwardauth.address=http://${WB_AUTH_WEBSERVER_HOST}:${WB_AUTH_WEBSERVER_PORT}/v0/auth:login-guard
+        - traefik.http.middlewares.${SWARM_STACK_NAME}_login_guard.forwardauth.forwardBody=true
+        - traefik.http.middlewares.${SWARM_STACK_NAME}_login_guard.forwardauth.maxBodySize=1048576
+        - traefik.http.middlewares.${SWARM_STACK_NAME}_login_guard.forwardauth.preserveRequestMethod=true
+        - traefik.http.middlewares.${SWARM_STACK_NAME}_login_guard.forwardauth.trustForwardHeader=true
+        - traefik.http.routers.${SWARM_STACK_NAME}_webserver_login.rule=Path(`/v0/auth/login`) && Method(`POST`)
+        - traefik.http.routers.${SWARM_STACK_NAME}_webserver_login.service=${SWARM_STACK_NAME}_webserver
+        - traefik.http.routers.${SWARM_STACK_NAME}_webserver_login.entrypoints=http
+        - traefik.http.routers.${SWARM_STACK_NAME}_webserver_login.priority=7
+        - traefik.http.routers.${SWARM_STACK_NAME}_webserver_login.middlewares=${SWARM_STACK_NAME}_gzip@swarm, ${SWARM_STACK_NAME_NO_HYPHEN}_sslheader@swarm, ${SWARM_STACK_NAME}_security_headers@swarm, ${SWARM_STACK_NAME}_login_guard, ${SWARM_STACK_NAME}_webserver_retry
     networks: &webserver_networks
       - default
       - interactive_services_subnet
@@ -1167,6 +1188,7 @@ services:
 
       WEBSERVER_ACTIVITY: ${WB_GC_ACTIVITY}
       WEBSERVER_ANNOUNCEMENTS: ${WB_GC_ANNOUNCEMENTS}
+      WEBSERVER_API_KEYS: ${WB_GC_API_KEYS}
       WEBSERVER_CATALOG: ${WB_GC_CATALOG}
       WEBSERVER_CHATBOT: "null"
       WEBSERVER_CONVERSATIONS: "false"
@@ -1231,10 +1253,12 @@ services:
     environment:
       <<:
         - *postgres_settings
+        - *redis_settings
         - *tracing_open_telemetry_environments
         - *webserver_diagnostics_environments
 
       APP_NAME: "simcore_service_wb_auth"
+      LOGIN_THROTTLE: ${LOGIN_THROTTLE}
       WEBSERVER_APP_FACTORY_NAME: WEBSERVER_AUTHZ_APP_FACTORY
       WEBSERVER_LOGLEVEL: ${WB_AUTH_LOGLEVEL}
 
@@ -1262,6 +1286,7 @@ services:
 
       WEBSERVER_ACTIVITY: "null"
       WEBSERVER_ANNOUNCEMENTS: 0
+      WEBSERVER_API_KEYS: ${WB_AUTH_API_KEYS}
       WEBSERVER_CATALOG: "null"
       WEBSERVER_CHATBOT: "null"
       WEBSERVER_CONVERSATIONS: "false"
@@ -1286,7 +1311,6 @@ services:
       WEBSERVER_PROJECTS: "null"
       WEBSERVER_RABBITMQ: "null"
       WEBSERVER_REALTIME_COLLABORATION: "null"
-      WEBSERVER_REDIS: "null"
       WEBSERVER_RESOURCE_USAGE_TRACKER: "null"
       WEBSERVER_RPC_NAMESPACE: "null"
       WEBSERVER_SCICRUNCH: "null"
@@ -1334,6 +1358,7 @@ services:
       SESSION_SECRET_KEY: ${WEBSERVER_SESSION_SECRET_KEY}
       WEBSERVER_ACTIVITY: ${WB_DB_EL_ACTIVITY}
       WEBSERVER_ANNOUNCEMENTS: ${WB_DB_EL_ANNOUNCEMENTS}
+      WEBSERVER_API_KEYS: ${WB_DB_EL_API_KEYS}
       WEBSERVER_CATALOG: ${WB_DB_EL_CATALOG}
       WEBSERVER_CHATBOT: "null"
       WEBSERVER_CONVERSATIONS: "false"
@@ -1368,10 +1393,7 @@ services:
       RESOURCE_MANAGER_RESOURCE_TTL_S: ${RESOURCE_MANAGER_RESOURCE_TTL_S}
 
     deploy:
-      # NOTE: https://github.com/ITISFoundation/osparc-simcore/pull/4286
-      # NOTE: this MUSTN'T change, or weird things might happen
-      # this will stay until all legacy dynamic services are gone.
-      replicas: 1
+      replicas: 2
     networks:
       - default
 
@@ -1416,6 +1438,7 @@ services:
 
       API_SERVER_BOOT_SERVER_MODE: AS_REST_API_SERVER
       API_SERVER_CHATBOT: ${API_SERVER_CHATBOT:-null}
+      API_SERVER_CHATBOX_USAGE_LIMITS: ${API_SERVER_CHATBOX_USAGE_LIMITS:-null}
       API_SERVER_DEV_FEATURES_ENABLED: ${API_SERVER_DEV_FEATURES_ENABLED}
       API_SERVER_LOCALIZED_MESSAGES_ENABLED: ${API_SERVER_LOCALIZED_MESSAGES_ENABLED}
       API_SERVER_LOG_FILTER_MAPPING: ${LOG_FILTER_MAPPING}
@@ -1514,9 +1537,12 @@ services:
         - *postgres_settings
         - *rabbit_settings
         - *redis_settings
+        - *tracing_open_telemetry_environments
 
       NOTIFICATIONS_BOOT_SERVER_MODE: AS_CELERY_WORKER
+      NOTIFICATIONS_LOGLEVEL: ${NOTIFICATIONS_LOGLEVEL}
       NOTIFICATIONS_SMTP_SETTINGS: ${SMTP_SETTINGS}
+      NOTIFICATIONS_TRACING: ${NOTIFICATIONS_TRACING}
       NOTIFICATIONS_WORKER_NAME: "notifications-worker-{{.Node.Hostname}}-{{.Task.Slot}}-{{.Task.ID}}"
       HEALTHCHECK_MODE: heartbeat
       # See: https://docs.celeryq.dev/en/stable/userguide/tasks.html#Task.rate_limit

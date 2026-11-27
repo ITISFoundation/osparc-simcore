@@ -13,6 +13,7 @@ include $(_MK_DIR)globals.mk
 include $(REPO_BASE_DIR)/scripts/makefiles/help.mk
 include $(REPO_BASE_DIR)/scripts/makefiles/python-lint.mk
 include $(REPO_BASE_DIR)/scripts/makefiles/version.mk
+include $(REPO_BASE_DIR)/scripts/makefiles/utils.mk
 
 
 #
@@ -46,7 +47,6 @@ devenv: ## Build development environment
 github-workflow-job: ## Runs a github workflow job using act locally, run using "make github-workflow-job job=JOB_NAME"
 	# running job "${job}"
 	$(SCRIPTS_DIR)/act.bash ../.. ${job}
-
 
 .PHONY: info
 inf%: ## Displays basic info

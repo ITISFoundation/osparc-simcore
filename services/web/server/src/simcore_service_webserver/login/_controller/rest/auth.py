@@ -8,6 +8,7 @@ from models_library.authentication import TwoFactorAuthenticationMethod
 from pydantic import TypeAdapter
 from servicelib.aiohttp import status
 from servicelib.aiohttp.request_keys import RQT_USERID_KEY
+from servicelib.common_headers import X_FORWARDED_FOR
 from servicelib.logging_utils import log_context
 from simcore_postgres_database.models.users import UserRole
 
@@ -16,7 +17,7 @@ from ....locale import get_locale_or_none, translate_message
 from ....products import products_web
 from ....products.models import Product
 from ....security import security_web
-from ....session.access_policies import (
+from ....session.access_policies_web import (
     on_success_grant_session_access_to,
     session_access_required,
 )
@@ -24,7 +25,7 @@ from ....user_preferences import user_preferences_service
 from ....user_preferences.models import TwoFAFrontendUserPreference
 from ....web_requests_validation import parse_request_body_as
 from ....web_utils import envelope_response, flash_response
-from ... import _auth_service, _login_service, _security_service, _twofa_service
+from ... import _auth_service, _login_service, _login_throttle_service, _security_service, _twofa_service
 from ...constants import (
     CODE_2FA_EMAIL_CODE_REQUIRED,
     CODE_2FA_SMS_CODE_REQUIRED,
@@ -42,6 +43,7 @@ from ...constants import (
 from ...decorators import login_required
 from ...settings import LoginSettingsForProduct, get_plugin_settings
 from ._rest_exceptions import handle_rest_requests_exceptions
+from ._session_trusted_identity import clear_pending_2fa_email, get_trusted_login_email, set_pending_2fa_email
 from .auth_schemas import LoginBody, LoginTwoFactorAuthBody, LogoutBody
 
 log = logging.getLogger(__name__)
@@ -74,21 +76,23 @@ async def login(request: web.Request):
     login_data = await parse_request_body_as(LoginBody, request)
 
     # Authenticate user and verify access to the product
-    user = await _auth_service.get_user_or_none(request.app, email=login_data.email)
-
-    user = _auth_service.check_not_null_user(user)
-
-    user = await _auth_service.check_authorized_user_credentials(
+    user = await _auth_service.authenticate_user(
         request.app,
-        user,
+        email=login_data.email,
         password=login_data.password.get_secret_value(),
         product=product,
+        client_ip=_login_throttle_service.parse_client_ip(
+            request.headers.get(X_FORWARDED_FOR), settings=settings.LOGIN_THROTTLE
+        ),
     )
     await _auth_service.check_authorized_user_in_product(request.app, user_email=user["email"], product=product)
 
     # Check if user role allows skipping 2FA or if 2FA is not required
     skip_2fa = UserRole(user["role"]) == UserRole.TESTER
     if skip_2fa or not settings.LOGIN_2FA_REQUIRED:
+        # an abandoned earlier login may have left a pending email: drop it so
+        # that it cannot shadow this authenticated account
+        await clear_pending_2fa_email(request)
         return await _security_service.login_granted_response(request, user=user)
 
     # 2FA login process continuation
@@ -114,10 +118,16 @@ async def login(request: web.Request):
         )
 
     if user_2fa_authentication_method == TwoFactorAuthenticationMethod.DISABLED:
+        # this account logs in with a single factor, so no pending email may be left around
+        await clear_pending_2fa_email(request)
         return await _security_service.login_granted_response(request, user=user)
 
-    # Check phone for SMS authentication
-    if user_2fa_authentication_method == TwoFactorAuthenticationMethod.SMS and not user["phone"]:
+    phone_registration_allowed = (
+        user_2fa_authentication_method == TwoFactorAuthenticationMethod.SMS and not user["phone"]
+    )
+    await set_pending_2fa_email(request, email=user["email"], phone_registration_allowed=phone_registration_allowed)
+
+    if phone_registration_allowed:
         return envelope_response(
             # LoginNextPage
             {
@@ -202,7 +212,11 @@ async def login(request: web.Request):
 )
 @handle_rest_requests_exceptions
 async def login_2fa(request: web.Request):
-    """Login (continuation): Submits 2FA code"""
+    """Login (continuation): Submits 2FA code
+
+    The code is validated against the account whose login is pending in this
+    session (see _trusted_identity), not against the body's email.
+    """
     product: Product = products_web.get_current_product(request)
     settings: LoginSettingsForProduct = get_plugin_settings(request.app, product_name=product.name)
     if not settings.LOGIN_2FA_REQUIRED:
@@ -210,24 +224,25 @@ async def login_2fa(request: web.Request):
             text=user_message("2FA login is not available"),
         )
 
-    # validates input params
     login_2fa_ = await parse_request_body_as(LoginTwoFactorAuthBody, request)
 
-    # validates code
-    if not await _twofa_service.has_2fa_code(request.app, login_2fa_.email):
-        raise web.HTTPUnauthorized(text=MSG_WRONG_2FA_CODE__EXPIRED)
-    if not await _twofa_service.verify_2fa_code(
-        request.app, user_email=login_2fa_.email, code=login_2fa_.code.get_secret_value()
+    trusted = await get_trusted_login_email(request, unauthorized_reason=MSG_UNAUTHORIZED_LOGIN_2FA)
+
+    # validates code, consuming a trial of the stored generation
+    trial = await _twofa_service.check_2fa_code(
+        request.app, user_email=trusted.email, code=login_2fa_.code.get_secret_value()
+    )
+    if trial in (
+        _twofa_service.TrialOutcome.NO_CODE,
+        _twofa_service.TrialOutcome.TRIALS_EXHAUSTED,
     ):
+        raise web.HTTPUnauthorized(text=MSG_WRONG_2FA_CODE__EXPIRED)
+    if trial is _twofa_service.TrialOutcome.INVALID:
         raise web.HTTPUnauthorized(text=MSG_WRONG_2FA_CODE__INVALID)
 
-    user = _auth_service.check_not_null_user(await _auth_service.get_user_or_none(request.app, email=login_2fa_.email))
+    user = _auth_service.check_not_null_user(await _auth_service.get_user_or_none(request.app, email=trusted.email))
 
-    # NOTE: a privilege user should not have called this entrypoint
-    assert UserRole(user["role"]) <= UserRole.USER  # nosec
-
-    # dispose since code was used
-    await _twofa_service.delete_2fa_code(request.app, login_2fa_.email)
+    await clear_pending_2fa_email(request)
 
     return await _security_service.login_granted_response(request, user=user)
 
@@ -252,5 +267,6 @@ async def logout(request: web.Request) -> web.Response:
         response = flash_response(translate_message(MSG_LOGGED_OUT, request), "INFO")
         await _login_service.notify_user_logout(request.app, user_id, logout_.client_session_id)
         await security_web.forget_identity(request, response)
+        await clear_pending_2fa_email(request)
 
         return response

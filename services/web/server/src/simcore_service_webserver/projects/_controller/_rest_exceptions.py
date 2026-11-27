@@ -42,6 +42,8 @@ from ..exceptions import (
     ProjectInvalidRightsError,
     ProjectInvalidUsageError,
     ProjectNodeRequiredInputsNotSetError,
+    ProjectNodeResourcesInvalidError,
+    ProjectNodeResourcesSetByPricingUnitError,
     ProjectNotFoundError,
     ProjectStartsTooManyDynamicNodesError,
     ProjectTooManyNodesError,
@@ -51,6 +53,7 @@ from ..exceptions import (
     ProjectWalletPendingTransactionError,
     WrongTagIdsInQueryError,
 )
+from ..rest_exceptions import _PROJECT_PRODUCT_MISMATCH_ERRORS
 
 _logger = logging.getLogger(__name__)
 
@@ -79,6 +82,19 @@ _NODE_ERRORS: ExceptionToHttpErrorMap = {
     ProjectNodeRequiredInputsNotSetError: HttpErrorInfo(
         status.HTTP_409_CONFLICT,
         user_message("Required input values for this project node have not been set.", _version=1),
+    ),
+    ProjectNodeResourcesSetByPricingUnitError: HttpErrorInfo(
+        status.HTTP_409_CONFLICT,
+        user_message(
+            "The resources of this node are defined by its selected pricing unit and cannot be changed manually.",
+            _version=1,
+        ),
+    ),
+    # NOTE: renders the error's own message (e.g. which EC2 types were invalid),
+    # same as the explicit handling in nodes_rest for the manual-resources endpoint
+    ProjectNodeResourcesInvalidError: HttpErrorInfo(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        user_message("{message}", _version=1),
     ),
 }
 
@@ -284,6 +300,7 @@ _ERRORS = [
     _OTHER_ERRORS,
     _PRICING_ERRORS,
     _PROJECT_ERRORS,
+    _PROJECT_PRODUCT_MISMATCH_ERRORS,
     _WALLET_ERRORS,
     _WORKSPACE_ERRORS,
 ]
@@ -304,7 +321,6 @@ def _assert_duplicate():
 assert _assert_duplicate()  # nosec
 
 _TO_HTTP_ERROR_MAP: ExceptionToHttpErrorMap = {k: v for dikt in _ERRORS for k, v in dikt.items()}
-
 
 _handlers: ExceptionHandlersMap = {
     **catalog_exceptions_handlers_map,

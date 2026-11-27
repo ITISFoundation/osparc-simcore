@@ -3,7 +3,11 @@
   "info": {
     "title": "simcore-service-webserver",
     "description": "Main service with an interface (http-API & websockets) to the web front-end",
-    "version": "0.91.0"
+    "license": {
+      "name": "MIT",
+      "url": "https://github.com/ITISFoundation/osparc-simcore/blob/master/LICENSE"
+    },
+    "version": "0.92.0"
   },
   "servers": [
     {
@@ -105,6 +109,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope_Log_"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
                 }
               }
             }
@@ -248,6 +272,26 @@
           },
           "401": {
             "description": "unauthorized reset due to invalid token code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -400,6 +444,51 @@
         }
       }
     },
+    "/v0/auth:login-guard": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Login Guard",
+        "description": "checks whether a login attempt is allowed for the email, i.e. not in back-off after repeated failures",
+        "operationId": "auth_login_guard",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v0/auth/reset-password": {
       "post": {
         "tags": [
@@ -489,6 +578,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "new password is shorter than the minimum length",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            }
           }
         }
       }
@@ -543,7 +642,7 @@
             }
           },
           "422": {
-            "description": "current password is invalid",
+            "description": "current password is invalid or new password is shorter than the minimum length",
             "content": {
               "application/json": {
                 "schema": {
@@ -4756,7 +4855,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_dict_Annotated_str__StringConstraints___ImageResources__"
+                  "$ref": "#/components/schemas/Envelope_ServiceResourcesDict_"
                 }
               }
             }
@@ -4991,6 +5090,12 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Insufficient access rights on the project"
+          },
+          "404": {
+            "description": "Project not found"
           }
         }
       }
@@ -5049,6 +5154,9 @@
           "402": {
             "description": "Insufficient credits to run computation"
           },
+          "403": {
+            "description": "Insufficient access rights on the project"
+          },
           "404": {
             "description": "Project/wallet/pricing/cluster details were not found"
           },
@@ -5084,6 +5192,12 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Insufficient access rights on the project"
+          },
+          "404": {
+            "description": "Project not found"
           }
         }
       }
@@ -7989,16 +8103,6 @@
             },
             "description": "Conflict"
           },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -8008,6 +8112,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "402": {
             "content": {
@@ -8215,16 +8329,6 @@
             },
             "description": "Conflict"
           },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -8234,6 +8338,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "402": {
             "content": {
@@ -8317,16 +8431,6 @@
             },
             "description": "Conflict"
           },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -8336,6 +8440,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "402": {
             "content": {
@@ -8420,16 +8534,6 @@
             },
             "description": "Conflict"
           },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -8439,6 +8543,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "402": {
             "content": {
@@ -8524,16 +8638,6 @@
             },
             "description": "Conflict"
           },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -8543,6 +8647,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "402": {
             "content": {
@@ -8618,16 +8732,6 @@
             },
             "description": "Conflict"
           },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -8637,6 +8741,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "402": {
             "content": {
@@ -8721,16 +8835,6 @@
             },
             "description": "Conflict"
           },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -8740,6 +8844,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "402": {
             "content": {
@@ -8921,16 +9035,6 @@
             },
             "description": "Conflict"
           },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -8940,6 +9044,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "402": {
             "content": {
@@ -9024,16 +9138,6 @@
             },
             "description": "Conflict"
           },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -9043,6 +9147,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "402": {
             "content": {
@@ -10317,7 +10431,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_dict_Annotated_str__StringConstraints___ImageResources__"
+                  "$ref": "#/components/schemas/Envelope_ServiceResourcesDict_"
                 }
               }
             }
@@ -10357,6 +10471,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "description": "Resources reserved/limited per running container of a service",
                 "title": " New"
               }
             }
@@ -10368,7 +10483,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_dict_Annotated_str__StringConstraints___ImageResources__"
+                  "$ref": "#/components/schemas/Envelope_ServiceResourcesDict_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ProjectNodeResourcesSetByPricingUnitError: the node's resources are defined by its linked pricing unit and cannot be set manually",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
                 }
               }
             }
@@ -11135,8 +11260,7 @@
                   "exclusiveMaximum": 0.0
                 },
                 {
-                  "type": "string",
-                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                  "type": "string"
                 }
               ],
               "title": "Amount"
@@ -12880,8 +13004,8 @@
               }
             }
           },
-          "503": {
-            "description": "Service Unavailable",
+          "422": {
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -12890,8 +13014,8 @@
               }
             }
           },
-          "422": {
-            "description": "Unprocessable Content",
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -12987,16 +13111,6 @@
               }
             }
           },
-          "503": {
-            "description": "Trash service error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            }
-          },
           "422": {
             "content": {
               "application/json": {
@@ -13006,6 +13120,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "description": "Trash service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            }
           },
           "402": {
             "content": {
@@ -13084,16 +13208,6 @@
             },
             "description": "Conflict"
           },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -13103,6 +13217,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "402": {
             "content": {
@@ -13177,9 +13301,6 @@
           "409": {
             "description": "One or more projects in the folder are in use and cannot be trashed"
           },
-          "503": {
-            "description": "Trash service error"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -13189,6 +13310,9 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "description": "Trash service error"
           },
           "402": {
             "content": {
@@ -13267,16 +13391,6 @@
             },
             "description": "Conflict"
           },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -13286,6 +13400,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "402": {
             "content": {
@@ -13360,9 +13484,6 @@
           "409": {
             "description": "One or more projects in the workspace are in use and cannot be trashed"
           },
-          "503": {
-            "description": "Trash service error"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -13372,6 +13493,9 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "description": "Trash service error"
           },
           "402": {
             "content": {
@@ -13450,16 +13574,6 @@
             },
             "description": "Conflict"
           },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -13469,6 +13583,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "402": {
             "content": {
@@ -14445,11 +14569,15 @@
         "properties": {
           "form": {
             "additionalProperties": true,
+            "propertyNames": {
+              "maxLength": 200
+            },
             "type": "object",
             "title": "Form"
           },
           "captcha": {
             "type": "string",
+            "maxLength": 200,
             "title": "Captcha"
           }
         },
@@ -15959,8 +16087,7 @@
           "osparcCredits": {
             "anyOf": [
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -16297,8 +16424,7 @@
           "osparcCredits": {
             "anyOf": [
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -16326,11 +16452,13 @@
         "properties": {
           "serviceKey": {
             "type": "string",
+            "maxLength": 200,
             "pattern": "^simcore/services/((comp|dynamic|frontend))/([a-z0-9][a-z0-9_.-]*/)*([a-z0-9-_]+[a-z0-9])$",
             "title": "Servicekey"
           },
           "serviceVersion": {
             "type": "string",
+            "maxLength": 200,
             "pattern": "^(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(0|[1-9]\\d*|\\d*[-a-zA-Z][-\\da-zA-Z]*)(\\.(0|[1-9]\\d*|\\d*[-a-zA-Z][-\\da-zA-Z]*))*)?(\\+[-\\da-zA-Z]+(\\.[-\\da-zA-Z-]+)*)?$",
             "title": "Serviceversion"
           }
@@ -16627,10 +16755,12 @@
         "properties": {
           "displayName": {
             "type": "string",
+            "maxLength": 200,
             "title": "Displayname"
           },
           "description": {
             "type": "string",
+            "maxLength": 200,
             "title": "Description"
           },
           "classification": {
@@ -16638,6 +16768,7 @@
           },
           "pricingPlanKey": {
             "type": "string",
+            "maxLength": 200,
             "title": "Pricingplankey"
           }
         },
@@ -16654,6 +16785,7 @@
         "properties": {
           "unitName": {
             "type": "string",
+            "maxLength": 200,
             "title": "Unitname"
           },
           "unitExtraInfo": {
@@ -16680,14 +16812,14 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "string"
               }
             ],
             "title": "Costperunit"
           },
           "comment": {
             "type": "string",
+            "maxLength": 200,
             "title": "Comment"
           }
         },
@@ -16747,8 +16879,7 @@
                 "exclusiveMinimum": 0.0
               },
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "string"
               }
             ],
             "title": "Pricedollars"
@@ -18430,6 +18561,31 @@
         "type": "object",
         "title": "Envelope[ServicePricingPlanGet]"
       },
+      "Envelope_ServiceResourcesDict_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceResourcesDict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[ServiceResourcesDict]"
+      },
       "Envelope_StatusDiagnosticsGet_": {
         "properties": {
           "data": {
@@ -18939,32 +19095,6 @@
         },
         "type": "object",
         "title": "Envelope[_ProjectNodePreview]"
-      },
-      "Envelope_dict_Annotated_str__StringConstraints___ImageResources__": {
-        "properties": {
-          "data": {
-            "anyOf": [
-              {
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data"
-          },
-          "error": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          }
-        },
-        "type": "object",
-        "title": "Envelope[dict[Annotated[str, StringConstraints], ImageResources]]"
       },
       "Envelope_dict_NewType__FunctionGroupAccessRightsGet__": {
         "properties": {
@@ -20974,21 +21104,18 @@
           },
           "minBalanceInCredits": {
             "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Minbalanceincredits",
             "description": "Minimum balance in credits that triggers an auto-recharge [Read only]"
           },
           "topUpAmountInUsd": {
             "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Topupamountinusd",
             "description": "Amount in USD paid when auto-recharge condition is satisfied"
           },
           "monthlyLimitInUsd": {
             "anyOf": [
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -21768,7 +21895,6 @@
           },
           "pricingUnitCost": {
             "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Pricingunitcost"
           },
           "startAt": {
@@ -23903,7 +24029,6 @@
         "properties": {
           "osparc_credits": {
             "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Osparc Credits"
           },
           "service_key": {
@@ -23913,7 +24038,6 @@
           },
           "running_time_in_hours": {
             "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Running Time In Hours"
           }
         },
@@ -24724,7 +24848,6 @@
           },
           "priceDollars": {
             "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Pricedollars"
           },
           "walletId": {
@@ -24732,7 +24855,6 @@
           },
           "osparcCredits": {
             "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Osparccredits"
           },
           "comment": {
@@ -25282,7 +25404,6 @@
           },
           "currentCostPerUnit": {
             "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Currentcostperunit"
           },
           "default": {
@@ -25312,8 +25433,7 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "string"
               }
             ],
             "title": "Cost Per Unit"
@@ -25354,7 +25474,6 @@
           },
           "currentCostPerUnit": {
             "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Currentcostperunit"
           },
           "default": {
@@ -25483,8 +25602,7 @@
           "creditsPerUsd": {
             "anyOf": [
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -27186,8 +27304,7 @@
                 "minimum": 0.0
               },
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "string"
               }
             ],
             "title": "Topupamountinusd"
@@ -27199,8 +27316,7 @@
                 "minimum": 0.0
               },
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -28123,6 +28239,10 @@
         ],
         "title": "ServiceRelease"
       },
+      "ServiceResourcesDict": {
+        "type": "object",
+        "description": "Resources reserved/limited per running container of a service"
+      },
       "ServiceRunGet": {
         "properties": {
           "service_run_id": {
@@ -28228,8 +28348,7 @@
           "credit_cost": {
             "anyOf": [
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -29436,10 +29555,12 @@
         "properties": {
           "displayName": {
             "type": "string",
+            "maxLength": 200,
             "title": "Displayname"
           },
           "description": {
             "type": "string",
+            "maxLength": 200,
             "title": "Description"
           },
           "isActive": {
@@ -29459,6 +29580,7 @@
         "properties": {
           "unitName": {
             "type": "string",
+            "maxLength": 200,
             "title": "Unitname"
           },
           "unitExtraInfo": {
@@ -30057,6 +30179,9 @@
           },
           "extras": {
             "additionalProperties": true,
+            "propertyNames": {
+              "maxLength": 200
+            },
             "type": "object",
             "title": "Extras",
             "description": "Keeps extra information provided in the request form."
@@ -30480,7 +30605,6 @@
           },
           "availableCredits": {
             "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Availablecredits"
           }
         },
@@ -30922,11 +31046,16 @@
         "properties": {
           "source": {
             "$ref": "#/components/schemas/_ItisVipRestData"
+          },
+          "isHiddenOnMarket": {
+            "type": "boolean",
+            "title": "Ishiddenonmarket"
           }
         },
         "type": "object",
         "required": [
-          "source"
+          "source",
+          "isHiddenOnMarket"
         ],
         "title": "_ItisVipResourceRestData"
       },

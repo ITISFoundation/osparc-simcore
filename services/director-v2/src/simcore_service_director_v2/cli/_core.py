@@ -7,7 +7,7 @@ from enum import StrEnum
 import typer
 from fastapi import FastAPI, status
 from fastapi_lifespan_manager import LifespanManager
-from httpx import AsyncClient, HTTPError
+from httpx2 import AsyncClient, HTTPError
 from models_library.api_schemas_directorv2.dynamic_services import DynamicServiceGet
 from models_library.projects import ProjectID
 from models_library.projects_nodes_io import NodeID, NodeIDStr
@@ -92,8 +92,8 @@ async def async_project_save_state(project_id: ProjectID, save_attempts: int) ->
     async with _initialized_app() as app:
         projects_repository: ProjectsRepository = get_repository(app, ProjectsRepository)
         projects_nodes_repository: ProjectsNodesRepository = get_repository(app, ProjectsNodesRepository)
-        project_at_db = await projects_repository.get(project_id)
-        workbench = await projects_nodes_repository.get_all(project_id)
+        project_at_db = await projects_repository.get(project_id=project_id)
+        workbench = await projects_nodes_repository.get_all(project_id=project_id)
 
         typer.echo(f"Saving project '{project_at_db.uuid}' - '{project_at_db.name}'")
         nodes_failed_to_save: list[NodeIDStr] = []
@@ -159,7 +159,7 @@ async def _get_dy_service_state(client: AsyncClient, node_uuid: NodeIDStr) -> Dy
         return None
 
     result_dict = result.json()
-    return DynamicServiceGet(**(result_dict.get("data", result_dict)))
+    return TypeAdapter(DynamicServiceGet).validate_python(result_dict.get("data", result_dict))
 
 
 async def _to_render_data(
@@ -224,8 +224,8 @@ async def _get_nodes_render_data(
     projects_repository: ProjectsRepository = get_repository(app, ProjectsRepository)
     projects_nodes_repository: ProjectsNodesRepository = get_repository(app, ProjectsNodesRepository)
 
-    await projects_repository.get(project_id)
-    workbench = await projects_nodes_repository.get_all(project_id)
+    await projects_repository.get(project_id=project_id)
+    workbench = await projects_nodes_repository.get_all(project_id=project_id)
 
     render_data: list[RenderData] = []
     async with AsyncClient(verify=get_shared_ssl_context()) as client:

@@ -15,6 +15,7 @@ asgi_lifespan
 coverage
 docker
 faker
+filelock
 jsonref
 pytest
 pytest-asyncio
@@ -26,7 +27,7 @@ pytest-sugar
 python-dotenv
 python-socketio[asyncio_client]
 respx
-sqlalchemy[mypy]
+sqlalchemy[mypy,postgresql_psycopgbinary]
 types-aiofiles
 types-PyYAML
 types-python-jose

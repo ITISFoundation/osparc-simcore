@@ -1,20 +1,14 @@
 # pylint: disable=unused-argument
 # pylint: disable=redefined-outer-name
 
+import json
 import re
 from pathlib import Path
 
 import pytest
 
-# Single source of truth for the uv version: requirements/UV_VERSION
-#
-# The version is pinned exactly due to https://github.com/astral-sh/uv/issues/21692
-# (uv 0.12.14 rejects wheels carrying a .data payload when the install destination
-# is a symlink, e.g. /usr/local/man in python:* images -> blosc fails to install).
-# Unpin (or update the file) once fixed upstream.
-
 UV_VERSION_DOCKER_PATTERN = re.compile(r'ARG UV_VERSION="?([\d][\d\.]*)"?')
-# captures a literal pinned version (e.g. "0.12.13") in the 'version:' input that
+# captures a literal pinned version (e.g. "0.12.23") in the 'version:' input that
 # immediately follows an astral-sh/setup-uv step; expression-based values like
 # ${{ steps.uv-version.outputs.version }} do not match (they resolve from the file)
 SETUP_UV_VERSION_PATTERN = re.compile(
@@ -83,3 +77,31 @@ def test_all_workflows_have_the_same_uv_version(osparc_simcore_root_dir: Path, e
             " Update it to match requirements/UV_VERSION"
             " or resolve the version from that file with a 'resolve uv version' step."
         )
+
+
+def test_renovate_installs_the_same_uv_version(renovate_constraints: dict[str, str], expected_uv_version: str):
+    assert renovate_constraints["uv"] == expected_uv_version, (
+        f"Expected uv {expected_uv_version} in the constraints of .renovaterc.jsonc,"
+        f" got {renovate_constraints['uv']}. Update it to match requirements/UV_VERSION."
+    )
+
+
+def test_renovate_tracks_its_installed_uv_version(osparc_simcore_root_dir: Path, expected_uv_version: str):
+    config_path = osparc_simcore_root_dir / ".renovaterc.jsonc"
+    config_text = config_path.read_text()
+    config = json.loads(re.sub(r"^\s*//.*$", "", config_text, flags=re.MULTILINE))
+    manager = next(
+        (
+            custom_manager
+            for custom_manager in config["customManagers"]
+            if custom_manager["depNameTemplate"] == "uv"
+            and any(re.fullmatch(pattern[1:-1], config_path.name) for pattern in custom_manager["managerFilePatterns"])
+        ),
+        None,
+    )
+
+    assert manager is not None, "Renovate must track its uv constraint as an updateable dependency."
+    match_string = manager["matchStrings"][0].replace("(?<currentValue>", "(?P<currentValue>")
+    match = re.search(match_string, config_text)
+    assert match is not None
+    assert match["currentValue"] == expected_uv_version

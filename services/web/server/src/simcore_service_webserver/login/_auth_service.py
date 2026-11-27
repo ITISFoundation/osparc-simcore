@@ -1,3 +1,7 @@
+import asyncio
+import contextlib
+import functools
+import secrets
 from datetime import datetime
 from typing import TypedDict
 
@@ -12,9 +16,20 @@ from ..db.plugin import get_asyncpg_engine
 from ..groups.groups_service import is_user_by_email_in_group
 from ..products.models import Product
 from ..security import security_service
-from . import _login_service
+from . import _login_service, _login_throttle_service
 from .constants import MSG_UNKNOWN_EMAIL
-from .errors import WrongPasswordError
+from .errors import WeakPasswordError, WrongPasswordError
+from .settings import LoginSettingsForProduct, get_plugin_settings
+
+
+@functools.cache
+def _get_dummy_password_hash() -> str:
+    return security_service.encrypt_password(secrets.token_urlsafe(16))
+
+
+def _verify_against_dummy_hash(password: str) -> None:
+    # approximates the wrong-password cost for unknown emails
+    security_service.check_password(password, _get_dummy_password_hash())
 
 
 class UserInfoDict(TypedDict):
@@ -69,11 +84,12 @@ async def create_user(
 ) -> UserInfoDict:
     asyncpg_engine = get_asyncpg_engine(app)
     repo = UsersRepo(asyncpg_engine)
+    password_hash = await asyncio.to_thread(security_service.encrypt_password, password)
     async with transaction_context(asyncpg_engine) as conn:
         user_row = await repo.new_user(
             conn,
             email=email,
-            password_hash=security_service.encrypt_password(password),
+            password_hash=password_hash,
             status=status_upon_creation,
             expires_at=expires_at,
         )
@@ -110,26 +126,83 @@ async def check_authorized_user_credentials(
     """
 
     Raises:
-        WrongPasswordError: when password is invalid
+        WrongPasswordError: when password is invalid or the user does not exist
         web.HTTPUnauthorized: 401
 
     Returns:
         user info dict
     """
 
-    user = check_not_null_user(user)
+    if user is None:
+        await asyncio.to_thread(_verify_against_dummy_hash, password)
+        raise WrongPasswordError(user_id=None, product_name=product.name)
 
+    repo = UsersRepo(get_asyncpg_engine(app))
+
+    password_hash = await repo.get_password_hash(user_id=user["id"])
+    if not await asyncio.to_thread(security_service.check_password, password, password_hash):
+        raise WrongPasswordError(user_id=user["id"], product_name=product.name)
+
+    # only after the password check, to not reveal the account state
     _login_service.validate_user_access(
         user_status=user["status"],
         user_role=user["role"],
         support_email=product.support_email,
     )
 
-    repo = UsersRepo(get_asyncpg_engine(app))
-
-    if not security_service.check_password(password, password_hash=await repo.get_password_hash(user_id=user["id"])):
-        raise WrongPasswordError(user_id=user["id"], product_name=product.name)
+    if security_service.password_needs_rehash(password_hash):
+        await repo.update_user_password_hash_if_unchanged(
+            user_id=user["id"],
+            expected_password_hash=password_hash,
+            new_password_hash=await asyncio.to_thread(security_service.encrypt_password, password),
+        )
     return user
+
+
+async def authenticate_user(
+    app: web.Application,
+    *,
+    email: str,
+    password: str,
+    product: Product,
+    client_ip: _login_throttle_service.ClientIP | None = None,
+) -> UserInfoDict:
+    """Checks login credentials, with exponential back-off after repeated failures per email
+
+    Clients in LOGIN_THROTTLE_TRUSTED_NETWORKS are never blocked nor counted, and their
+    successful logins still clear the counters of the email
+
+    Raises:
+        LoginThrottledError: while the email is in back-off
+        LoginThrottleUnavailableError: if the throttle storage fails
+        WrongPasswordError: when the password is invalid or the user does not exist
+        web.HTTPUnauthorized: 401
+    """
+    throttle_settings = get_plugin_settings(app, product_name=product.name).LOGIN_THROTTLE
+    is_trusted = _login_throttle_service.is_trusted_client(client_ip, settings=throttle_settings)
+    attempt_lock = (
+        contextlib.nullcontext() if is_trusted else _login_throttle_service.exclusive_login_attempt(app, email=email)
+    )
+
+    async with attempt_lock:
+        if not is_trusted:
+            await _login_throttle_service.raise_if_login_throttled(app, email=email)
+
+        user = await get_user_or_none(app, email=email)
+        try:
+            user = await check_authorized_user_credentials(app, user, password=password, product=product)
+        except WrongPasswordError:
+            if not is_trusted:
+                await _login_throttle_service.register_failed_login(
+                    app,
+                    email=email,
+                    user_id=user["id"] if user else None,
+                    settings=throttle_settings,
+                )
+            raise
+
+        await _login_throttle_service.clear_failed_logins(app, email=email)
+        return user
 
 
 async def check_authorized_user_in_product(
@@ -152,6 +225,11 @@ async def check_authorized_user_in_product(
         app, user_email=user_email, group_id=product_group_id
     ):
         raise web.HTTPUnauthorized(text=MSG_UNKNOWN_EMAIL)
+
+
+def check_password_length_or_raise(new_password: str, settings: LoginSettingsForProduct) -> None:
+    if len(new_password) < settings.LOGIN_PASSWORD_MIN_LENGTH:
+        raise WeakPasswordError(LOGIN_PASSWORD_MIN_LENGTH=settings.LOGIN_PASSWORD_MIN_LENGTH)
 
 
 async def update_user_password(
@@ -178,9 +256,9 @@ async def update_user_password(
         current_password_hash = await repo.get_password_hash(user_id=user_id)
 
         # Verify current password
-        if not security_service.check_password(current_password, current_password_hash):
+        if not await asyncio.to_thread(security_service.check_password, current_password, current_password_hash):
             raise WrongPasswordError(user_id=user_id)
 
     # Encrypt new password and update
-    new_password_hash = security_service.encrypt_password(new_password)
+    new_password_hash = await asyncio.to_thread(security_service.encrypt_password, new_password)
     await repo.update_user_password_hash(user_id=user_id, password_hash=new_password_hash)

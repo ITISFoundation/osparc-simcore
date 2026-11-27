@@ -84,6 +84,9 @@ target/
 
 # dotenv
 .env
+.env.local
+.env.local.tmp
+.env.tmp
 
 # virtualenv
 .venv27
@@ -103,6 +106,9 @@ ENV/
 
 # mypy
 .mypy_cache/
+
+# lychee link checker cache
+.lycheecache
 
 # node
 # Dependency directories
@@ -129,10 +135,15 @@ services/docker-compose.stack.*.yml
 *ignore*
 !.dockerignore
 !.gitignore
+# agent hook configuration and scripts are tracked code, not secrets
+!.github/hooks/**
+.github/hooks/**/__pycache__/
+.github/hooks/**/*.pyc
 
 # Any generated output folder (e.g. codegen, build, ...)
 out/
 **/tmp/
+.tmp
 
 # See .vscode-template
 pytest.ini
@@ -205,3 +216,8 @@ repo*.config*
 .copilot/skills/graphify/references/query.md
 .copilot/skills/graphify/references/transcribe.md
 .copilot/skills/graphify/references/update.md
+
+
+# temporary folders used by agents within workspace
+.tmp
+.scratch

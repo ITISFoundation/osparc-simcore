@@ -135,7 +135,7 @@ async def test_new_user(asyncpg_engine: AsyncEngine, faker: Faker, clean_users_d
         "email": faker.email(),
         "password_hash": "foo",
         "status": UserStatus.ACTIVE,
-        "expires_at": datetime.now(tz=UTC).replace(tzinfo=None),
+        "expires_at": datetime.now(tz=UTC),
     }
     repo = UsersRepo(asyncpg_engine)
     new_user = await repo.new_user(**data)
@@ -162,7 +162,7 @@ async def test_trial_accounts(asyncpg_engine: AsyncEngine, clean_users_db_table:
     EXPIRATION_INTERVAL = timedelta(minutes=5)
 
     # creates trial user
-    client_now = datetime.now(tz=UTC).replace(tzinfo=None)
+    client_now = datetime.now(tz=UTC)
     async with transaction_context(asyncpg_engine) as connection:
         user_id: int | None = await connection.scalar(
             users.insert()
@@ -246,7 +246,7 @@ def test_users_secrets_migration_upgrade_downgrade(sync_engine_with_migration: s
         # Ensure the users_secrets table does NOT exist yet
         with pytest.raises(sqlalchemy.exc.ProgrammingError) as exc_info:
             conn.execute(sa.select(sa.func.count()).select_from(sa.table("users_secrets"))).scalar()
-        assert "psycopg2.errors.UndefinedTable" in f"{exc_info.value}"
+        assert "psycopg.errors.UndefinedTable" in f"{exc_info.value}"
         conn.rollback()
 
         # INSERT users with password hashes (emulates data in-place before migration)
@@ -314,7 +314,7 @@ def test_users_secrets_migration_upgrade_downgrade(sync_engine_with_migration: s
         # Verify password_hash column is removed from users table
         with pytest.raises(sqlalchemy.exc.ProgrammingError) as exc_info:
             conn.execute(sa.text("SELECT password_hash FROM users"))
-        assert "psycopg2.errors.UndefinedColumn" in f"{exc_info.value}"
+        assert "psycopg.errors.UndefinedColumn" in f"{exc_info.value}"
         conn.rollback()
 
     # MIGRATE DOWNGRADE: this should move password hashes back to users
@@ -324,7 +324,7 @@ def test_users_secrets_migration_upgrade_downgrade(sync_engine_with_migration: s
         # Verify users_secrets table no longer exists
         with pytest.raises(sqlalchemy.exc.ProgrammingError) as exc_info:
             conn.execute(sa.text("SELECT COUNT(*) FROM users_secrets")).scalar()
-        assert "psycopg2.errors.UndefinedTable" in f"{exc_info.value}"
+        assert "psycopg.errors.UndefinedTable" in f"{exc_info.value}"
         conn.rollback()
 
         # Verify password hashes are back in users table

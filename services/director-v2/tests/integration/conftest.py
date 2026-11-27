@@ -7,7 +7,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 import sqlalchemy as sa
 from models_library.api_schemas_directorv2.computations import ComputationGet
@@ -30,6 +30,15 @@ from yarl import URL
 def mock_env(mock_env: EnvVarsDict, s3_storage_settings_envs: EnvVarsDict) -> EnvVarsDict:
     # overwrite to add s3-storage real settings
     return mock_env
+
+
+@pytest.fixture(scope="module")
+def postgres_db(postgres_live_stack_db: sa.engine.Engine) -> sa.engine.Engine:
+    """Shadows the template-clone `postgres_db` from `pytest_simcore.postgres_service`
+    with the in-place + teardown-reset variant required by live-stack integration
+    tests, see `pytest_simcore.postgres_live_stack_service`.
+    """
+    return postgres_live_stack_db
 
 
 @pytest.fixture
@@ -76,12 +85,12 @@ COMPUTATION_URL: str = "v2/computations"
 
 @pytest.fixture
 async def create_pipeline(
-    async_client: httpx.AsyncClient,
+    async_client: httpx2.AsyncClient,
 ) -> AsyncIterator[Callable[..., Awaitable[ComputationGet]]]:
     created_comp_tasks: list[tuple[UserID, ComputationGet]] = []
 
     async def _creator(
-        client: httpx.AsyncClient,
+        client: httpx2.AsyncClient,
         *,
         project_uuid: ProjectID,
         user_id: UserID,
@@ -112,13 +121,13 @@ async def create_pipeline(
     yield _creator
 
     # cleanup the pipelines
-    responses: list[httpx.Response] = await asyncio.gather(
+    responses: list[httpx2.Response] = await asyncio.gather(
         *(
             async_client.request("DELETE", f"{task.url}", json={"user_id": user_id, "force": True})
             for user_id, task in created_comp_tasks
         )
     )
-    assert all(isinstance(r.raise_for_status(), httpx.Response) for r in responses)
+    assert all(isinstance(r.raise_for_status(), httpx2.Response) for r in responses)
 
 
 @pytest.fixture
@@ -144,12 +153,12 @@ async def wait_for_catalog_service(
         assert len(catalog_endpoint) == 1, f"no catalog service found! {services_endpoint=}"
         catalog_endpoint = catalog_endpoint[0][1]
         print(f"--> found catalog endpoint at {catalog_endpoint=}")
-        client = httpx.AsyncClient()
+        client = httpx2.AsyncClient()
 
         @retry(
             wait=wait_fixed(1),
             stop=stop_after_delay(60),
-            retry=retry_if_exception_type(AssertionError) | retry_if_exception_type(httpx.HTTPError),
+            retry=retry_if_exception_type(AssertionError) | retry_if_exception_type(httpx2.HTTPError),
         )
         async def _ensure_catalog_services_answers() -> None:
             print("--> checking catalog is up and ready...")

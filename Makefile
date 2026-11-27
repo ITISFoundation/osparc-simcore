@@ -13,6 +13,8 @@ SHELL := /bin/bash
 .SHELLFLAGS := -o errexit -o pipefail -c
 MAKE_C := $(MAKE) --no-print-directory --directory
 
+include ./scripts/makefiles/utils.mk
+
 # Operating system
 ifeq ($(filter Windows_NT,$(OS)),)
 IS_WSL  := $(if $(findstring Microsoft,$(shell uname -a)),WSL,)
@@ -131,17 +133,6 @@ S3_ENDPOINT := http://$(get_my_ip):9001
 export S3_ENDPOINT
 endif
 
-# Check that given variables are set and all have non-empty values,
-# die with an error otherwise.
-#
-# Params:
-#   1. Variable name(s) to test.
-#   2. (optional) Error message to print.
-guard-%:
-	@ if [ "${${*}}" = "" ]; then \
-		echo "Environment variable $* not set"; \
-		exit 1; \
-	fi
 
 # Check that given variables are set and all have non-empty values,
 # exit with an error otherwise.
@@ -379,14 +370,14 @@ printf "%.$${TableWidth}s\n" "$$separator";\
 printf "$$rows" "oSparc platform" "http://$(get_my_ip).nip.io:9081";\
 printf "$$rows" "oSparc public API doc" "http://$(get_my_ip).nip.io:8006/dev/doc";\
 printf "$$rows" "oSparc web API doc" "http://$(get_my_ip).nip.io:9081/dev/doc";\
+printf "$$rows" "Buggregator" "http://$(get_my_ip).nip.io:8025";\
 printf "$$rows" "Dask Dashboard" "http://$(get_my_ip).nip.io:8787";\
 printf "$$rows" "Dy-scheduler Dashboard" "http://$(get_my_ip).nip.io:8012";\
 printf "$$rows" "Flower" "http://$(get_my_ip).nip.io:5555";\
 printf "$$rows" "Docker Registry" "http://$${REGISTRY_URL}/v2/_catalog" $${REGISTRY_USER} $${REGISTRY_PW};\
 printf "$$rows" "Invitations" "http://$(get_my_ip).nip.io:8008/dev/doc" $${INVITATIONS_USERNAME} $${INVITATIONS_PASSWORD};\
 printf "$$rows" "Jaeger" "http://$(get_my_ip).nip.io:16686";\
-printf "$$rows" "Mailpit" "http://$(get_my_ip).nip.io:8025";\
-printf "$$rows" "Payments" "http://$(get_my_ip).nip.io:8011/dev/doc" $${PAYMENTS_USERNAME} $${PAYMENTS_PASSWORD};\
+printf "$$rows" "Payments" "http://$(get_my_ip).nip.io:8011/doc" $${PAYMENTS_USERNAME} $${PAYMENTS_PASSWORD};\
 printf "$$rows" "Portainer" "http://$(get_my_ip).nip.io:9000" admin adminadmin;\
 printf "$$rows" "Postgres DB" "http://$(get_my_ip).nip.io:18080/?pgsql=postgres&username="$${POSTGRES_USER}"&db="$${POSTGRES_DB}"&ns=public" $${POSTGRES_USER} $${POSTGRES_PASSWORD};\
 printf "$$rows" "Rabbit Dashboard" "http://$(get_my_ip).nip.io:15672" admin adminadmin;\
@@ -618,7 +609,10 @@ pull-externals: ## pulls non-simcore external images defined in docker-compose.y
 
 # Single source of truth for the uv version (see requirements/UV_VERSION for the pinning note).
 # tests/environment-setup/test_used_uv.py verifies all other references stay in sync.
-UV_VERSION := $(shell cat requirements/UV_VERSION)
+# exported so docker buildx bake interpolates it into the base image builds
+# (services/docker-compose-build.yml); requirements/UV_VERSION is hashed into
+# BASE_TAG by ci/helpers/compute_base_image_tag.bash
+export UV_VERSION := $(shell cat requirements/UV_VERSION)
 
 .check-uv-installed:
 		@echo "Checking if 'uv' is installed..."
@@ -640,11 +634,15 @@ UV_VERSION := $(shell cat requirements/UV_VERSION)
 	@echo "# upgrading tools to latest version in" && $@/bin/python --version
 	@uv pip list --python $@
 
-devenv: .venv test_python_version .vscode/settings.json .vscode/launch.json .vscode/mcp.json ## create a development environment (configs, virtual-env, hooks, ...)
+devenv: .venv test_python_version .vscode/settings.json .vscode/launch.json ## create a development environment (configs, virtual-env, hooks, ...)
 	@uv pip --quiet install --python $< --requirements requirements/devenv.txt
-	# Installing pre-commit hooks in current .git repo
-	@$</bin/pre-commit install
+	@uv pip --quiet uninstall --python $< pre-commit 2>/dev/null || true
+	# Installing pre-commit hooks. All worktrees share them, so the hook runs a per-user
+	# pre-commit (uv tool) instead of the .venv of the worktree that installed it
+	@uv tool install --quiet --upgrade --force pre-commit
+	@"$$(uv tool dir --bin)/pre-commit" install
 	@echo "To activate the venv, execute 'source .venv/bin/activate'"
+	@echo "Optional: clone .env.local.example to .env.local to override .env-devel values on this machine"
 
 
 devenv-all: devenv ## sets up extra development tools (everything else besides python)
@@ -663,10 +661,34 @@ node_modules: package.json
 nodenv: node_modules ## builds node_modules local environ (TODO)
 
 
-.env: .env-devel ## creates .env file from defaults in .env-devel
-	$(if $(wildcard $@), \
-	@echo "WARNING #####  $< is newer than $@ ####"; diff -uN $@ $<; false;,\
-	@echo "WARNING ##### $@ does not exist, cloning $< as $@ ############"; cp $< $@)
+# .env is generated: .env-devel holds the tracked defaults and .env.local (git-ignored,
+# see .env.local.example) is appended last so its values win. Only keys already present in
+# .env-devel may be overridden there, since some tests read .env-devel directly.
+# The phony prerequisite re-runs this recipe on every make: a deleted .env.local would
+# otherwise leave its values behind in the previously generated .env. The file is rewritten
+# only when the composition differs, so dependents do not rebuild needlessly.
+.PHONY: _force-env
+_force-env: ;
+
+.env: .env-devel $(wildcard .env.local) _force-env ## creates .env from .env-devel plus .env.local
+	@tmp=${@}.tmp; \
+	echo '# generated by make from .env-devel and .env.local - do not edit, do not commit' > $$tmp; \
+	cat .env-devel >> $$tmp; \
+	if [ -f .env.local ]; then \
+		echo '' >> $$tmp; \
+		echo '# --- local overrides (.env.local) ---' >> $$tmp; \
+		cat .env.local >> $$tmp; \
+	fi; \
+	if [ ! -f $@ ]; then \
+		mv $$tmp $@; \
+		echo "WARNING ##### $@ created from $<"; \
+		[ -f .env.local ] || echo "WARNING ##### no .env.local: clone .env.local.example to override values on this machine"; \
+	elif cmp -s $$tmp $@; then \
+		rm -f $$tmp; \
+	else \
+		mv $$tmp $@; \
+		echo "WARNING ##### $@ regenerated: hand edits here are lost, put them in .env.local"; \
+	fi
 
 
 .vscode/%.json:
@@ -792,6 +814,13 @@ rm-registry: ## remove the registry and changes to host/file
 	-@docker rm --force $(LOCAL_REGISTRY_HOSTNAME)
 	-@docker volume rm $(LOCAL_REGISTRY_VOLUME)
 
+	# removing the entries local-registry added to .env.local
+	@if [ -f .env.local ]; then \
+		grep -vxF -e 'REGISTRY_AUTH=False' -e 'REGISTRY_SSL=False' -e 'REGISTRY_PATH=$(LOCAL_REGISTRY_HOSTNAME):5000' -e 'REGISTRY_URL=$(get_my_ip):5000' -e 'DIRECTOR_REGISTRY_CACHING=False' -e 'CATALOG_BACKGROUND_TASK_REST_TIME=1' .env.local > .env.local.tmp; rc=$$?; \
+		if [ $$rc -le 1 ]; then mv .env.local.tmp .env.local; echo '.env.local: local-registry entries removed'; \
+		else rm -f .env.local.tmp; echo 'WARNING: could not clean .env.local'; fi; \
+	fi
+
 local-registry: .env ## creates a local docker registry and configure simcore to use it (NOTE: needs admin rights)
 	@command -v jq >/dev/null 2>&1 || { echo "jq missing; install jq first"; exit 1; }
 	@$(if $(shell grep "127.0.0.1 $(LOCAL_REGISTRY_HOSTNAME)" /etc/hosts),,\
@@ -829,13 +858,14 @@ local-registry: .env ## creates a local docker registry and configure simcore to
 							--name $(LOCAL_REGISTRY_HOSTNAME) \
 							registry:3)
 
-	# WARNING: environment file .env is now setup to use local registry on port 5000 without any security (take care!)...
-	@grep -qxF 'REGISTRY_AUTH=False' .env || echo REGISTRY_AUTH=False >> .env
-	@grep -qxF 'REGISTRY_SSL=False' .env || echo REGISTRY_SSL=False >> .env
-	@grep -qxF 'REGISTRY_PATH=$(LOCAL_REGISTRY_HOSTNAME):5000' .env || echo REGISTRY_PATH=$(LOCAL_REGISTRY_HOSTNAME):5000 >> .env
-	@grep -qxF 'REGISTRY_URL=$(get_my_ip):5000' .env || echo REGISTRY_URL=$(get_my_ip):5000 >> .env
-	@grep -qxF 'DIRECTOR_REGISTRY_CACHING=False' .env || echo DIRECTOR_REGISTRY_CACHING=False >> .env
-	@grep -qxF 'CATALOG_BACKGROUND_TASK_REST_TIME=1' .env || echo CATALOG_BACKGROUND_TASK_REST_TIME=1 >> .env
+	# WARNING: .env.local is now setup to use the local registry on port 5000 without any security (take care!)...
+	# the next make run folds it into .env
+	@grep -qxF 'REGISTRY_AUTH=False' .env.local 2>/dev/null || echo REGISTRY_AUTH=False >> .env.local
+	@grep -qxF 'REGISTRY_SSL=False' .env.local 2>/dev/null || echo REGISTRY_SSL=False >> .env.local
+	@grep -qxF 'REGISTRY_PATH=$(LOCAL_REGISTRY_HOSTNAME):5000' .env.local 2>/dev/null || echo REGISTRY_PATH=$(LOCAL_REGISTRY_HOSTNAME):5000 >> .env.local
+	@grep -qxF 'REGISTRY_URL=$(get_my_ip):5000' .env.local 2>/dev/null || echo REGISTRY_URL=$(get_my_ip):5000 >> .env.local
+	@grep -qxF 'DIRECTOR_REGISTRY_CACHING=False' .env.local 2>/dev/null || echo DIRECTOR_REGISTRY_CACHING=False >> .env.local
+	@grep -qxF 'CATALOG_BACKGROUND_TASK_REST_TIME=1' .env.local 2>/dev/null || echo CATALOG_BACKGROUND_TASK_REST_TIME=1 >> .env.local
 	@echo listing images currently in registry...
 	# local registry set in $(LOCAL_REGISTRY_HOSTNAME):5000
 	# images currently in registry:
@@ -924,7 +954,8 @@ endif
 
 .PHONY: clean clean-images clean-venv clean-all clean-more
 
-_git_clean_args := -dx --force --exclude=.vscode --exclude=TODO.md --exclude=.venv --exclude=.python-version --exclude="*keep*"
+# .env.local holds this machine's overrides (possibly credentials): never clean it
+_git_clean_args := -dx --force --exclude=.vscode --exclude=TODO.md --exclude=.venv --exclude=.python-version --exclude=.env.local --exclude="*keep*"
 _running_containers = $(shell docker ps -aq)
 
 .check-clean:
@@ -938,7 +969,7 @@ clean-venv: devenv ## Purges .venv into original configuration
 	@uv pip list
 
 clean-hooks: ## Uninstalls git pre-commit hooks
-	@-pre-commit uninstall 2> /dev/null || rm .git/hooks/pre-commit
+	@-"$$(uv tool dir --bin)/pre-commit" uninstall 2> /dev/null || rm -f "$$(git rev-parse --git-common-dir)/hooks/pre-commit"
 
 clean: .check-clean ## cleans all unversioned files in project and temp files create by this makefile
 	# Cleaning unversioned

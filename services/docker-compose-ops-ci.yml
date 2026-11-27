@@ -23,12 +23,14 @@ services:
     # S3-compatible object storage (https://rustfs.com). The image runs as
     # non-root UID/GID 10001; the named volume inherits /data's ownership
     # from the image at creation time.
-    image: rustfs/rustfs:1.0.0@sha256:ba0a1b53e36f321c0d46f3867104abef169f7bc59c467c664ddac87e7ddc9a8b
+    image: rustfs/rustfs:1.0.6@sha256:0dff1515b3c52b5ce8c5df2263420c7f93ae1c5d07cca79e19e57cff86b84c85
     init: true
     environment:
       RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?access_key_required}
       RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?secret_key_required}
       RUSTFS_CONSOLE_ENABLE: "false"
+      # presigned links are fetched cross-origin by the browser, RustFS sends no CORS headers without this
+      RUSTFS_CORS_ALLOWED_ORIGINS: "*"
     ports:
       - "9001:9000" # S3 API (host port kept from the previous minio service)
     volumes:

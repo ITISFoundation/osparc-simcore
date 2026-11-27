@@ -32,7 +32,7 @@ from tenacity.stop import stop_after_delay
 from tenacity.wait import wait_exponential
 
 from . import exceptions
-from .storage_endpoint import get_base_url, get_basic_auth
+from .storage_endpoint import get_base_url, get_basic_auth_headers
 
 _logger = logging.getLogger(__name__)
 
@@ -58,7 +58,7 @@ def handle_client_exception[**P, R](
                 raise exceptions.StorageInvalidCallError(msg) from err
             if status.HTTP_500_INTERNAL_SERVER_ERROR > err.status >= status.HTTP_400_BAD_REQUEST:
                 raise exceptions.StorageInvalidCallError(err.message) from err
-            if err.status > status.HTTP_500_INTERNAL_SERVER_ERROR:
+            if err.status >= status.HTTP_500_INTERNAL_SERVER_ERROR:
                 raise exceptions.StorageServerIssueError(err.message) from err
         except ClientConnectionError as err:
             msg = f"{err}"
@@ -87,7 +87,8 @@ def _after_log(log: logging.Logger) -> Callable[[RetryCallState], None]:
 
 
 def _session_method(session: ClientSession, method: str, url: str, **kwargs) -> RequestContextManager:
-    return session.request(method, url, auth=get_basic_auth(), **kwargs)
+    headers = {**(kwargs.pop("headers", None) or {}), **get_basic_auth_headers()}
+    return session.request(method, url, headers=headers, **kwargs)
 
 
 @asynccontextmanager

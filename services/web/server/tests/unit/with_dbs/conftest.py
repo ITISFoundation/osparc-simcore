@@ -4,8 +4,8 @@
 # pylint: disable=too-many-arguments
 # pylint: disable=protected-access
 
+import contextlib
 import random
-import sys
 import textwrap
 import uuid
 from collections.abc import (
@@ -19,15 +19,13 @@ from collections.abc import (
 from copy import deepcopy
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 from unittest import mock
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
-import redis
 import redis.asyncio as aioredis
-import simcore_postgres_database.cli as pg_cli
 import sqlalchemy as sa
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -43,20 +41,20 @@ from models_library.progress_bar import ProgressReport
 from models_library.services_enums import ServiceState
 from models_library.users import UserID
 from pydantic import ByteSize, TypeAdapter
-from pytest_docker.plugin import Services
 from pytest_mock import MockerFixture, MockType
-from pytest_simcore.helpers import postgres_tools
 from pytest_simcore.helpers.faker_factories import random_product
 from pytest_simcore.helpers.monkeypatch_envs import setenvs_from_dict
 from pytest_simcore.helpers.typing_env import EnvVarsDict
+from pytest_simcore.helpers.valkey_tools import flush_databases
 from pytest_simcore.helpers.webserver_parametrizations import MockedStorageSubsystem
 from pytest_simcore.helpers.webserver_projects import NewProject
 from pytest_simcore.helpers.webserver_users import UserInfoDict
-from redis import Redis
 from servicelib import tracing
 from servicelib.rabbitmq import RabbitMQRPCClient
 from servicelib.rabbitmq.rpc_interfaces.webserver.v1 import WebServerRpcClient
+from settings_library.rabbit import RabbitSettings
 from settings_library.redis import RedisDatabase, RedisSettings
+from simcore_postgres_database.models.groups import GroupType, groups
 from simcore_postgres_database.models.groups_extra_properties import (
     groups_extra_properties,
 )
@@ -83,12 +81,7 @@ from simcore_service_webserver.statics._constants import (
     FRONTEND_APP_DEFAULT,
     FRONTEND_APPS_AVAILABLE,
 )
-from sqlalchemy import exc as sql_exceptions
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
-
-CURRENT_DIR = Path(sys.argv[0] if __name__ == "__main__" else __file__).resolve().parent
-
-# DEPLOYED SERVICES FOR TESTSUITE SESSION -----------------------------------
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 @pytest.fixture(autouse=True)
@@ -98,29 +91,6 @@ def disable_swagger_doc_generation(monkeypatch: pytest.MonkeyPatch, osparc_simco
     """
     monkeypatch.setenv("REST_SWAGGER_API_DOC_ENABLED", "0")
     monkeypatch.setenv("WEBSERVER_GARBAGE_COLLECTOR", "null")
-
-
-@pytest.fixture(scope="session")
-def docker_compose_env(default_app_cfg: AppConfigDict) -> Iterator[pytest.MonkeyPatch]:
-    postgres_cfg = default_app_cfg["db"]["postgres"]
-    redis_cfg = default_app_cfg["resource_manager"]["redis"]
-
-    # docker-compose reads these environs
-    with pytest.MonkeyPatch().context() as patcher:
-        patcher.setenv("TEST_POSTGRES_DB", postgres_cfg["database"])
-        patcher.setenv("TEST_POSTGRES_USER", postgres_cfg["user"])
-        patcher.setenv("TEST_POSTGRES_PASSWORD", postgres_cfg["password"])
-        # Redis
-        patcher.setenv("TEST_REDIS_PASSWORD", redis_cfg["password"])
-        yield patcher
-
-
-@pytest.fixture(scope="session")
-def docker_compose_file(docker_compose_env: pytest.MonkeyPatch) -> str:
-    """Overrides pytest-docker fixture"""
-    compose_path = CURRENT_DIR / "docker-compose-devel.yml"
-    assert compose_path.exists()
-    return f"{compose_path}"
 
 
 # WEB SERVER/CLIENT FIXTURES ------------------------------------------------
@@ -148,6 +118,9 @@ def app_environment(
     storage_test_server_port: int,
     monkeypatch_setenv_from_app_config: Callable[[AppConfigDict], EnvVarsDict],
     service_name: str,
+    postgres_env_vars_dict: EnvVarsDict,
+    redis_service: RedisSettings,
+    rabbit_service: RabbitSettings,
 ) -> EnvVarsDict:
     # WARNING: this fixture is commonly overridden. Check before renaming.
     """overridable fixture that defines the ENV for the webserver application
@@ -164,9 +137,32 @@ def app_environment(
     cfg["storage"]["port"] = storage_test_server_port
     envs_app_cfg = monkeypatch_setenv_from_app_config(cfg)
 
+    # the legacy config hardcodes 127.0.0.1 with the fixed ports of the old docker-compose
+    # file; the swarm stack publishes its ports dynamically, so the coordinates of the
+    # deployed postgres/redis/rabbit services always win over it
+    envs_core_services = setenvs_from_dict(
+        monkeypatch,
+        {
+            **postgres_env_vars_dict,
+            "REDIS_HOST": redis_service.REDIS_HOST,
+            "REDIS_PORT": f"{redis_service.REDIS_PORT}",
+            "REDIS_PASSWORD": redis_service.REDIS_PASSWORD.get_secret_value()
+            if redis_service.REDIS_PASSWORD
+            else "null",
+            "REDIS_DB_OFFSET": f"{redis_service.REDIS_DB_OFFSET}",
+            "RABBIT_HOST": rabbit_service.RABBIT_HOST,
+            "RABBIT_PORT": f"{rabbit_service.RABBIT_PORT}",
+            "RABBIT_USER": rabbit_service.RABBIT_USER,
+            "RABBIT_SECURE": f"{rabbit_service.RABBIT_SECURE}",
+            "RABBIT_PASSWORD": rabbit_service.RABBIT_PASSWORD.get_secret_value(),
+            "RABBIT_VHOST": rabbit_service.RABBIT_VHOST,
+        },
+    )
+
     return (
         mock_env_devel_environment
         | envs_app_cfg
+        | envs_core_services
         | setenvs_from_dict(
             monkeypatch,
             {
@@ -180,6 +176,28 @@ def app_environment(
             },
         )
     )
+
+
+@pytest.fixture
+async def clean_login_throttle_state(redis_service: RedisSettings) -> AsyncIterator[None]:
+    """Empties the login back-off database before and after the requesting test
+
+    The back-off counters live in the LOGIN_THROTTLE database keyed by email digest and nothing
+    else clears them, so they outlive the test that wrote them and reject the logins of whichever
+    test draws the same email next (`faker` re-seeds its shared instance on every test, so two
+    tests draw the same address). Request this fixture in every test that trips a back-off.
+    """
+    client: aioredis.Redis = aioredis.from_url(
+        redis_service.build_redis_dsn(RedisDatabase.LOGIN_THROTTLE),
+        encoding="utf-8",
+        decode_responses=True,
+    )
+    try:
+        await flush_databases(client)
+        yield
+    finally:
+        await flush_databases(client)
+        await client.aclose(close_connection_pool=True)
 
 
 @pytest.fixture
@@ -213,11 +231,11 @@ async def web_server(
 
     assert isinstance(postgres_db, sa.engine.Engine)
 
-    asyncpg_engine = get_asyncpg_engine(app)
-    assert asyncpg_engine is not None
-    assert str(asyncpg_engine.url.host) == str(postgres_db.url.host)
-    assert asyncpg_engine.url.port == postgres_db.url.port
-    assert asyncpg_engine.url.username == postgres_db.url.username
+    app_async_engine = get_asyncpg_engine(app)
+    assert app_async_engine is not None
+    assert str(app_async_engine.url.host) == str(postgres_db.url.host)
+    assert app_async_engine.url.port == postgres_db.url.port
+    assert app_async_engine.url.username == postgres_db.url.username
 
     return server
 
@@ -227,7 +245,7 @@ async def client(
     aiohttp_client: Callable,
     web_server: TestServer,
     mock_orphaned_services,
-    redis_client: Redis,
+    redis_client: aioredis.Redis,
 ) -> TestClient:
     """
     Deployed web-server + postgres + redis services
@@ -507,7 +525,7 @@ def create_dynamic_service_mock(
             "product_name": "osparc",
         } | service_override_kwargs
 
-        running_service = DynamicServiceGet(**service_config)
+        running_service = TypeAdapter(DynamicServiceGet).validate_python(service_config)
 
         services.append(running_service)
         # reset the future or an invalidStateError will appear as set_result sets the future to done
@@ -516,142 +534,6 @@ def create_dynamic_service_mock(
         return running_service
 
     return _create
-
-
-def _is_postgres_responsive(url: str):
-    """Check if something responds to url"""
-    try:
-        engine = sa.create_engine(url)
-        conn = engine.connect()
-        conn.close()
-    except sql_exceptions.OperationalError:
-        return False
-    return True
-
-
-@pytest.fixture(scope="session")
-def postgres_dsn(docker_services: Services, docker_ip: str | Any, default_app_cfg: dict) -> dict:
-    cfg = deepcopy(default_app_cfg["db"]["postgres"])
-    cfg["host"] = docker_ip
-    cfg["port"] = docker_services.port_for("postgres", 5432)
-    return cfg
-
-
-@pytest.fixture(scope="session")
-def postgres_service(docker_services: Services, postgres_dsn: dict) -> str:
-    DSN = "postgresql+psycopg2://{user}:{password}@{host}:{port}/{database}"
-    url = DSN.format(**postgres_dsn)
-
-    # Wait until service is responsive.
-    docker_services.wait_until_responsive(
-        check=lambda: _is_postgres_responsive(url),
-        timeout=30.0,
-        pause=0.1,
-    )
-
-    return url
-
-
-@pytest.fixture(scope="module")
-def postgres_db(postgres_dsn: dict, postgres_service: str) -> Iterator[sa.engine.Engine]:
-    # Overrides packages/pytest-simcore/src/pytest_simcore/postgres_service.py::postgres_db to reduce scope
-    url = postgres_service
-
-    # Configures db and initializes tables
-    kwargs = postgres_dsn.copy()
-    assert pg_cli.discover.callback
-    pg_cli.discover.callback(**kwargs)
-    assert pg_cli.upgrade.callback
-    pg_cli.upgrade.callback("head")
-    # Uses synchronous engine for that
-    sync_engine = sa.create_engine(url, isolation_level="AUTOCOMMIT")
-
-    yield sync_engine
-
-    try:
-        # NOTE: we directly drop the table, that is faster
-        # testing the upgrade/downgrade is already done in postgres-database.
-        # there is no need to it here.
-        postgres_tools.force_drop_all_tables(sync_engine)
-    finally:
-        sync_engine.dispose()
-
-
-@pytest.fixture
-async def asyncpg_engine(postgres_db: sa.engine.Engine, is_pdb_enabled: bool) -> AsyncIterable[AsyncEngine]:
-    # NOTE: call to postgres BEFORE app starts
-    sync_dsn = postgres_db.url.render_as_string(hide_password=False)
-    dsn = sync_dsn.replace("postgresql+psycopg2://", "postgresql+asyncpg://")
-    minsize = 1
-    maxsize = 50
-
-    engine: AsyncEngine = create_async_engine(
-        dsn,
-        pool_size=minsize,
-        max_overflow=maxsize - minsize,
-        connect_args={"server_settings": {"application_name": "webserver_tests_with_dbs:asyncpg_engine"}},
-        pool_pre_ping=True,  # https://docs.sqlalchemy.org/en/14/core/pooling.html#dealing-with-disconnects
-        future=True,  # this uses sqlalchemy 2.0 API, shall be removed when sqlalchemy 2.0 is released
-        echo=is_pdb_enabled,
-    )
-
-    yield engine
-
-    await engine.dispose()
-
-
-# REDIS CORE SERVICE ------------------------------------------------------
-def _is_redis_responsive(host: str, port: int, password: str) -> bool:
-    # username via https://stackoverflow.com/a/78236235
-    r = redis.Redis(host=host, username="default", port=port, password=password)
-    return r.ping() is True
-
-
-@pytest.fixture(scope="session")
-def redis_service(docker_services, docker_ip, default_app_cfg: dict) -> RedisSettings:
-    # WARNING: overrides pytest_simcore.redis_service.redis_server function-scoped fixture!
-
-    host = docker_ip
-    port = docker_services.port_for("redis", 6379)
-    password = default_app_cfg["resource_manager"]["redis"]["password"]
-    redis_settings = RedisSettings(REDIS_HOST=docker_ip, REDIS_PORT=port, REDIS_PASSWORD=password)
-
-    docker_services.wait_until_responsive(
-        check=lambda: _is_redis_responsive(host, port, password),
-        timeout=30.0,
-        pause=0.1,
-    )
-    return redis_settings
-
-
-@pytest.fixture
-async def redis_client(redis_service: RedisSettings) -> AsyncIterator[aioredis.Redis]:
-    client = aioredis.from_url(
-        redis_service.build_redis_dsn(RedisDatabase.RESOURCES),
-        encoding="utf-8",
-        decode_responses=True,
-    )
-    yield client
-
-    await client.flushall()
-    await client.aclose(close_connection_pool=True)  # type: ignore[attr-defined]
-
-
-@pytest.fixture
-async def redis_locks_client(
-    redis_service: RedisSettings,
-) -> AsyncIterator[aioredis.Redis]:
-    """Creates a redis client to communicate with a redis service ready"""
-    client = aioredis.from_url(
-        redis_service.build_redis_dsn(RedisDatabase.LOCKS),
-        encoding="utf-8",
-        decode_responses=True,
-    )
-
-    yield client
-
-    await client.flushall()
-    await client.aclose(close_connection_pool=True)
 
 
 # SOCKETS FIXTURES  --------------------------------------------------------
@@ -716,10 +598,10 @@ async def user_project(
 
 @pytest.fixture
 async def with_permitted_override_services_specifications(
-    asyncpg_engine: AsyncEngine,
+    sqlalchemy_async_engine: AsyncEngine,
 ) -> AsyncIterator[None]:
     old_value = False
-    async with asyncpg_engine.connect() as conn:
+    async with sqlalchemy_async_engine.connect() as conn:
         old_value = bool(
             (
                 await conn.execute(
@@ -730,7 +612,7 @@ async def with_permitted_override_services_specifications(
             ).scalar_one_or_none()
         )
 
-    async with asyncpg_engine.begin() as conn:
+    async with sqlalchemy_async_engine.begin() as conn:
         await conn.execute(
             groups_extra_properties.update()
             .where(groups_extra_properties.c.group_id == 1)
@@ -739,7 +621,7 @@ async def with_permitted_override_services_specifications(
 
     yield
 
-    async with asyncpg_engine.begin() as conn:
+    async with sqlalchemy_async_engine.begin() as conn:
         await conn.execute(
             groups_extra_properties.update()
             .where(groups_extra_properties.c.group_id == 1)
@@ -752,9 +634,9 @@ async def with_permitted_override_services_specifications(
 
 @pytest.fixture
 async def app_products_names(
-    asyncpg_engine: AsyncEngine,
+    sqlalchemy_async_engine: AsyncEngine,
 ) -> AsyncIterable[list[ProductName]]:
-    async with asyncpg_engine.connect() as conn:
+    async with sqlalchemy_async_engine.connect() as conn:
         # default product
         result = await conn.execute(products.select().order_by(products.c.priority))
         rows = result.fetchall()
@@ -768,7 +650,7 @@ async def app_products_names(
     priority = 1
     for name in FRONTEND_APPS_AVAILABLE:
         if name != FRONTEND_APP_DEFAULT:
-            async with asyncpg_engine.begin() as conn:
+            async with sqlalchemy_async_engine.begin() as conn:
                 result = await conn.execute(
                     products.insert().values(
                         random_product(
@@ -782,21 +664,60 @@ async def app_products_names(
                 await get_or_create_product_group(conn, product_name=name)
             priority += 1
 
-    async with asyncpg_engine.connect() as conn:
+    async with sqlalchemy_async_engine.connect() as conn:
         # get all products
         result = await conn.execute(sa.select(products.c.name).order_by(products.c.priority))
         rows = result.fetchall()
 
     yield [r.name for r in rows]
 
-    async with asyncpg_engine.begin() as conn:
+    async with sqlalchemy_async_engine.begin() as conn:
         await conn.execute(products_prices.delete())
         await conn.execute(products.delete().where(products.c.name != FRONTEND_APP_DEFAULT))
 
 
+async def _delete_product_group(engine: AsyncEngine, product_name: str) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(sa.delete(groups).where(groups.c.name == product_name, groups.c.type == GroupType.STANDARD))
+
+
+@pytest.fixture
+async def new_product(
+    create_product: Callable[..., Awaitable[dict[str, Any]]],
+    sqlalchemy_async_engine: AsyncEngine,
+) -> AsyncIterator[Callable[..., Awaitable[ProductName]]]:
+    stack = contextlib.AsyncExitStack()
+
+    async def _create(name: str, **overrides) -> ProductName:
+        stack.push_async_callback(_delete_product_group, sqlalchemy_async_engine, name)
+        await create_product(
+            name=name,
+            host_regex="pytest",  # never matches the test client host, so requests
+            # without an explicit x-product-name header keep resolving the default product
+            base_url="https://pytest.com",
+            display_name=name,
+            **overrides,
+        )
+        return ProductName(name)
+
+    try:
+        yield _create
+    finally:
+        await stack.aclose()
+
+
+S4L_PRODUCT_NAME: Final[ProductName] = ProductName("s4l")
+
+
+@pytest.fixture
+async def s4l_products_db(new_product: Callable[..., Awaitable[ProductName]]) -> ProductName:
+    """A second product, distinct from the default one, for product-binding tests"""
+    return await new_product(S4L_PRODUCT_NAME)
+
+
 @pytest.fixture
 async def all_product_prices(
-    asyncpg_engine: AsyncEngine,
+    sqlalchemy_async_engine: AsyncEngine,
     app_products_names: list[ProductName],
     faker: Faker,
 ) -> dict[ProductName, Decimal | None]:
@@ -816,7 +737,7 @@ async def all_product_prices(
     for product_name in app_products_names:
         usd_or_none = product_price.get(product_name)
         if usd_or_none is not None:
-            async with asyncpg_engine.begin() as conn:
+            async with sqlalchemy_async_engine.begin() as conn:
                 await conn.execute(
                     products_prices.insert().values(
                         product_name=product_name,
@@ -836,12 +757,12 @@ async def all_product_prices(
 @pytest.fixture
 async def latest_osparc_price(
     all_product_prices: dict[ProductName, Decimal],
-    asyncpg_engine: AsyncEngine,
+    sqlalchemy_async_engine: AsyncEngine,
 ) -> Decimal:
     """This inserts a new price for osparc in the history
     (i.e. the old price of osparc is still in the database)
     """
-    async with asyncpg_engine.begin() as conn:
+    async with sqlalchemy_async_engine.begin() as conn:
         usd = await conn.scalar(
             products_prices.insert()
             .values(

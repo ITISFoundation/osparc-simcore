@@ -5,9 +5,10 @@
 import asyncio
 import datetime
 import logging
+import re
 import sys
 from collections.abc import AsyncIterable, AsyncIterator
-from typing import Any
+from typing import Any, Final
 from uuid import UUID, uuid4
 
 import aiodocker
@@ -49,14 +50,24 @@ from simcore_service_director_v2.modules.dynamic_sidecar.errors import (
     DynamicSidecarError,
     GenericDockerError,
 )
-from tenacity import TryAgain
 from tenacity.asyncio import AsyncRetrying
 from tenacity.stop import stop_after_delay
 from tenacity.wait import wait_fixed
 
 MAX_INT64 = sys.maxsize
 
+_DOCKER_SERVICE_NAME_MAX_LEN: Final[int] = 63  # docker swarm limit for service names
+
 logger = logging.getLogger(__name__)
+
+
+def _unique_docker_service_name(fixed_part: str, faker: Faker) -> str:
+    # NOTE: docker service names are limited to 63 characters. The random-suffix budget is
+    # DERIVED from the length of the fixed part, so extending a name can never silently
+    # overflow the limit (it shrinks the suffix first, and fails loudly once room runs out)
+    suffix_len = _DOCKER_SERVICE_NAME_MAX_LEN - len(fixed_part)
+    assert suffix_len > 0, f"'{fixed_part}' alone exceeds the {_DOCKER_SERVICE_NAME_MAX_LEN}-char limit"
+    return f"{fixed_part}{faker.uuid4().replace('-', '')[:suffix_len]}"
 
 
 pytest_simcore_core_services_selection = [
@@ -69,10 +80,12 @@ pytest_simcore_ops_services_selection = [
 
 @pytest.fixture
 def dynamic_services_scheduler_settings(
-    monkeypatch: pytest.MonkeyPatch, mock_env: EnvVarsDict
+    monkeypatch: pytest.MonkeyPatch, mock_env: EnvVarsDict, simcore_services_network_name: str, faker: Faker
 ) -> DynamicServicesSchedulerSettings:
-    monkeypatch.setenv("SIMCORE_SERVICES_NETWORK_NAME", "test_network_name")
-    monkeypatch.setenv("SWARM_STACK_NAME", "test_swarm_name")
+    monkeypatch.setenv("SIMCORE_SERVICES_NETWORK_NAME", simcore_services_network_name)
+    # NOTE: unique per test since it's used as a docker label filter to list "this test's own"
+    # dynamic-sidecar services; a fixed value collides across concurrent xdist workers
+    monkeypatch.setenv("SWARM_STACK_NAME", f"test-swarm-{faker.uuid4()}")
     return DynamicServicesSchedulerSettings.create_from_envs()
 
 
@@ -139,7 +152,7 @@ async def cleanup_swarm_network(
 
 @pytest.fixture
 def test_service_name(faker: Faker) -> str:
-    return f"test_service_name_{faker.hostname(0)}"
+    return f"test_service_name_{faker.uuid4()}"
 
 
 @pytest.fixture
@@ -164,8 +177,8 @@ async def cleanup_test_service_name(
 
 
 @pytest.fixture
-def dynamic_sidecar_service_name() -> str:
-    return f"{DYNAMIC_SIDECAR_SERVICE_PREFIX}_some-dynamic-fake-sidecar"
+def dynamic_sidecar_service_name(faker: Faker) -> str:
+    return _unique_docker_service_name(f"{DYNAMIC_SIDECAR_SERVICE_PREFIX}_some-dynamic-fake-sidecar_", faker)
 
 
 @pytest.fixture
@@ -221,11 +234,19 @@ def dynamic_sidecar_stack_specs(
     user_id: UserID,
     project_id: ProjectID,
     dynamic_services_scheduler_settings: DynamicServicesSchedulerSettings,
+    faker: Faker,
 ) -> list[dict[str, Any]]:
     swarm_stack_name = f"{dynamic_services_scheduler_settings.SWARM_STACK_NAME}"
+    # NOTE: unique per test so concurrent xdist workers sharing the swarm don't collide on the
+    # same fixed service name. Both names share one suffix, whose length is DERIVED from the
+    # longer fixed part, so they always fit docker's 63-char service-name limit
+    fixed_parts = [f"{DYNAMIC_PROXY_SERVICE_PREFIX}_fake_proxy_", f"{DYNAMIC_SIDECAR_SERVICE_PREFIX}_fake_sidecar_"]
+    suffix_len = _DOCKER_SERVICE_NAME_MAX_LEN - max(len(fp) for fp in fixed_parts)
+    assert suffix_len > 0, f"fixed parts {fixed_parts} exceed the {_DOCKER_SERVICE_NAME_MAX_LEN}-char limit"
+    unique_suffix = faker.uuid4().replace("-", "")[:suffix_len]
     return [
         {
-            "name": f"{DYNAMIC_PROXY_SERVICE_PREFIX}_fake_proxy",
+            "name": f"{DYNAMIC_PROXY_SERVICE_PREFIX}_fake_proxy_{unique_suffix}",
             "task_template": {"ContainerSpec": {"Image": "joseluisq/static-web-server"}},
             "labels": {
                 f"{to_simcore_runtime_docker_label_key('project_id')}": f"{project_id}",
@@ -238,7 +259,7 @@ def dynamic_sidecar_stack_specs(
             },
         },
         {
-            "name": f"{DYNAMIC_SIDECAR_SERVICE_PREFIX}_fake_sidecar",
+            "name": f"{DYNAMIC_SIDECAR_SERVICE_PREFIX}_fake_sidecar_{unique_suffix}",
             "task_template": {"ContainerSpec": {"Image": "joseluisq/static-web-server"}},
             "labels": {
                 f"{to_simcore_runtime_docker_label_key('project_id')}": f"{project_id}",
@@ -308,8 +329,8 @@ async def existing_network(async_docker_client: aiodocker.Docker, project_id: Pr
 
 
 @pytest.fixture
-def service_name() -> str:
-    return "mock-service-name"
+def service_name(faker: Faker) -> str:
+    return f"mock-service-name-{faker.uuid4()}"
 
 
 @pytest.fixture(
@@ -402,12 +423,13 @@ async def test_get_swarm_network_ok(
 
 async def test_get_swarm_network_missing_network(
     dynamic_services_scheduler_settings: DynamicServicesSchedulerSettings,
+    simcore_services_network_name: str,
     docker_swarm: None,
 ):
     with pytest.raises(
         DynamicSidecarError,
         match=r"Unexpected dynamic sidecar error: "
-        r"Swarm network name \(searching for \'\*test_network_name\*\'\) is not configured."
+        rf"Swarm network name \(searching for \'\*{re.escape(simcore_services_network_name)}\*\'\) is not configured."
         r"Found following networks: \[\]",
     ):
         await docker_api.get_swarm_network(dynamic_services_scheduler_settings.SIMCORE_SERVICES_NETWORK_NAME)
@@ -432,6 +454,10 @@ async def test_create_service(
     assert service_id
 
 
+@pytest.mark.docker_exclusive(
+    reason="get_dynamic_sidecars_to_observe lists dy-sidecar services daemon-wide: concurrent "
+    "dy-sidecar services from other tests/workers break the exact-count assertion",
+)
 async def test_services_to_observe_exist(
     dynamic_sidecar_service_name: str,
     dynamic_sidecar_service_spec: dict[str, Any],
@@ -450,6 +476,10 @@ async def test_services_to_observe_exist(
     assert dynamic_services[0].service_name == dynamic_sidecar_service_name
 
 
+@pytest.mark.docker_exclusive(
+    reason="creates a dy-sidecar service on the shared swarm: concurrent tests that assert exact "
+    "counts over daemon-wide service lists would see it (and vice versa)",
+)
 async def test_dynamic_sidecar_in_running_state_and_node_id_is_recovered(
     dynamic_sidecar_service_spec: dict[str, Any],
     dynamic_services_scheduler_settings: DynamicServicesSchedulerSettings,
@@ -468,6 +498,10 @@ async def test_dynamic_sidecar_in_running_state_and_node_id_is_recovered(
     assert dynamic_sidecar_state == (ServiceState.RUNNING, "")
 
 
+@pytest.mark.docker_exclusive(
+    reason="creates a dy-sidecar service on the shared swarm: concurrent tests that assert exact "
+    "counts over daemon-wide service lists would see it (and vice versa)",
+)
 async def test_dynamic_sidecar_get_dynamic_sidecar_sate_fail_to_schedule(
     dynamic_sidecar_service_spec: dict[str, Any],
     dynamic_sidecar_settings: DynamicSidecarSettings,
@@ -594,6 +628,10 @@ async def test_remove_dynamic_sidecar_network_fails(simcore_services_network_nam
     assert delete_result is False
 
 
+@pytest.mark.docker_exclusive(
+    reason="starts fake dy-sidecar stack services on the shared swarm: daemon-wide service lists in "
+    "concurrent tests would see them, and its own exact-count checks are subject to their services",
+)
 async def test_is_sidecar_running(
     node_uuid: UUID,
     dynamic_sidecar_settings: DynamicSidecarSettings,
@@ -684,8 +722,9 @@ async def test_regression_update_service_update_out_of_sequence(
 ):
     # NOTE: checks that the docker engine replies with
     # `rpc error: code = Unknown desc = update out of sequence`
-    # the error is captured and raised as `docker_api._RetryError`
-    with pytest.raises(TryAgain):
+    # concurrent updates retry on it, and once the retry budget is exhausted
+    # the underlying DockerError surfaces as `GenericDockerError`
+    with pytest.raises(GenericDockerError) as exc_info:
         # starting concurrent updates will trigger the error
         await asyncio.gather(
             *[
@@ -697,6 +736,7 @@ async def test_regression_update_service_update_out_of_sequence(
                 for _ in range(10)
             ]
         )
+    assert "out of sequence" in exc_info.value.original_exception.message
 
 
 @pytest.fixture

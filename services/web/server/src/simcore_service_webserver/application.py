@@ -118,8 +118,9 @@ def create_application(tracing_config: TracingConfig) -> web.Application:  # noq
     setup_session(app)
     setup_security(app)
     setup_rest(app)
-    setup_long_running_tasks(app)
     setup_rabbitmq(app)
+
+    setup_long_running_tasks(app)
 
     # front-end products
     setup_products(app)
@@ -220,6 +221,7 @@ def create_application_auth() -> web.Application:
     # Core modules
     setup_rest(app)
     setup_db(app)
+    setup_redis(app)
     setup_login_auth(app)
 
     # NOTE: *last* events

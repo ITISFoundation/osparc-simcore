@@ -14,3 +14,15 @@ class SendingVerificationEmailError(LoginError):
 
 class WrongPasswordError(LoginError):
     msg_template = "Invalid password provided for user {user_id}"
+
+
+class WeakPasswordError(LoginError):
+    msg_template = "Password shorter than the minimum length of {LOGIN_PASSWORD_MIN_LENGTH} characters"
+
+
+class LoginThrottledError(LoginError):
+    msg_template = "Login throttled, retry after {retry_after_sec} sec"
+
+
+class LoginThrottleUnavailableError(LoginError):
+    msg_template = "Login throttle unavailable"

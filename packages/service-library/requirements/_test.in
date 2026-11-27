@@ -18,6 +18,7 @@ coverage
 docker
 faker
 fakeredis[lua]
+filelock
 flaky
 numpy
 openapi-spec-validator
@@ -28,7 +29,6 @@ pytest-aiohttp
 pytest-asyncio
 pytest-benchmark
 pytest-cov
-pytest-docker
 pytest-icdiff
 pytest-instafail
 pytest-mock
@@ -37,9 +37,8 @@ pytest-sugar
 pytest-xdist
 python-dotenv
 respx
-sqlalchemy[mypy]
+sqlalchemy[mypy,postgresql_asyncpg] # the mypy extra adds Mypy / Pep-484 Support for ORM Mappings SEE https://docs.sqlalchemy.org/en/20/orm/extensions/mypy.html
 types_aiofiles
 types_tqdm
 types-psutil
-types-psycopg2
 uvloop

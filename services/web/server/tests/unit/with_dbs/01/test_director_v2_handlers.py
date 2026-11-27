@@ -4,6 +4,12 @@
 
 
 import base64
+import uuid as uuidlib
+from collections.abc import AsyncIterator
+from copy import deepcopy
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
 
 import pytest
 import sqlalchemy as sa
@@ -26,29 +32,63 @@ from models_library.api_schemas_directorv2.encryption import (
 from models_library.api_schemas_webserver.computations import (
     ComputationCollectionRunRestGet,
     ComputationCollectionRunTaskRestGet,
+    ComputationGet,
     ComputationRunRestGet,
     ComputationTaskRestGet,
 )
+from models_library.products import ProductName
 from models_library.projects import ProjectID
+from models_library.users import UserID
+from models_library.wallets import WalletID, WalletInfo
+from pydantic import BaseModel
 from pytest_mock import MockerFixture
 from pytest_simcore.helpers.assert_checks import assert_status
+from pytest_simcore.helpers.postgres_tools import insert_and_get_row_lifespan
+from pytest_simcore.helpers.postgres_wallets import insert_and_get_wallet_lifespan
+from pytest_simcore.helpers.project_nodes_pricing import get_node_pricing_state
 from pytest_simcore.helpers.webserver_login import LoggedUser
 from pytest_simcore.helpers.webserver_parametrizations import (
     ExpectedResponse,
     standard_role_response,
 )
+from pytest_simcore.helpers.webserver_projects import NewProject, create_project
+from pytest_simcore.helpers.webserver_users import NewUser, UserInfoDict
 from pytest_simcore.services_api_mocks_for_aiohttp_clients import AioResponsesMock
 from servicelib.aiohttp import status
+from servicelib.rest_constants import X_PRODUCT_NAME_HEADER
 from simcore_postgres_database.models.comp_runs_collections import comp_runs_collections
+from simcore_postgres_database.models.projects import projects
 from simcore_postgres_database.models.projects_metadata import projects_metadata
+from simcore_postgres_database.models.projects_to_wallet import projects_to_wallet
+from simcore_postgres_database.models.workspaces import workspaces
 from simcore_service_webserver.db.models import UserRole
 from simcore_service_webserver.director_v2._client import DirectorV2RestClient
+from simcore_service_webserver.groups.groups_service import auto_add_user_to_product_group
+from simcore_service_webserver.products._application_keys import PRODUCTS_APPKEY
+from simcore_service_webserver.products._service import load_products
 from simcore_service_webserver.projects.models import ProjectDict
+from simcore_service_webserver.user_preferences import user_preferences_service
+from simcore_service_webserver.user_preferences.models import PreferredWalletIdFrontendUserPreference
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+pytest_simcore_core_services_selection = [
+    "postgres",
+    "redis",
+    "rabbit",
+]
+
+
+def _first_schema_example(model_cls: type[BaseModel]) -> dict[str, Any]:
+    """The first JSON-schema example of a model, as a fresh dict (test fixtures mutate it)."""
+    examples: list[dict[str, Any]] = model_cls.model_json_schema()["examples"]
+    return examples[0]
 
 
 @pytest.fixture
-def project_id(faker: Faker) -> ProjectID:
-    return ProjectID(faker.uuid4())
+def project_id(user_project: ProjectDict) -> ProjectID:
+    # a real project row, owned by the logged user (computations handlers check
+    # project access rights against the database)
+    return ProjectID(user_project["uuid"])
 
 
 @pytest.mark.parametrize(*standard_role_response(), ids=str)
@@ -252,12 +292,312 @@ async def test_stop_computation(
 
 
 @pytest.fixture
+async def foreign_project(
+    client: TestClient,
+    tests_data_dir: Path,
+    osparc_product_name: ProductName,
+) -> AsyncIterator[ProjectDict]:
+    """project owned by another USER that the logged user has no access rights to"""
+    assert client.app
+    async with (
+        NewUser(None, client.app) as other_user,
+        NewProject(
+            {},
+            client.app,
+            user_id=other_user["id"],
+            product_name=osparc_product_name,
+            tests_data_dir=tests_data_dir,
+        ) as project,
+    ):
+        yield project
+
+
+@pytest.fixture
+async def foreign_workspace_project(
+    client: TestClient,
+    sqlalchemy_async_engine: AsyncEngine,
+    tests_data_dir: Path,
+    osparc_product_name: ProductName,
+) -> AsyncIterator[ProjectDict]:
+    """project inside a shared workspace owned by another user, invisible to the logged user"""
+    assert client.app
+    # pylint: disable=contextmanager-generator-missing-cleanup
+    async with (
+        NewUser(None, client.app) as other_user,
+        insert_and_get_row_lifespan(
+            sqlalchemy_async_engine,
+            table=workspaces,
+            values={
+                "name": "foreign-workspace",
+                "owner_primary_gid": int(other_user["primary_gid"]),
+                "product_name": osparc_product_name,
+            },
+            pk_col=workspaces.c.workspace_id,
+        ) as workspace,
+        NewProject(
+            {"workspace_id": workspace["workspace_id"]},
+            client.app,
+            user_id=other_user["id"],
+            product_name=osparc_product_name,
+            tests_data_dir=tests_data_dir,
+        ) as project,
+    ):
+        yield project
+
+
+@pytest.fixture
+async def read_only_shared_project(
+    client: TestClient,
+    logged_user: UserInfoDict,
+    tests_data_dir: Path,
+    osparc_product_name: ProductName,
+) -> AsyncIterator[ProjectDict]:
+    """project owned by another USER, shared read-only with the logged user's personal group"""
+    assert client.app
+    async with (
+        NewUser(None, client.app) as other_user,
+        NewProject(
+            {
+                "access_rights": {
+                    f"{logged_user['primary_gid']}": {"read": True, "write": False, "delete": False},
+                },
+            },
+            client.app,
+            user_id=other_user["id"],
+            product_name=osparc_product_name,
+            tests_data_dir=tests_data_dir,
+        ) as project,
+    ):
+        yield project
+
+
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_computations_are_denied_on_projects_without_access(
+    director_v2_service_mock: AioResponsesMock,
+    client: TestClient,
+    logged_user: UserInfoDict,
+    foreign_project: ProjectDict,
+):
+    assert client.app
+    project_id = foreign_project["uuid"]
+
+    url = client.app.router["get_computation"].url_for(project_id=project_id)
+    rsp = await client.get(f"{url}")
+    await assert_status(rsp, status.HTTP_403_FORBIDDEN)
+
+    url = client.app.router["start_computation"].url_for(project_id=project_id)
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_403_FORBIDDEN)
+
+    url = client.app.router["stop_computation"].url_for(project_id=project_id)
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_403_FORBIDDEN)
+
+
+@pytest.fixture
+def app_environment(app_environment: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    # wallet connection in get_wallet_info is gated on this flag; products stay
+    # payment-disabled per test, so other tests are unaffected
+    monkeypatch.setenv("WEBSERVER_CREDIT_COMPUTATION_ENABLED", "1")
+    return app_environment | {"WEBSERVER_CREDIT_COMPUTATION_ENABLED": "1"}
+
+
+@pytest.fixture
+def billed_product(client: TestClient, osparc_product_name: ProductName) -> None:
+    """marks the product as payment-enabled (products are read per request from the
+    app-cached dictionary)"""
+    assert client.app
+    products = client.app[PRODUCTS_APPKEY]
+    products[osparc_product_name] = products[osparc_product_name].model_copy(update={"is_payment_enabled": True})
+
+
+@pytest.fixture
+async def logged_user_default_wallet(
+    client: TestClient,
+    logged_user: UserInfoDict,
+    osparc_product_name: ProductName,
+    sqlalchemy_async_engine: AsyncEngine,
+) -> AsyncIterator[WalletID]:
+    """wallet owned by the logged user, set as their default preference"""
+    assert client.app
+    async with insert_and_get_wallet_lifespan(
+        sqlalchemy_async_engine,
+        product_name=osparc_product_name,
+        user_group_id=int(logged_user["primary_gid"]),
+        name="logged-user-default-wallet",
+    ) as wallet:
+        await user_preferences_service.set_frontend_user_preference(
+            client.app,
+            user_id=UserID(logged_user["id"]),
+            product_name=osparc_product_name,
+            frontend_preference_identifier=PreferredWalletIdFrontendUserPreference().preference_identifier,
+            value=wallet["wallet_id"],
+        )
+        yield WalletID(wallet["wallet_id"])
+
+
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_computation_start_does_not_link_wallet_of_foreign_project(
+    director_v2_service_mock: AioResponsesMock,
+    client: TestClient,
+    logged_user: UserInfoDict,
+    foreign_project: ProjectDict,
+    sqlalchemy_async_engine: AsyncEngine,
+    billed_product: None,
+    logged_user_default_wallet: WalletID,
+):
+    """a denied start must not connect the attacker's wallet to the foreign project"""
+    assert client.app
+
+    url = client.app.router["start_computation"].url_for(project_id=foreign_project["uuid"])
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_403_FORBIDDEN)
+
+    async with sqlalchemy_async_engine.connect() as conn:
+        count = (
+            await conn.execute(
+                sa.select(sa.func.count())
+                .select_from(projects_to_wallet)
+                .where(projects_to_wallet.c.project_uuid == foreign_project["uuid"])
+            )
+        ).scalar_one()
+    assert count == 0
+
+
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_read_only_collaborator_can_get_but_not_run_computation(
+    director_v2_service_mock: AioResponsesMock,
+    client: TestClient,
+    logged_user: UserInfoDict,
+    read_only_shared_project: ProjectDict,
+):
+    assert client.app
+    project_id = read_only_shared_project["uuid"]
+
+    url = client.app.router["get_computation"].url_for(project_id=project_id)
+    rsp = await client.get(f"{url}")
+    data, _ = await assert_status(rsp, status.HTTP_200_OK)
+    assert data
+    assert ComputationGet.model_validate(data[0])
+
+    url = client.app.router["start_computation"].url_for(project_id=project_id)
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_403_FORBIDDEN)
+
+    url = client.app.router["stop_computation"].url_for(project_id=project_id)
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_403_FORBIDDEN)
+
+
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_computations_on_unknown_project_are_not_found(
+    director_v2_service_mock: AioResponsesMock,
+    client: TestClient,
+    logged_user: UserInfoDict,
+    faker: Faker,
+):
+    assert client.app
+    project_id = f"{faker.uuid4()}"
+
+    url = client.app.router["get_computation"].url_for(project_id=project_id)
+    rsp = await client.get(f"{url}")
+    await assert_status(rsp, status.HTTP_404_NOT_FOUND)
+
+    url = client.app.router["start_computation"].url_for(project_id=project_id)
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_404_NOT_FOUND)
+
+    url = client.app.router["stop_computation"].url_for(project_id=project_id)
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_404_NOT_FOUND)
+
+
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_computations_on_project_in_inaccessible_workspace_are_forbidden(
+    director_v2_service_mock: AioResponsesMock,
+    client: TestClient,
+    logged_user: UserInfoDict,
+    foreign_workspace_project: ProjectDict,
+):
+    """workspace-access denial must surface as 403, not 500"""
+    assert client.app
+    project_id = foreign_workspace_project["uuid"]
+
+    url = client.app.router["get_computation"].url_for(project_id=project_id)
+    rsp = await client.get(f"{url}")
+    await assert_status(rsp, status.HTTP_403_FORBIDDEN)
+
+    url = client.app.router["start_computation"].url_for(project_id=project_id)
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_403_FORBIDDEN)
+
+    url = client.app.router["stop_computation"].url_for(project_id=project_id)
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_403_FORBIDDEN)
+
+
+@pytest.fixture
+async def published_foreign_project(
+    client: TestClient,
+    fake_project: ProjectDict,
+    tests_data_dir: Path,
+    osparc_product_name: ProductName,
+) -> AsyncIterator[ProjectDict]:
+    """template owned by another user, published so that everyone (incl. GUESTs) has read access"""
+    assert client.app
+    async with NewUser(None, client.app) as other_user:
+        project_data = deepcopy(fake_project)
+        project_data["name"] = "Published template"
+        project_data["published"] = True
+        project_data["access_rights"] = {
+            # everyone HAS read access
+            "1": {"read": True, "write": False, "delete": False},
+        }
+        async with NewProject(
+            project_data,
+            client.app,
+            user_id=other_user["id"],
+            as_template=True,
+            product_name=osparc_product_name,
+            tests_data_dir=tests_data_dir,
+        ) as template_project:
+            yield template_project
+
+
+@pytest.mark.parametrize("user_role", [UserRole.GUEST])
+async def test_guest_can_read_published_project_but_not_run_computation(
+    director_v2_service_mock: AioResponsesMock,
+    client: TestClient,
+    logged_user: UserInfoDict,
+    published_foreign_project: ProjectDict,
+):
+    """a GUEST keeps read-only access to published templates: get is served, run is refused
+    (running on a project the guest owns is covered by the GUEST cases in test_start/get/stop_computation)"""
+    assert client.app
+    project_id = published_foreign_project["uuid"]
+
+    url = client.app.router["get_computation"].url_for(project_id=project_id)
+    rsp = await client.get(f"{url}")
+    data, _ = await assert_status(rsp, status.HTTP_200_OK)
+    assert data
+    assert ComputationGet.model_validate(data[0])
+
+    url = client.app.router["start_computation"].url_for(project_id=project_id)
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_403_FORBIDDEN)
+
+    url = client.app.router["stop_computation"].url_for(project_id=project_id)
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_403_FORBIDDEN)
+
+
+@pytest.fixture
 def mock_rpc_list_computations_latest_iteration_tasks(
     mocker: MockerFixture,
     user_project: ProjectDict,
 ) -> ComputationRunRpcGetPage:
     project_uuid = user_project["uuid"]
-    example = ComputationRunRpcGet.model_config["json_schema_extra"]["examples"][0]
+    example = _first_schema_example(ComputationRunRpcGet)
     example["project_uuid"] = project_uuid
     example["info"]["project_metadata"]["root_parent_project_id"] = project_uuid
 
@@ -277,9 +617,9 @@ def mock_rpc_list_computation_iterations(
     user_project: ProjectDict,
 ) -> ComputationRunRpcGetPage:
     project_uuid = user_project["uuid"]
-    example_1 = ComputationRunRpcGet.model_config["json_schema_extra"]["examples"][0]
+    example_1 = _first_schema_example(ComputationRunRpcGet)
     example_1["project_uuid"] = project_uuid
-    example_2 = ComputationRunRpcGet.model_config["json_schema_extra"]["examples"][0]
+    example_2 = _first_schema_example(ComputationRunRpcGet)
     example_2["project_uuid"] = project_uuid
     example_2["iteration"] = 2
 
@@ -303,7 +643,7 @@ def mock_rpc_list_computations_latest_iteration_tasks_page(
 ) -> ComputationTaskRpcGetPage:
     project_uuid = user_project["uuid"]
     workbench_ids = list(user_project["workbench"].keys())
-    example = ComputationTaskRpcGet.model_config["json_schema_extra"]["examples"][0]
+    example = _first_schema_example(ComputationTaskRpcGet)
     example["node_id"] = workbench_ids[0]
     example["project_uuid"] = project_uuid
 
@@ -359,7 +699,7 @@ def mock_rpc_list_computation_collection_runs_page(
     user_project: ProjectDict,
 ) -> ComputationCollectionRunRpcGetPage:
     project_uuid = user_project["uuid"]
-    example = ComputationCollectionRunRpcGet.model_config["json_schema_extra"]["examples"][0]
+    example = _first_schema_example(ComputationCollectionRunRpcGet)
     example["project_ids"] = [project_uuid]
     example["info"]["project_metadata"]["root_parent_project_id"] = project_uuid
 
@@ -380,7 +720,7 @@ def mock_rpc_list_computation_collection_run_tasks_page(
 ) -> str:
     project_uuid = user_project["uuid"]
     workbench_ids = list(user_project["workbench"].keys())
-    example = ComputationCollectionRunTaskRpcGet.model_config["json_schema_extra"]["examples"][0]
+    example = _first_schema_example(ComputationCollectionRunTaskRpcGet)
     example["node_id"] = workbench_ids[0]
     example["project_uuid"] = project_uuid
 
@@ -433,7 +773,7 @@ async def populated_comp_run_collection(
     postgres_db: sa.engine.Engine,
 ):
     assert client.app
-    example = ComputationCollectionRunRpcGet.model_config["json_schema_extra"]["examples"][0]
+    example = _first_schema_example(ComputationCollectionRunRpcGet)
     collection_run_id = example["collection_run_id"]
 
     with postgres_db.connect() as con:
@@ -549,3 +889,184 @@ async def test_list_computation_collection_runs_tasks_with_different_names(
     if user_role != UserRole.ANONYMOUS:
         assert ComputationCollectionRunTaskRestGet.model_validate(data[0])
         assert data[0]["name"] == "My Job Name"
+
+
+#
+# CHARACTERIZATION TESTS (pin the state of the DB, not the code that produces it)
+#
+
+
+@pytest.mark.epic("sanderegg/9851", flips_in="PR2")
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+@pytest.mark.parametrize(
+    "wallet_info_expected",
+    [
+        pytest.param(
+            WalletInfo(wallet_id=WalletID(1), wallet_name="Test Wallet", wallet_credit_amount=Decimal(100)), id="billed"
+        ),
+        pytest.param(None, id="not_billed"),
+    ],
+)
+async def test_start_computation_forwards_wallet_info_and_writes_nothing_to_projects_nodes(
+    director_v2_service_mock: AioResponsesMock,
+    client: TestClient,
+    logged_user: LoggedUser,
+    user_project: ProjectDict,
+    mocker: MockerFixture,
+    sqlalchemy_async_engine: AsyncEngine,
+    wallet_info_expected: WalletInfo | None,
+):
+    """W8/W9: starting a computation forwards `wallet_info` to director-v2 and the
+    web-server itself writes NOTHING to `projects_nodes` or
+    `projects_node_to_pricing_unit`.
+
+    ⚠️ In the pricing/resources ownership rework (PR 2), starting a billed project
+    will additionally REPAIR missing/stale pricing links and node resources here;
+    the "not_billed" case must keep writing nothing.
+    """
+    assert client.app
+
+    mocked_get_wallet_info = mocker.patch(
+        "simcore_service_webserver.director_v2._controller.rest._director_v2_service.get_wallet_info",
+        autospec=True,
+        return_value=wallet_info_expected,
+    )
+    mocked_start = mocker.patch.object(
+        DirectorV2RestClient,
+        "start_computation",
+        autospec=True,
+        return_value=(user_project["uuid"], status.HTTP_201_CREATED),
+    )
+
+    state_before = await get_node_pricing_state(sqlalchemy_async_engine, user_project["uuid"])
+    assert state_before, "the test project must have nodes"
+
+    url = client.app.router["start_computation"].url_for(project_id=user_project["uuid"])
+    rsp = await client.post(f"{url}")
+    data, _ = await assert_status(rsp, status.HTTP_201_CREATED)
+    assert data["pipeline_id"] == user_project["uuid"]
+
+    # the wallet was resolved by the web-server and forwarded verbatim
+    mocked_get_wallet_info.assert_called_once()
+    assert mocked_start.call_count == 1
+    assert mocked_start.call_args.kwargs["wallet_info"] == wallet_info_expected
+
+    # the web-server wrote nothing to the nodes' pricing state
+    state_after = await get_node_pricing_state(sqlalchemy_async_engine, user_project["uuid"])
+    assert state_after == state_before
+    assert all(node_state.pricing_unit_id is None for node_state in state_after.values())
+
+
+@pytest.mark.epic("sanderegg/T2", flips_in="PR2")
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_start_computation_forwards_every_runnable_project(
+    director_v2_service_mock: AioResponsesMock,
+    client: TestClient,
+    logged_user: LoggedUser,
+    user_project: ProjectDict,
+    mocker: MockerFixture,
+    faker: Faker,
+):
+    """W11: when the product's run policy returns several runnable projects (e.g. a
+    project that must be forked per variant), the web-server forwards ONE start request
+    to director-v2 per project, all of them with the SAME wallet_info, and still answers
+    with the pipeline_id of the project the user started.
+
+    ⚠️ The pricing/resources ownership rework (PR 2) keeps the one-request-per-runnable-
+    project forwarding and identical wallet_info asserted here, but additionally
+    repairs each project's pricing links/resources before forwarding, so extra
+    interactions may appear around these calls.
+    """
+    assert client.app
+
+    wallet = WalletInfo(wallet_id=WalletID(1), wallet_name="Test Wallet", wallet_credit_amount=Decimal(100))
+    mocker.patch(
+        "simcore_service_webserver.director_v2._controller.rest._director_v2_service.get_wallet_info",
+        autospec=True,
+        return_value=wallet,
+    )
+
+    # the run policy yields 2 runnable variants: the caller project and a fork
+    forked_project_id = f"{faker.uuid4()}"
+    runnable_project_ids = [user_project["uuid"], forked_project_id]
+    run_policy = mocker.Mock()
+    run_policy.get_or_create_runnable_projects = mocker.AsyncMock(return_value=(runnable_project_ids, []))
+    mocker.patch(
+        "simcore_service_webserver.director_v2._controller.rest.get_project_run_policy",
+        autospec=True,
+        return_value=run_policy,
+    )
+
+    async def _fake_start(self, project_id, *_args, **_kwargs):
+        return (f"{project_id}", status.HTTP_201_CREATED)
+
+    mocked_start = mocker.patch.object(
+        DirectorV2RestClient, "start_computation", autospec=True, side_effect=_fake_start
+    )
+
+    url = client.app.router["start_computation"].url_for(project_id=user_project["uuid"])
+    rsp = await client.post(f"{url}")
+    data, _ = await assert_status(rsp, status.HTTP_201_CREATED)
+    assert data["pipeline_id"] == user_project["uuid"]
+
+    # one forwarded start per runnable project, all carrying the same wallet_info
+    assert mocked_start.call_count == len(runnable_project_ids)
+    forwarded_project_ids = {call.args[1] for call in mocked_start.call_args_list}
+    assert forwarded_project_ids == set(runnable_project_ids)
+    for call in mocked_start.call_args_list:
+        assert call.kwargs["wallet_info"] == wallet
+
+
+# --- computations are bound to the project's product (see project:clone guard) ---
+
+
+@pytest.fixture
+async def project_in_second_product(
+    client: TestClient,
+    logged_user: UserInfoDict,
+    postgres_db: sa.engine.Engine,
+    s4l_products_db: ProductName,
+) -> AsyncIterator[ProjectID]:
+    """A project owned by the logged user in the s4l product.
+
+    The app caches products at startup, so the product map is reloaded to make
+    the newly inserted product discoverable.
+    """
+    assert client.app
+    await auto_add_user_to_product_group(client.app, user_id=UserID(logged_user["id"]), product_name=s4l_products_db)
+    client.app[PRODUCTS_APPKEY] = {product.name: product for product in await load_products(client.app)}
+    project = await create_project(
+        client.app,
+        params_override={"uuid": f"{uuidlib.uuid4()}", "name": "project in second product"},
+        user_id=logged_user["id"],
+        product_name=s4l_products_db,
+    )
+    project_id = ProjectID(project["uuid"])
+    yield project_id
+    with postgres_db.connect() as conn:
+        conn.execute(projects.delete().where(projects.c.uuid == f"{project_id}"))
+
+
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_computation_ops_denied_when_claimed_product_mismatches_project_product(
+    director_v2_service_mock: AioResponsesMock,
+    client: TestClient,
+    logged_user: UserInfoDict,
+    project_in_second_product: ProjectID,
+    osparc_product_name: ProductName,
+):
+    """Endpoints must refuse to act on a project of another product (money-path binding)."""
+    assert client.app
+    headers = {X_PRODUCT_NAME_HEADER: osparc_product_name}
+
+    url = client.app.router["start_computation"].url_for(project_id=f"{project_in_second_product}")
+    rsp = await client.post(f"{url}", headers=headers)
+    await assert_status(rsp, status.HTTP_400_BAD_REQUEST)
+
+    url = client.app.router["stop_computation"].url_for(project_id=f"{project_in_second_product}")
+    rsp = await client.post(f"{url}", headers=headers)
+    await assert_status(rsp, status.HTTP_400_BAD_REQUEST)
+
+    url = client.app.router["get_computation"].url_for(project_id=f"{project_in_second_product}")
+    rsp = await client.get(f"{url}", headers=headers)
+    await assert_status(rsp, status.HTTP_400_BAD_REQUEST)

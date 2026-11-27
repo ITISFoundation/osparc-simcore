@@ -20,7 +20,7 @@
 
 services:
   adminer:
-    image: adminer:6.0.1
+    image: adminer:6.3.1
     init: true
     environment:
       ADMINER_DEFAULT_SERVER: postgres
@@ -31,7 +31,7 @@ services:
 
   flower:
     # Celery task monitoring UI — https://flower.readthedocs.io
-    image: mher/flower:2.0.1
+    image: mher/flower:2.2.0
     init: true
     environment:
       CELERY_BROKER_URL: amqp://${RABBIT_USER}:${RABBIT_PASSWORD}@${RABBIT_HOST}:${RABBIT_PORT}//
@@ -72,16 +72,14 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - portainer_data:/data
 
-  mailpit:
-    # Fake SMTP server with web UI — https://mailpit.axllent.org
-    image: axllent/mailpit:v1.29.3
+  buggregator:
+    # Fake SMTP server (plus error/dump collector) with web UI — https://buggregator.dev
+    # Captured events are kept in memory only, i.e. a restart drops them.
+    image: ghcr.io/buggregator/server:2.15.0
     init: true
-    command:
-      - --smtp-auth-accept-any
-      - --smtp-auth-allow-insecure
     ports:
       - "1025:1025" # SMTP
-      - "8025:8025" # Web UI
+      - "8025:8000" # Web UI
     networks:
       - simcore_default
     healthcheck:
@@ -92,7 +90,7 @@ services:
           "--quiet",
           "--tries=1",
           "--spider",
-          "http://localhost:8025/",
+          "http://localhost:8000/api/version",
         ]
       interval: 5s
       timeout: 10s
@@ -103,12 +101,14 @@ services:
     # S3-compatible object storage (https://rustfs.com). The image runs as
     # non-root UID/GID 10001; the named volume inherits /data's ownership
     # from the image at creation time.
-    image: rustfs/rustfs:1.0.0@sha256:ba0a1b53e36f321c0d46f3867104abef169f7bc59c467c664ddac87e7ddc9a8b
+    image: rustfs/rustfs:1.0.6@sha256:0dff1515b3c52b5ce8c5df2263420c7f93ae1c5d07cca79e19e57cff86b84c85
     init: true
     environment:
       RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?access_key_required}
       RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?secret_key_required}
       RUSTFS_CONSOLE_ENABLE: "true"
+      # presigned links are fetched cross-origin by the browser, RustFS sends no CORS headers without this
+      RUSTFS_CORS_ALLOWED_ORIGINS: "*"
     ports:
       - "9001:9000" # S3 API (host port kept from the previous minio service)
       - "9090:9001" # web console
@@ -140,7 +140,9 @@ services:
         dynamic_services:${REDIS_HOST}:${REDIS_PORT}:8:${REDIS_PASSWORD},
         celery_tasks:${REDIS_HOST}:${REDIS_PORT}:9:${REDIS_PASSWORD},
         documents:${REDIS_HOST}:${REDIS_PORT}:10:${REDIS_PASSWORD},
-        aiocache:${REDIS_HOST}:${REDIS_PORT}:11:${REDIS_PASSWORD}
+        aiocache:${REDIS_HOST}:${REDIS_PORT}:11:${REDIS_PASSWORD},
+        chatbox_usage:${REDIS_HOST}:${REDIS_PORT}:12:${REDIS_PASSWORD},
+        login_throttle:${REDIS_HOST}:${REDIS_PORT}:13:${REDIS_PASSWORD}
       # If you add/remove a db, do not forget to update the --databases entry in the docker-compose.yml
     ports:
       - "18081:8081"

@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import AsyncIterator
+from contextlib import suppress
 
 from fastapi import FastAPI, Request
 from fastapi_lifespan_manager import LifespanManager, State
@@ -15,7 +16,7 @@ from settings_library.tracing import TracingSettings
 from starlette.middleware.base import BaseHTTPMiddleware
 from yarl import URL
 
-from ..logging_utils import log_catch, log_context
+from ..logging_utils import log_catch, log_context, log_exceptions
 from ..traced_functions_instrumentor import TracedFunctionsInstrumentor
 from ..tracing import (
     TracingConfig,
@@ -188,7 +189,7 @@ def _startup(
     TracedFunctionsInstrumentor().instrument(tracing_settings=tracing_settings, tracer_provider=tracer_provider)
 
 
-def _shutdown() -> None:
+def _shutdown(tracer_provider: TracerProvider | None = None) -> None:
     """Uninstruments all opentelemetry instrumentors that were instrumented."""
     with log_catch(_logger, reraise=False):
         FastAPIInstrumentor().uninstrument()
@@ -220,6 +221,10 @@ def _shutdown() -> None:
 
     with log_catch(_logger, reraise=False):
         TracedFunctionsInstrumentor().uninstrument()
+
+    if tracer_provider is not None:
+        with suppress(Exception), log_exceptions(_logger, logging.WARNING):
+            tracer_provider.shutdown()
 
 
 def initialize_fastapi_app_tracing(
@@ -255,7 +260,13 @@ def get_tracing_instrumentation_lifespan(tracing_config: TracingConfig):
         raise ValueError(msg)
     assert tracing_config.tracing_settings  # nosec
     assert tracing_config.tracer_provider  # nosec
+
+    
     _startup(
+        # NOTE: instrumentation must be applied when the lifespan is *configured*, not when it
+        # runs. Some instrumentors (AioPikaInstrumentor) decorate consumer callbacks at
+        # queue.consume() registration time, so instrumentors patched here guarantee that
+        # consumers registered by any lifespan step are traced, regardless of step ordering.
         tracing_settings=tracing_config.tracing_settings,
         service_name=tracing_config.service_name,
         tracer_provider=tracing_config.tracer_provider,
@@ -268,7 +279,8 @@ def get_tracing_instrumentation_lifespan(tracing_config: TracingConfig):
 
         yield {}
 
-        _shutdown()
+        # flush and release the provider only after the app stopped serving
+        _shutdown(tracing_config.tracer_provider)
 
     return tracing_instrumentation_lifespan
 
