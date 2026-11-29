@@ -85,7 +85,7 @@ def postgres_dsn_docker_swarm(
 def postgres_dsn_k8s(
     k8s_ops_workloads: list[str],
     env_devel_dict_session: FrozenEnvVarsDict,
-    kubernetes_cluster_env: FrozenEnvVarsDict,
+    k8s_cluster_env: FrozenEnvVarsDict,
     request: pytest.FixtureRequest,
 ) -> PostgresTestConfig:
     assert "postgres" in k8s_ops_workloads
@@ -98,8 +98,8 @@ def postgres_dsn_k8s(
         "user": env_devel_dict_session["POSTGRES_USER"],
         "password": env_devel_dict_session["POSTGRES_PASSWORD"],
         "database": database,
-        "host": kubernetes_cluster_env["KIND_HOST"],
-        "port": kubernetes_cluster_env["KIND_POSTGRES_HOST_PORT"],
+        "host": k8s_cluster_env["K8S_HOST"],
+        "port": k8s_cluster_env["K8S_POSTGRES_HOST_PORT"],
     }
 
 

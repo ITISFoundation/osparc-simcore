@@ -102,10 +102,10 @@ def k8s_ops_workloads(k8s_cluster: None, osparc_simcore_k8s_dir: Path, keep_dock
 
 @pytest.fixture(scope="session")
 def postgres_service_k8s(
-    k8s_ops_workloads: list[str], env_devel_dict_session: FrozenEnvVarsDict, kubernetes_cluster_env: FrozenEnvVarsDict
+    k8s_ops_workloads: list[str], env_devel_dict_session: FrozenEnvVarsDict, k8s_cluster_env: FrozenEnvVarsDict
 ) -> str:
-    host = kubernetes_cluster_env["KIND_HOST"]
-    port = kubernetes_cluster_env["KIND_POSTGRES_HOST_PORT"]
+    host = k8s_cluster_env["K8S_HOST"]
+    port = k8s_cluster_env["K8S_POSTGRES_HOST_PORT"]
 
     user = env_devel_dict_session["POSTGRES_USER"]
     password = env_devel_dict_session["POSTGRES_PASSWORD"]

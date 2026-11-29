@@ -19,7 +19,7 @@ from .helpers.xdist import is_xdist_worker
 
 _logger: logging.Logger = logging.getLogger(__name__)
 
-_K8S_MAKE_TIMEOUT: Final[timedelta] = timedelta(minutes=10)  # shall higher than timeout in helmfile
+_K8S_MAKE_TIMEOUT: Final[timedelta] = timedelta(minutes=10)  # This must be higher than the timeout in helmfile.
 
 _K8S_CLUSTER_CREATED_STASH_KEY: Final[
     Annotated[
@@ -59,8 +59,8 @@ def _reject_xdist_worker(request: pytest.FixtureRequest) -> None:
 
 
 @pytest.fixture(scope="session")
-def kubernetes_cluster_env(kind_env_file: Path) -> FrozenEnvVarsDict:
-    return MappingProxyType(load_dotenv(kind_env_file, verbose=True, interpolate=True))
+def k8s_cluster_env(k8s_cluster_env_file: Path) -> FrozenEnvVarsDict:
+    return MappingProxyType(load_dotenv(k8s_cluster_env_file, verbose=True, interpolate=True))
 
 
 @pytest.fixture(scope="session")

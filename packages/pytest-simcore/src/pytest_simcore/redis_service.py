@@ -120,12 +120,12 @@ def redis_settings_docker_swarm(
 
 @pytest.fixture
 def redis_settings_k8s(
-    k8s_ops_workloads: list[str], env_devel_dict_session: FrozenEnvVarsDict, kubernetes_cluster_env: FrozenEnvVarsDict
+    k8s_ops_workloads: list[str], env_devel_dict_session: FrozenEnvVarsDict, k8s_cluster_env: FrozenEnvVarsDict
 ) -> RedisSettings:
     assert "redis" in k8s_ops_workloads
     return RedisSettings(
-        REDIS_HOST=kubernetes_cluster_env["KIND_HOST"],
-        REDIS_PORT=TypeAdapter(PortInt).validate_python(kubernetes_cluster_env["KIND_REDIS_HOST_PORT"]),
+        REDIS_HOST=k8s_cluster_env["K8S_HOST"],
+        REDIS_PORT=TypeAdapter(PortInt).validate_python(k8s_cluster_env["K8S_REDIS_HOST_PORT"]),
         REDIS_PASSWORD=SecretStr(env_devel_dict_session["REDIS_PASSWORD"]),
     )
 

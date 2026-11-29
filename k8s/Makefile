@@ -26,8 +26,8 @@ install-tools: _require-mise ## Installs k8s tools
 
 ##@ Cluster
 
-kind-config.yaml: kind-config.yaml.template kind.env
-	@set -o allexport; source kind.env; set +o allexport; \
+kind-config.yaml: kind-config.yaml.template k8s-cluster.env
+	@set -o allexport; source k8s-cluster.env; set +o allexport; \
 	envsubst < $< > $@
 
 .PHONY: create-cluster

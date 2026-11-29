@@ -93,11 +93,11 @@ def env_devel_k8s_override_file(osparc_simcore_k8s_dir: Path) -> Path:
 
 
 @pytest.fixture(scope="session")
-def kind_env_file(osparc_simcore_k8s_dir: Path) -> Path:
-    """Path to osparc-simcore/k8s/kind.env file"""
-    kind_env_fpath = osparc_simcore_k8s_dir / "kind.env"
-    assert kind_env_fpath.exists()
-    return kind_env_fpath
+def k8s_cluster_env_file(osparc_simcore_k8s_dir: Path) -> Path:
+    """Path to osparc-simcore/k8s/k8s-cluster.env file"""
+    k8s_env_fpath = osparc_simcore_k8s_dir / "k8s-cluster.env"
+    assert k8s_env_fpath.exists()
+    return k8s_env_fpath
 
 
 @pytest.fixture(scope="session")

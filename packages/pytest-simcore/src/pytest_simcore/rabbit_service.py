@@ -205,15 +205,15 @@ def rabbit_admin_env_vars_dict_docker_swarm(
 
 @pytest.fixture(scope="module")
 def rabbit_admin_env_vars_dict_k8s(
-    k8s_ops_workloads: list[str], env_devel_dict_session: FrozenEnvVarsDict, kubernetes_cluster_env: FrozenEnvVarsDict
+    k8s_ops_workloads: list[str], env_devel_dict_session: FrozenEnvVarsDict, k8s_cluster_env: FrozenEnvVarsDict
 ) -> EnvVarsDict:
     assert "rabbit" in k8s_ops_workloads
 
     return {
         "RABBIT_USER": env_devel_dict_session["RABBIT_USER"],
         "RABBIT_PASSWORD": env_devel_dict_session["RABBIT_PASSWORD"],
-        "RABBIT_HOST": kubernetes_cluster_env["KIND_HOST"],
-        "RABBIT_PORT": kubernetes_cluster_env["KIND_RABBIT_HOST_PORT"],
+        "RABBIT_HOST": k8s_cluster_env["K8S_HOST"],
+        "RABBIT_PORT": k8s_cluster_env["K8S_RABBIT_HOST_PORT"],
         "RABBIT_SECURE": env_devel_dict_session["RABBIT_SECURE"],
     }
 
@@ -268,9 +268,9 @@ def rabbit_management_url_docker_swarm(docker_stack: dict, env_vars_for_docker_c
 
 
 @pytest.fixture(scope="module")
-def rabbit_management_url_k8s(k8s_ops_workloads: list[str], kubernetes_cluster_env: FrozenEnvVarsDict) -> str:
+def rabbit_management_url_k8s(k8s_ops_workloads: list[str], k8s_cluster_env: FrozenEnvVarsDict) -> str:
     assert "rabbit" in k8s_ops_workloads
-    return f"http://{kubernetes_cluster_env['KIND_HOST']}:{kubernetes_cluster_env['KIND_RABBIT_MANAGEMENT_HOST_PORT']}"
+    return f"http://{k8s_cluster_env['K8S_HOST']}:{k8s_cluster_env['K8S_RABBIT_MANAGEMENT_HOST_PORT']}"
 
 
 @pytest.fixture
