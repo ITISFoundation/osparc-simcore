@@ -50,7 +50,6 @@ def _as_pg_config(postgres_dsn: Mapping[str, Any]) -> PostgresTestConfig:
 def postgres_dsn(
     request: pytest.FixtureRequest, simcore_cluster_orchestrator: SimcoreClusterOrchestrator
 ) -> PostgresTestConfig:
-    """Config of a postgres deployed by the selected cluster orchestrator"""
     pg_config: PostgresTestConfig = request.getfixturevalue(f"postgres_dsn_{simcore_cluster_orchestrator}")
     return pg_config
 

@@ -180,7 +180,6 @@ def _delete_user(management_url: str, user: str, admin_user: str, admin_password
 def rabbit_admin_env_vars_dict(
     request: pytest.FixtureRequest, simcore_cluster_orchestrator: SimcoreClusterOrchestrator
 ) -> EnvVarsDict:
-    """RABBIT_* env vars with the admin credentials of the broker deployed by the selected cluster orchestrator"""
     envs: EnvVarsDict = request.getfixturevalue(f"rabbit_admin_env_vars_dict_{simcore_cluster_orchestrator}")
     return envs
 
