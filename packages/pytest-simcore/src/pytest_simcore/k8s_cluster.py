@@ -19,7 +19,7 @@ from .helpers.xdist import is_xdist_worker
 
 _logger: logging.Logger = logging.getLogger(__name__)
 
-_K8S_MAKE_TIMEOUT: Final[timedelta] = timedelta(minutes=5)
+_K8S_MAKE_TIMEOUT: Final[timedelta] = timedelta(minutes=10)  # shall higher than timeout in helmfile
 
 _K8S_CLUSTER_CREATED_STASH_KEY: Final[
     Annotated[
