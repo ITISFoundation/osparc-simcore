@@ -26,8 +26,7 @@ env:
   # NOTE: 'COLUMNS' is a shell env var that represents the width (number of columns)
   #       of the terminal or command-line interface in characters.
   COLUMNS: 120
-  # the only reader today is tests/environment-setup/test_used_docker_compose.py
-  SIMCORE_CLUSTER_ORCHESTRATOR: k8s
+  SIMCORE_CLUSTER_ORCHESTRATOR: k8s # run dependencies (e.g. postgres) on k8s cluster
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -381,6 +380,46 @@ jobs:
         with:
           report_type: test_results
           files: packages/models-library/junit.xml
+          flags: unittests # optional
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+  unit-test-postgres-database:
+    timeout-minutes: 18 # if this timeout gets too small, then split the tests
+    name: "[unit] postgres-database"
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        python: ["3.14"]
+        os: [ubuntu-24.04]
+      fail-fast: false
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup environment
+        uses: $/.github/actions/setup-simcore-env
+        with:
+          python-version: ${{ matrix.python }}
+          cache-dependency-glob: "**/postgres-database/requirements/ci.txt"
+      - name: Setup k8s toolchain
+        uses: $/.github/actions/setup-k8s-toolchain
+      - name: install
+        run: ./ci/github/unit-testing/postgres-database.bash install
+      - name: typecheck
+        run: ./ci/github/unit-testing/postgres-database.bash typecheck
+      - name: test
+        run: ./ci/github/unit-testing/postgres-database.bash test
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          flags: unittests # optional
+          token: ${{ secrets.CODECOV_TOKEN }}
+      - name: Upload test results to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          report_type: test_results
+          files: packages/postgres-database/junit.xml
           flags: unittests # optional
           token: ${{ secrets.CODECOV_TOKEN }}
 
