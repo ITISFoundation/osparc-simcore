@@ -364,6 +364,10 @@ def _is_node_dynamic(node_key: ServiceKey) -> bool:
     return "/dynamic/" in node_key
 
 
+def _is_node_frontend(node_key: ServiceKey) -> bool:
+    return f"{node_key}".startswith(FRONTEND_SERVICE_KEY_PREFIX)
+
+
 async def get_project_for_user(
     app: web.Application,
     project_uuid: str,
@@ -768,9 +772,7 @@ _TTL_CACHE_PRICING_LOOKUPS: Final[
 
 
 def _cache_pricing_lookup(*key_fields: str) -> Callable[..., Any]:
-    """The `cached_stampede` both pricing lookups share, keyed on the function's name and on
-    these keyword arguments' values. `_TTL_CACHE_PRICING_LOOKUPS` says why they are cached.
-    """
+    """`cached_stampede` for a pricing lookup, keyed on the lookup's name and these keyword arguments"""
     return cast(
         Callable[..., Any],
         cached_stampede(
@@ -797,11 +799,6 @@ async def _get_default_pricing_and_hardware_info(
     """The service's DEFAULT pricing unit in this product.
 
     Raises DefaultPricingUnitNotFoundError when the service has no default unit in this product.
-
-    A project's nodes typically share a service and an operation handles them concurrently, so a
-    lookup is cached for `_TTL_CACHE_PRICING_LOOKUPS` and concurrent lookups of one key wait for the
-    first one instead of each asking: the cache only holds an answer once its lookup returned. A
-    failure is not reused.
     """
     service_pricing_plan_get = await rut_api.get_default_service_pricing_plan(
         app,
@@ -839,7 +836,7 @@ async def update_project_node_resources_from_hardware_info(
     if not hardware_info.aws_ec2_instances:
         return
 
-    if f"{service_key}".startswith(FRONTEND_SERVICE_KEY_PREFIX):
+    if _is_node_frontend(service_key):
         # frontend nodes are owned by the frontend and never run on a machine:
         # their resources are not sized from an EC2 type, there is nothing to ask
         # director-v2 about
@@ -901,7 +898,6 @@ async def update_project_node_resources_from_hardware_info(
 
 
 def _resources_differ(persisted: dict[str, Any], sized: ServiceResourcesDict) -> bool:
-    """True when the node's persisted resources are not the sizing result"""
     try:
         return TypeAdapter[ServiceResourcesDict](ServiceResourcesDict).validate_python(persisted) != sized
     except ValidationError:
@@ -909,14 +905,7 @@ def _resources_differ(persisted: dict[str, Any], sized: ServiceResourcesDict) ->
 
 
 def _is_product_billed(app: web.Application, product_name: ProductName) -> bool:
-    """True when the product pays for the resources a project's nodes use, be they
-    computational or dynamic.
-
-    Only then does the web-server take ownership of a node's pricing state (its pricing
-    link and the sizing of its ``required_resources``). On every other product the user
-    keeps control of them, which matters because writing them through
-    ``PUT .../nodes/{node_id}/resources`` is refused on a node that has a pricing link.
-    """
+    """True when the product pays for the resources of its projects' nodes, computational or dynamic"""
     product = products_service.get_product(app, product_name=product_name)
     return products_service.is_product_credit_consumption_enabled(app, product=product)
 
@@ -988,7 +977,6 @@ async def _link_pricing_unit_and_size_node(
 
         if aws_ec2_instances is None:
             # the node has no link, or the one it has is unusable in this product
-            # NOTE: `cached_stampede` erases the return type of the lookups, hence the annotations at the call sites
             default_info: PricingAndHardwareInfoTuple = await _get_default_pricing_and_hardware_info(
                 app,
                 product_name=product_name,
@@ -1066,9 +1054,7 @@ async def link_default_pricing_units_and_size_computational_nodes(
     project_id: ProjectID,
     product_name: ProductName,
 ) -> None:
-    """Links the default pricing unit and sizes every not-yet-linked computational
-    node of the project. Call after the project's nodes were inserted (creation
-    or copy)."""
+    """Links the default pricing unit and sizes every not-yet-linked computational node of the project"""
     if not _is_product_billed(app, product_name):
         # the product does not pay for these nodes: their resources stay writable by
         # `PUT .../nodes/{node_id}/resources`, which a pricing link would forbid
@@ -1077,30 +1063,26 @@ async def link_default_pricing_units_and_size_computational_nodes(
     db = ProjectDBAPI.get_from_app_context(app)
     nodes = await _projects_nodes_repository.get_by_project(app, project_id=project_id)
 
-    to_link: list[NodeID] = []
+    tasks = []
     for node_id, node in nodes.items():
         if not is_node_computational(node.key):
             continue
         if await db.get_project_node_pricing_unit_id(project_uuid=project_id, node_uuid=node_id):
+            # a copy already gave this node a link
             continue
-        to_link.append(node_id)
-
-    await limited_gather(
-        *[
+        tasks.append(
             _safe_link_pricing_unit_and_size_node(
                 app,
                 user_id=user_id,
                 project_id=project_id,
                 node_id=node_id,
-                service_key=nodes[node_id].key,
-                service_version=nodes[node_id].version,
+                service_key=node.key,
+                service_version=node.version,
                 product_name=product_name,
             )
-            for node_id in to_link
-        ],
-        reraise=False,
-        limit=_MAX_CONCURRENT_NODES_PRICED,
-    )
+        )
+
+    await limited_gather(*tasks, reraise=False, limit=_MAX_CONCURRENT_NODES_PRICED)
 
 
 async def repair_projects_nodes_pricing_and_resources(
@@ -1110,15 +1092,15 @@ async def repair_projects_nodes_pricing_and_resources(
     project_ids: list[ProjectID],
     product_name: ProductName,
 ) -> None:
-    """Links and sizes the nodes of the runnable projects that run on a machine, before the computation starts
+    """Links and sizes every node of these projects that runs on a machine
 
-    A node keeps its pricing unit or gets the service's default one, and is resized for that unit's machine.
-    Dynamic services are included: they may have started before the product became billed.
-    Nothing is written on a product that does not pay for its nodes.
+    A node keeps its pricing unit or gets the service's default one, and is resized for that
+    unit's machine. Dynamic services are included: they may have started before the product
+    became billed. Nothing is written on a product that does not pay for its nodes.
 
-    Every node is processed before the first failure is raised, so that the nodes that could be
+    Every node is processed before the first failure is raised so that the nodes that could be
     repaired keep their writes. A node left unlinked would run on the catalog's default machine
-    and be billed for nothing, hence the start fails.
+    and be billed for nothing.
 
     Raises:
         DefaultPricingPlanNotFoundError: the resource-usage-tracker has no default plan for a service
@@ -1135,7 +1117,7 @@ async def repair_projects_nodes_pricing_and_resources(
     repairs = []
     for project_id, nodes in projects_nodes.items():
         for node_id, node in nodes.items():
-            if f"{node.key}".startswith(FRONTEND_SERVICE_KEY_PREFIX):
+            if _is_node_frontend(node.key):
                 continue
             repairs.append(
                 _link_pricing_unit_and_size_node(
@@ -1149,8 +1131,8 @@ async def repair_projects_nodes_pricing_and_resources(
                 )
             )
 
-    # not reraise=True: that abandons the repairs still pending, so a node that fails would
-    # leave its siblings half-repaired and the writes of a retry would race these
+    # reraise=False: raising at the first failure would return while the other repairs are still
+    # running, and their writes would then race the next call of this function
     results = await limited_gather(*repairs, reraise=False, limit=_MAX_CONCURRENT_NODES_PRICED)
     for result in results:
         if isinstance(result, BaseException):
@@ -1165,11 +1147,10 @@ async def copy_pricing_links(
     old_to_new_node: NodesMap,
     product_name: ProductName,
 ) -> None:
-    """Copies the source project's pricing links onto the copied nodes.
+    """Copies the source project's pricing links onto the nodes copied to the destination project
 
-    A link the resource-usage-tracker does not know in the destination product (e.g. a template
-    of another product) is dropped. A link it cannot be asked about is copied rather than lost.
-    Nothing is written on a product that does not pay for its nodes.
+    A link the resource-usage-tracker does not know in this product is dropped, and a link it
+    cannot be asked about is copied rather than lost.
 
     Raises:
         ProjectNodesNodeNotFoundError: a destination node is not in the destination project
@@ -1181,9 +1162,8 @@ async def copy_pricing_links(
 
     db = ProjectDBAPI.get_from_app_context(app)
 
-    # one resource-usage-tracker call per distinct plan/unit, not per node: several nodes typically share
-    # a unit, and an unreachable one would otherwise cost one timeout per node. The lookups' own cache
-    # does not help here: it does not hold a failure, and the answer here is the copy's decision
+    # one resource-usage-tracker call per distinct plan/unit: the lookups' cache does not hold a
+    # failure, so without this memo every node sharing a unit would ask again
     keep_link: dict[PricingPlanAndUnitIdsTuple, bool] = {}
 
     for mapped_source_node_id, destination_node_id in old_to_new_node.items():

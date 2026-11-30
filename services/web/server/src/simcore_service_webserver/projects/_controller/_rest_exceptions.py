@@ -236,8 +236,6 @@ _WALLET_ERRORS: ExceptionToHttpErrorMap = {
 }
 
 
-# The errors the pricing of a node's resources can raise. The director-v2 controller reuses
-# this map: the start links and sizes the nodes the same way the nodes' endpoints do.
 PRICING_ERRORS: ExceptionToHttpErrorMap = {
     ClustersKeeperNotAvailableError: HttpErrorInfo(
         status.HTTP_503_SERVICE_UNAVAILABLE,

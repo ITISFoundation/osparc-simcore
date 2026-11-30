@@ -291,8 +291,7 @@ class ProjectNodesRepo:
     ) -> None:
         """
         Raises:
-            ProjectNodesNodeNotFoundError: the node is not in this project. Without this check,
-                the insert below fails on the foreign key instead.
+            ProjectNodesNodeNotFoundError: the node is not in this project
         """
         project_node_id = await connection.scalar(
             sqlalchemy.select(projects_nodes.c.project_node_id).where(

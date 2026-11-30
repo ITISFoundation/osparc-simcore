@@ -56,7 +56,6 @@ class RunnableProjects(NamedTuple):
 
 
 async def _get_or_create_runnable_projects(request: web.Request, project_id: ProjectID) -> RunnableProjects:
-    """The project variants to start, created on demand for a revisioned project."""
     run_policy = get_project_run_policy(request.app)
     assert run_policy  # nosec
 
