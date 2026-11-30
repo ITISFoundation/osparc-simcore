@@ -37,7 +37,7 @@ spec:
     spec:
       containers:
         - name: redis
-          image: valkey/valkey:7.2.14@sha256:ef0f9fb533b1f06fb7aba6478d758ca1c077d49e2bcb2b4365a4ea7f50b6d42e
+          image: valkey/valkey:7.2.16@sha256:edf27a750238c2a8be56d6c365d21930926cfee23385efe88cc6df9df2c911a1
           command:
             - sh
             - -c
