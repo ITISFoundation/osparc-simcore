@@ -2,6 +2,7 @@ from aiohttp.web import RouteTableDef
 from models_library.emails import LowerCaseEmailStr
 from pydantic import BaseModel, Field, PositiveInt, SecretStr
 
+from ....models import ClientSessionID
 from ....utils_aiohttp import NextPage
 from ..._models import InputSchema
 
@@ -28,4 +29,4 @@ class LoginTwoFactorAuthBody(InputSchema):
 
 
 class LogoutBody(InputSchema):
-    client_session_id: str | None = Field(None, examples=["5ac57685-c40f-448f-8711-70be1936fd63"])
+    client_session_id: ClientSessionID | None = Field(None, examples=["5ac57685-c40f-448f-8711-70be1936fd63"])

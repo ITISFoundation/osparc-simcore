@@ -16,12 +16,14 @@ from models_library.products import ProductName
 from models_library.projects import ProjectID
 from models_library.socketio import SocketMessageDict
 from models_library.users import UserID, UserIDAdapter
+from pydantic import ValidationError
 from servicelib.aiohttp.observer import emit
 from servicelib.aiohttp.request_keys import RQT_USERID_KEY
 from servicelib.logging_utils import log_context
 
 from ..groups.groups_service import list_user_groups_ids_with_read_access
 from ..login.decorators import login_required
+from ..models import ClientSessionIDAdapter
 from ..products import products_web
 from ..resource_manager.resource_manager_service import PROJECT_ID_KEY, managed_resource
 from ..signals import SIGNAL_USER_CONNECTED, SIGNAL_USER_DISCONNECTED
@@ -53,14 +55,16 @@ def auth_user_factory(socket_id: SocketID):
         """
         app = request.app
         user_id = UserIDAdapter.validate_python(request.get(RQT_USERID_KEY, _ANONYMOUS_USER_ID))
-        client_session_id = request.query.get("client_session_id", None)
         product = products_web.get_current_product(request)
 
-        _logger.debug("client %s,%s authenticated", f"{user_id=}", f"{client_session_id=}")
+        _logger.debug("client %s,%s authenticated", f"{user_id=}", f"{request.query.get('client_session_id')=}")
 
-        if not client_session_id:
-            _logger.error("Tab ID is missing", extra=get_log_record_extra(user_id=user_id))
-            raise web.HTTPUnauthorized(text=_MSG_UNAUTHORIZED_MISSING_SESSION_INFO)
+        try:
+            client_session_id = ClientSessionIDAdapter.validate_python(request.query.get("client_session_id"))
+        except ValidationError as err:
+            # missing or malformed tab ID: never interpolated into Redis session keys
+            _logger.exception("Invalid Tab ID", extra=get_log_record_extra(user_id=user_id))
+            raise web.HTTPUnauthorized(text=_MSG_UNAUTHORIZED_MISSING_SESSION_INFO) from err
 
         # here we keep the original HTTP request in the socket session storage
         sio = get_socket_server(app)
