@@ -64,6 +64,8 @@ from pytest_simcore.helpers.project_nodes_pricing import (
     T3_MEDIUM_NAME,
     get_node_pricing_state,
     make_pricing_unit,
+    multi_container_required_resources,
+    set_node_required_resources,
 )
 from pytest_simcore.helpers.webserver_login import LoggedUser
 from pytest_simcore.helpers.webserver_parametrizations import (
@@ -80,6 +82,10 @@ from simcore_postgres_database.models.projects import projects
 from simcore_postgres_database.models.projects_metadata import projects_metadata
 from simcore_postgres_database.models.projects_to_wallet import projects_to_wallet
 from simcore_postgres_database.models.workspaces import workspaces
+from simcore_service_webserver.catalog._constants import MSG_CATALOG_SERVICE_UNAVAILABLE
+from simcore_service_webserver.catalog.settings import (
+    get_plugin_settings as get_catalog_plugin_settings,
+)
 from simcore_service_webserver.db.models import UserRole
 from simcore_service_webserver.director_v2._client import DirectorV2RestClient
 from simcore_service_webserver.groups.groups_service import auto_add_user_to_product_group
@@ -1107,6 +1113,106 @@ async def test_start_computation_is_not_forwarded_when_a_node_cannot_be_priced(
 
     # not just any 404/503: the one of the node that could not be priced
     assert error["message"] == expected_msg
+    mocked_start.assert_not_called()
+
+
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_start_computation_is_not_forwarded_when_a_node_cannot_be_sized(
+    director_v2_service_mock: AioResponsesMock,
+    client: TestClient,
+    logged_user: LoggedUser,
+    user_project: ProjectDict,
+    mocker: MockerFixture,
+    sqlalchemy_async_engine: AsyncEngine,
+    mock_rut_default_pricing_unit: None,
+    mocked_director_v2_node_sizing: mock.AsyncMock,
+    with_billed_product: None,
+):
+    """A multi-container computational node cannot be sized for a machine, so its resources
+    cannot describe the machine of its pricing unit: the start fails with 422 rather than
+    running an analysis that would be billed for a machine it does not run on.
+    """
+    assert client.app
+    mocked_start = mocker.patch.object(
+        DirectorV2RestClient,
+        "start_computation",
+        autospec=True,
+        return_value=(user_project["uuid"], status.HTTP_201_CREATED),
+    )
+    mocker.patch(
+        "simcore_service_webserver.director_v2._controller.rest._director_v2_service.get_wallet_info",
+        autospec=True,
+        return_value=WalletInfo(wallet_id=WalletID(1), wallet_name="Test Wallet", wallet_credit_amount=Decimal(100)),
+    )
+
+    comp_node_id = next(
+        NodeID(node_id) for node_id, node in user_project["workbench"].items() if "/comp/" in node["key"]
+    )
+    comp_node_key = user_project["workbench"][f"{comp_node_id}"]["key"]
+    await set_node_required_resources(
+        sqlalchemy_async_engine,
+        user_project["uuid"],
+        comp_node_id,
+        multi_container_required_resources(f"{comp_node_key}:1.0.0", ["model", "worker"]),
+    )
+
+    url = client.app.router["start_computation"].url_for(project_id=user_project["uuid"])
+    rsp = await client.post(f"{url}")
+    _, error = await assert_status(rsp, status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+    assert error["message"] == (
+        f"The resources of node '{comp_node_id}' in project '{user_project['uuid']}' cannot be sized "
+        "for the machine of its pricing unit"
+    )
+    mocked_start.assert_not_called()
+
+
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_start_computation_is_not_forwarded_when_the_catalog_cannot_answer_for_a_node(
+    director_v2_service_mock: AioResponsesMock,
+    client: TestClient,
+    logged_user: LoggedUser,
+    user_project: ProjectDict,
+    mocker: MockerFixture,
+    sqlalchemy_async_engine: AsyncEngine,
+    aioresponses_mocker: AioResponsesMock,
+    mock_rut_default_pricing_unit: None,
+    mocked_director_v2_node_sizing: mock.AsyncMock,
+    with_billed_product: None,
+):
+    """Sizing a node that has no `required_resources` asks the catalog for the service's
+    defaults. When the catalog cannot answer, the start answers 503 like every other
+    unreachable dependency does, and is not forwarded.
+    """
+    assert client.app
+    mocked_start = mocker.patch.object(
+        DirectorV2RestClient,
+        "start_computation",
+        autospec=True,
+        return_value=(user_project["uuid"], status.HTTP_201_CREATED),
+    )
+    mocker.patch(
+        "simcore_service_webserver.director_v2._controller.rest._director_v2_service.get_wallet_info",
+        autospec=True,
+        return_value=WalletInfo(wallet_id=WalletID(1), wallet_name="Test Wallet", wallet_credit_amount=Decimal(100)),
+    )
+
+    comp_node_id = next(
+        NodeID(node_id) for node_id, node in user_project["workbench"].items() if "/comp/" in node["key"]
+    )
+    await set_node_required_resources(sqlalchemy_async_engine, user_project["uuid"], comp_node_id, {})
+
+    catalog_settings = get_catalog_plugin_settings(client.app)
+    catalog_resources_url = re.compile(
+        rf"^{re.escape(f'{catalog_settings.api_base_url}/services')}/[^/]+/[^/]+/resources.*$"
+    )
+    aioresponses_mocker.get(catalog_resources_url, exception=ClientConnectionError("catalog unreachable"), repeat=True)
+
+    url = client.app.router["start_computation"].url_for(project_id=user_project["uuid"])
+    rsp = await client.post(f"{url}")
+    _, error = await assert_status(rsp, status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    assert error["message"] == MSG_CATALOG_SERVICE_UNAVAILABLE
     mocked_start.assert_not_called()
 
 

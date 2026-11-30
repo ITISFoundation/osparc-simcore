@@ -240,6 +240,13 @@ class InvalidEC2TypeInResourcesSpecsError(ProjectNodeResourcesInvalidError):
     msg_template = "Invalid EC2 type name selected {ec2_types}. TIP: adjust product configuration"
 
 
+class ProjectNodeResourcesCannotBeSizedError(ProjectNodeResourcesInvalidError):
+    msg_template = (
+        "The resources of node '{node_uuid}' in project '{project_uuid}' cannot be sized for the machine "
+        "of its pricing unit"
+    )
+
+
 class ProjectNodeResourcesInsufficientRightsError(BaseProjectError): ...
 
 

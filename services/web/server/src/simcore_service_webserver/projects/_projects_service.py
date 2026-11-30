@@ -196,6 +196,7 @@ from .exceptions import (
     ProjectNodeConnectionsMissingError,
     ProjectNodeOutputPortMissingValueError,
     ProjectNodeRequiredInputsNotSetError,
+    ProjectNodeResourcesCannotBeSizedError,
     ProjectNodeResourcesSetByPricingUnitError,
     ProjectStartsTooManyDynamicNodesError,
     ProjectTooManyProjectOpenedError,
@@ -828,6 +829,14 @@ async def update_project_node_resources_from_hardware_info(
 
     The sizing itself (formula per node class, EC2 machine selection) is computed by
     director-v2; the web-server only persists the result.
+
+    Raises:
+        ProjectNodeResourcesCannotBeSizedError: director-v2 cannot size this service from an
+            EC2 machine type (a multi-container computational service), so the node would run
+            with resources that do not belong to the machine of its pricing unit
+        InvalidEC2TypeInResourcesSpecsError: the unit's machine is unknown to clusters-keeper
+        InvalidKeysInResourcesSpecsError: the node's resources use keys the sizing does not know
+        ClustersKeeperNotAvailableError: the sizing could not be computed
     """
     if not hardware_info.aws_ec2_instances:
         return
@@ -861,10 +870,9 @@ async def update_project_node_resources_from_hardware_info(
         )
         return
     except MultiContainerOverrideNotSupportedRPCError as exc:
-        # per-sub-service sizing of a multi-container service is not implemented:
-        # keep the node's resources as they are
-        _logger.warning("Not resizing resources of node %s in project %s: %s", node_id, project_id, exc)
-        return
+        # per-sub-service sizing of a multi-container computational service is not
+        # implemented, so its resources cannot be brought in line with the unit's machine
+        raise ProjectNodeResourcesCannotBeSizedError(node_uuid=node_id, project_uuid=project_id) from exc
     except EC2InstanceTypeNotFoundRPCError as exc:
         raise InvalidEC2TypeInResourcesSpecsError(ec2_types=set(hardware_info.aws_ec2_instances)) from exc
 

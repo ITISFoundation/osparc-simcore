@@ -8,6 +8,7 @@ from models_library.rest_error import ErrorGet
 from servicelib import status_codes_utils
 from servicelib.aiohttp import status
 
+from ...catalog._controller_rest_exceptions import catalog_exceptions_handlers_map
 from ...constants import MSG_TRY_AGAIN_OR_SUPPORT
 from ...exception_handling import (
     ExceptionHandlersMap,
@@ -31,7 +32,12 @@ from ...wallets.errors import WalletNotEnoughCreditsError
 from ...workspaces.errors import WorkspaceAccessForbiddenError
 from ..exceptions import DirectorV2ServiceError
 
-_exceptions_handlers_map: ExceptionHandlersMap = {}
+_exceptions_handlers_map: ExceptionHandlersMap = {
+    # a node with no `required_resources` gets them from the catalog, whose client answers
+    # the repair only these handlers know: 404 for a service the catalog does not know,
+    # 503 for any other failure
+    **catalog_exceptions_handlers_map,
+}
 
 
 _logger = logging.getLogger(__name__)

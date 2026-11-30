@@ -132,6 +132,28 @@ def single_container_required_resources(
     }
 
 
+def multi_container_required_resources(
+    image: str, sub_service_names: list[str], *, cpu: float = 0.1, ram_bytes: int = 2 * 1024**3
+) -> dict[str, Any]:
+    """A valid multi-container ``required_resources`` payload.
+
+    director-v2 cannot size a computational service with more than one container from an
+    EC2 machine type, so this is what makes the sizing refuse a node.
+    """
+    assert len(sub_service_names) > 1, "one container is a single-container service"
+    return {
+        name: {
+            "image": image,
+            "resources": {
+                "CPU": {"limit": cpu, "reservation": cpu},
+                "RAM": {"limit": ram_bytes, "reservation": ram_bytes},
+            },
+            "boot_modes": ["CPU"],
+        }
+        for name in sub_service_names
+    }
+
+
 def resources_limits(cpu: float, ram_bytes: int) -> dict[str, Any]:
     """The `resources` mapping (limits and reservations) that both the dask-worker
     and the dynamic-sidecar sizing write into `required_resources[service_name]`,
