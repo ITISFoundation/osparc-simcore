@@ -87,7 +87,7 @@ async def get_service_default_pricing_plan(
 async def get_pricing_plan_unit(
     pricing_unit: Annotated[
         RutPricingUnitGet,
-        Depends(pricing_units.get_pricing_unit),
+        Depends(pricing_units.get_active_pricing_unit),
     ],
 ):
     return pricing_unit

@@ -43,12 +43,6 @@ class PricingPlanDoesNotExistsDBError(ResourceUsageTrackerBaseError):
     msg_template = "Pricing plan {pricing_plan_id} does not exists"
 
 
-class PricingPlanAndPricingUnitCombinationDoesNotExistsDBError(ResourceUsageTrackerBaseError):
-    msg_template = (
-        "Pricing plan {pricing_plan_id} and pricing unit {pricing_unit_id} does not exists in product {product_name}"
-    )
-
-
 class PricingUnitCostDoesNotExistsDBError(ResourceUsageTrackerBaseError):
     msg_template = "Pricing unit cost id {pricing_unit_cost_id} does not exists"
 
@@ -57,6 +51,18 @@ class PricingUnitCostDoesNotExistsDBError(ResourceUsageTrackerBaseError):
 
 
 class RutNotFoundError(ResourceUsageTrackerBaseError): ...
+
+
+class PricingPlanAndPricingUnitCombinationDoesNotExistsDBError(RutNotFoundError):
+    """Unknown pricing plan/pricing unit combination in the product.
+
+    Answered as 404 (and not 500) so that a client can tell an unknown pricing link apart from a
+    failing resource usage tracker.
+    """
+
+    msg_template = (
+        "Pricing plan {pricing_plan_id} and pricing unit {pricing_unit_id} does not exists in product {product_name}"
+    )
 
 
 class PricingPlanNotFoundForServiceError(RutNotFoundError):

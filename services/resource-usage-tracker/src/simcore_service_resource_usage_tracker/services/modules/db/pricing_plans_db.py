@@ -459,7 +459,14 @@ async def get_valid_pricing_unit(
     product_name: ProductName,
     pricing_plan_id: PricingPlanId,
     pricing_unit_id: PricingUnitId,
+    exclude_inactive_pricing_plans: bool,
 ) -> PricingUnitsDB:
+    """The pricing unit of `pricing_plan_id` in `product_name`, with its current cost.
+
+    Raises PricingPlanAndPricingUnitCombinationDoesNotExistsDBError when the product has no such
+    pricing unit, when it has no current cost, or - with `exclude_inactive_pricing_plans` - when its
+    pricing plan is deactivated.
+    """
     async with transaction_context(engine, connection) as conn:
         query = (
             _pricing_units_select_stmt()
@@ -491,6 +498,9 @@ async def get_valid_pricing_unit(
                 & (resource_tracker_pricing_plans.c.product_name == product_name)
             )
         )
+        if exclude_inactive_pricing_plans:
+            query = query.where(resource_tracker_pricing_plans.c.is_active.is_(True))
+
         result = await conn.execute(query)
 
     row = result.first()
