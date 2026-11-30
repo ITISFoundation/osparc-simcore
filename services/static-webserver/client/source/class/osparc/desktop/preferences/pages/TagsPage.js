@@ -35,6 +35,7 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
     __restoringDefaultTagSelection: false,
     __defaultTagSaving: false,
     __defaultColumnWidth: 0,
+    __actionsHeader: null,
 
     __renderLayout: async function() {
       // Tags
@@ -44,27 +45,40 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
       });
       this.__defaultTagCheckboxes = [];
 
-      const defaultLabel = new qx.ui.basic.Label(this.tr("Default for new %1", osparc.product.Utils.getStudyAlias({plural: true}))).set({
-        textAlign: "center"
+      const header = new qx.ui.container.Composite(new qx.ui.layout.HBox(5)).set({
+        paddingLeft: 15
       });
-      this.__defaultColumnWidth = Math.max(140, defaultLabel.getSizeHint().width + 20);
-      defaultLabel.setWidth(this.__defaultColumnWidth);
-      const header = new qx.ui.container.Composite(new qx.ui.layout.HBox()).set({
-        allowGrowX: false
-      });
-      header.add(new qx.ui.core.Spacer(), {
+      header.add(new qx.ui.basic.Label(this.tr("Name")).set({
+        width: osparc.form.tag.TagItem.NAME_COLUMN_WIDTH
+      }));
+      header.add(new qx.ui.basic.Label(this.tr("Description")).set({
+        allowGrowX: true
+      }), {
         flex: 1
       });
+      this.__actionsHeader = new qx.ui.basic.Label(this.tr("Actions")).set({
+        textAlign: "center"
+      });
+      header.add(this.__actionsHeader);
+      const defaultLabel = new qx.ui.basic.Label(this.tr("Default")).set({
+        textAlign: "center",
+        toolTipText: this.tr("Selected tags are automatically added to new %1.", osparc.product.Utils.getStudyAlias({plural: true}))
+      });
+      this.__defaultColumnWidth = defaultLabel.getSizeHint().width;
+      defaultLabel.setWidth(this.__defaultColumnWidth);
       header.add(defaultLabel);
 
       const tagContainerScroll = new qx.ui.container.Scroll(this.__tagsContainer);
       const pane = tagContainerScroll.getChildControl("pane");
-      pane.addListener("resize", () => {
-        const size = pane.getInnerSize();
-        if (size) {
-          header.setWidth(size.width);
+      const alignHeader = () => {
+        const scrollSize = tagContainerScroll.getInnerSize();
+        const paneSize = pane.getInnerSize();
+        if (scrollSize && paneSize) {
+          header.setMarginRight(Math.max(0, scrollSize.width - paneSize.width));
         }
-      });
+      };
+      pane.addListener("resize", alignHeader);
+      tagContainerScroll.addListener("resize", alignHeader);
       const listArea = new qx.ui.container.Composite(new qx.ui.layout.VBox(2));
       listArea.add(header);
       listArea.add(tagContainerScroll, {
@@ -91,7 +105,7 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
         Number(osparc.share.CollaboratorsTag.canIDelete(a.getMyAccessRights()))
       );
       const tagItems = sortedTags.map(tag => {
-        const tagItem = new osparc.form.tag.TagItem(this.__nameColumnWidth, this.__actionsColumnWidth).set({
+        const tagItem = new osparc.form.tag.TagItem().set({
           tag
         });
         tagItem.getChildControl("tag").set({
@@ -136,6 +150,7 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
         width: this.__defaultColumnWidth,
         appearance: "form-button-transparent",
         alignY: "middle",
+        center: true,
         value: tagId !== null && preferences.getDefaultStudyTagIds().includes(tagId),
         enabled: tagId !== null && !this.__defaultTagSaving,
         toolTipText: this.tr("Automatically add this tag to new studies")
@@ -143,7 +158,8 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
       this.__updateDefaultTagIcon(defaultTagCheckbox);
       const checkboxData = {
         checkbox: defaultTagCheckbox,
-        tagId
+        tagId,
+        tagItem,
       };
       this.__defaultTagCheckboxes.push(checkboxData);
 
@@ -154,6 +170,20 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
       row.add(defaultTagCheckbox);
       this.__tagsContainer.add(row);
 
+      const alignActionsHeader = () => {
+        const actions = tagItem.getActions();
+        if (actions) {
+          const updateHeader = width => {
+            this.__actionsHeader.setWidth(width);
+            const spacing = this.__actionsHeader.getLayoutParent().getLayout().getSpacing();
+            this.__actionsHeader.setMarginRight(tagItem.getInsets().right + spacing);
+          };
+          updateHeader(actions.getSizeHint().width);
+          actions.addListener("resize", e => updateHeader(e.getData().width));
+        }
+      };
+      alignActionsHeader();
+      tagItem.addListener("changeMode", alignActionsHeader);
       const attachDefaultTagListener = () => {
         if (checkboxData.tagId === null && tagItem.isPropertyInitialized("id")) {
           checkboxData.tagId = tagItem.getId();
@@ -197,7 +227,7 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
 
     __updateDefaultTagIcon: function(button) {
       const selected = button.getValue();
-      button.setIcon(selected ? "@FontAwesomeSolid/check-circle/20" : "@FontAwesomeSolid/circle/20");
+      button.setIcon(selected ? "@FontAwesomeSolid/check-circle/16" : "@FontAwesomeSolid/circle/16");
       button.getChildControl("icon").setTextColor(selected ? "strong-main" : "text");
     },
 
