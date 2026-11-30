@@ -141,7 +141,7 @@ mypy-extensions==1.1.0
     # via mypy
 narwhals==2.18.0
     # via bokeh
-numpy==2.5.4
+numpy==2.5.5
     # via
     #   -c requirements/_base.txt
     #   bokeh
