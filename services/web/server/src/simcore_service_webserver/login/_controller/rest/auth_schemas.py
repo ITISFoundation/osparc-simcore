@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from aiohttp.web import RouteTableDef
 from models_library.emails import LowerCaseEmailStr
 from pydantic import BaseModel, Field, PositiveInt, SecretStr
@@ -29,4 +31,6 @@ class LoginTwoFactorAuthBody(InputSchema):
 
 
 class LogoutBody(InputSchema):
-    client_session_id: ClientSessionID | None = Field(None, examples=["5ac57685-c40f-448f-8711-70be1936fd63"])
+    client_session_id: Annotated[ClientSessionID | None, Field(examples=["5ac57685-c40f-448f-8711-70be1936fd63"])] = (
+        None
+    )

@@ -56,14 +56,15 @@ def auth_user_factory(socket_id: SocketID):
         app = request.app
         user_id = UserIDAdapter.validate_python(request.get(RQT_USERID_KEY, _ANONYMOUS_USER_ID))
         product = products_web.get_current_product(request)
+        client_session_id_raw = request.query.get("client_session_id")
 
-        _logger.debug("client %s,%s authenticated", f"{user_id=}", f"{request.query.get('client_session_id')=}")
+        _logger.debug("client %s,%s authenticated", f"{user_id=}", f"{client_session_id_raw=}")
 
         try:
-            client_session_id = ClientSessionIDAdapter.validate_python(request.query.get("client_session_id"))
+            client_session_id = ClientSessionIDAdapter.validate_python(client_session_id_raw)
         except ValidationError as err:
             # missing or malformed tab ID: never interpolated into Redis session keys
-            _logger.exception("Invalid Tab ID", extra=get_log_record_extra(user_id=user_id))
+            _logger.warning("Invalid Tab ID", extra=get_log_record_extra(user_id=user_id))
             raise web.HTTPUnauthorized(text=_MSG_UNAUTHORIZED_MISSING_SESSION_INFO) from err
 
         # here we keep the original HTTP request in the socket session storage
