@@ -127,7 +127,7 @@ h11==0.16.0
     #   uvicorn
 httpcore==1.0.9
     # via httpx
-httpcore2==2.16.0
+httpcore2==2.16.2
     # via
     #   -c requirements/_base.txt
     #   httpx2
@@ -139,7 +139,7 @@ httpx==0.28.1
     #   fastapi
     #   fastapi-cloud-cli
     #   respx
-httpx2==2.16.0
+httpx2==2.16.2
     # via
     #   -c requirements/_base.txt
     #   fastapi
@@ -349,7 +349,7 @@ python-dotenv==1.2.4
     #   -r requirements/_test.in
     #   pydantic-settings
     #   uvicorn
-python-multipart==0.0.33
+python-multipart==0.0.34
     # via fastapi
 pyyaml==6.0.3
     # via
