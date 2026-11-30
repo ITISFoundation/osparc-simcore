@@ -138,8 +138,9 @@ jobs:
               - 'services/docker-compose*'
               - 'scripts/mypy/*'
               - 'mypy.ini'
-              - 'charts/ops-local/postgres/**'
-              - 'services/helmfile.local-ops.yaml.gotmpl'
+              - 'charts/**'
+              - 'services/**/helmfile*'
+              - 'services/**/helm-values*'
             service-integration:
               - 'packages/models-library/**'
               - 'packages/pytest-simcore/**'
