@@ -182,9 +182,9 @@ types-aiofiles==25.1.0.20261107
     # via -r requirements/_test.in
 types-greenlet==3.5.0.20260518
     # via sqlalchemy
-types-psutil==7.2.2.20260906
+types-psutil==7.2.2.20261111
     # via -r requirements/_test.in
-types-pyyaml==6.0.12.20261103
+types-pyyaml==6.0.12.20261113
     # via -r requirements/_test.in
 typing-extensions==4.16.0
     # via
