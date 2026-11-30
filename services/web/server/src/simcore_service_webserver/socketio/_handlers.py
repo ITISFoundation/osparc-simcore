@@ -16,14 +16,14 @@ from models_library.products import ProductName
 from models_library.projects import ProjectID
 from models_library.socketio import SocketMessageDict
 from models_library.users import UserID, UserIDAdapter
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from servicelib.aiohttp.observer import emit
 from servicelib.aiohttp.request_keys import RQT_USERID_KEY
 from servicelib.logging_utils import log_context
 
 from ..groups.groups_service import list_user_groups_ids_with_read_access
 from ..login.decorators import login_required
-from ..models import ClientSessionIDAdapter
+from ..models import ClientSessionID
 from ..products import products_web
 from ..resource_manager.resource_manager_service import PROJECT_ID_KEY, managed_resource
 from ..signals import SIGNAL_USER_CONNECTED, SIGNAL_USER_DISCONNECTED
@@ -45,6 +45,8 @@ _MSG_UNAUTHORIZED_MISSING_SESSION_INFO = "Sorry, we cannot identify you. Please 
 # the previous implementation was not working as expected
 _EMIT_INTERVAL_S: Final[int] = 2
 
+_CLIENT_SESSION_ID_ADAPTER: Final[TypeAdapter[ClientSessionID]] = TypeAdapter(ClientSessionID)
+
 
 def auth_user_factory(socket_id: SocketID):
     @login_required
@@ -61,7 +63,7 @@ def auth_user_factory(socket_id: SocketID):
         _logger.debug("client %s,%s authenticated", f"{user_id=}", f"{client_session_id_raw=}")
 
         try:
-            client_session_id = ClientSessionIDAdapter.validate_python(client_session_id_raw)
+            client_session_id = _CLIENT_SESSION_ID_ADAPTER.validate_python(client_session_id_raw)
         except ValidationError as err:
             # missing or malformed tab ID: never interpolated into Redis session keys
             _logger.warning("Invalid Tab ID", extra=get_log_record_extra(user_id=user_id))

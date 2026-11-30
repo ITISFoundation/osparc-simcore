@@ -1,10 +1,10 @@
-from typing import Annotated, Final
+from typing import Annotated
 
 from models_library.celery import OwnerMetadata
 from models_library.products import ProductName
 from models_library.rest_base import RequestParameters
 from models_library.users import UserID
-from pydantic import ConfigDict, Field, StringConstraints, TypeAdapter
+from pydantic import ConfigDict, Field, StringConstraints
 from pydantic_extra_types.phone_numbers import PhoneNumberValidator
 from servicelib.aiohttp.request_keys import RQT_USERID_KEY
 from servicelib.rest_constants import X_CLIENT_SESSION_ID_HEADER
@@ -29,8 +29,6 @@ type ClientSessionID = Annotated[
         strict=True,
     ),
 ]
-
-ClientSessionIDAdapter: Final[TypeAdapter[ClientSessionID]] = TypeAdapter(ClientSessionID)
 
 
 class AuthenticatedRequestContext(RequestParameters):
