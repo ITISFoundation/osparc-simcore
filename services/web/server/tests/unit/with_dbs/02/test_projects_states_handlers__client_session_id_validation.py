@@ -20,6 +20,7 @@ from simcore_postgres_database.models.users import UserRole
 from simcore_service_webserver.projects._controller.projects_rest_schemas import (
     ProjectActiveQueryParams,
 )
+from socketio.exceptions import ConnectionError as SocketConnectionError
 
 pytest_simcore_core_services_selection = ["postgres", "redis", "rabbit"]
 
@@ -53,6 +54,19 @@ async def test_project_session_commands_reject_malformed_client_session_id(
     await assert_status(resp, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
 
+async def test_project_session_command_rejects_missing_body(
+    client: TestClient,
+    logged_user: UserInfoDict,
+    user_project: dict,
+):
+    """A body-less ``:open`` answers 422; it answered 400 before the body was validated."""
+    assert client.app
+    url = client.app.router["open_project"].url_for(project_id=user_project["uuid"])
+    resp = await client.post(f"{url}")
+
+    await assert_status(resp, status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
 @pytest.mark.parametrize("invalid_session_id", _INVALID_SESSION_IDS[:-1])  # empty == missing param
 async def test_get_active_project_rejects_malformed_client_session_id(
     client: TestClient,
@@ -76,5 +90,5 @@ async def test_socketio_handshake_with_malformed_session_id_is_unauthorized(
     logged_user: UserInfoDict,
     create_socketio_connection: Callable[[str | None, TestClient | None], Awaitable[tuple[socketio.AsyncClient, str]]],
 ):
-    with pytest.raises(socketio.exceptions.ConnectionError):
+    with pytest.raises(SocketConnectionError):
         await create_socketio_connection("a:b", client)
