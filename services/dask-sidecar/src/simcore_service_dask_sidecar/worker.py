@@ -135,9 +135,25 @@ async def _run_computational_sidecar_async(
 ) -> TaskOutputData:
     task_publishers = TaskPublisher(task_owner=task_parameters.task_owner)
 
+    # NOTE: identity fields only: task_parameters carries substituted vendor/session
+    # secrets in `envs` and presigned storage links in input/output data, and
+    # log_file_url is a presigned upload link -- none may reach logs (INFO is default)
+    owner = task_parameters.task_owner
     _logger.info(
-        "run_computational_sidecar %s",
-        f"{task_parameters.model_dump()=}, {docker_auth=}, {log_file_url=}, {s3_settings=}, {encryption=}",
+        "run_computational_sidecar %s:%s on %s, owner=(user=%s project=%s node=%s), "
+        "env_keys=%d, inputs=%d, outputs=%d, log_file=%s, s3_access=%s, encryption=%s",
+        task_parameters.image,
+        task_parameters.tag,
+        task_parameters.boot_mode,
+        owner.user_id,
+        owner.project_id,
+        owner.node_id,
+        len(task_parameters.envs),
+        len(task_parameters.input_data),
+        len(task_parameters.output_data_keys),
+        "yes" if log_file_url else "no",
+        "yes" if s3_settings else "no",
+        "enabled" if encryption else "disabled",
     )
     current_task = asyncio.current_task()
     assert current_task  # nosec
@@ -154,7 +170,8 @@ async def _run_computational_sidecar_async(
             task_publishers=task_publishers,
         ) as sidecar:
             output_data = await sidecar.run(command=task_parameters.command)
-        _logger.info("completed run of sidecar with result %s", f"{output_data=}")
+        # same as above: output values carry presigned upload urls
+        _logger.info("completed run of sidecar with output keys %s", sorted(output_data.keys()))
         return output_data
 
 

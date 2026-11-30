@@ -150,8 +150,8 @@ class ComputationalSidecar:
                 pformat(list(task_volumes.outputs_folder.rglob("*"))),
             )
             _logger.debug(
-                "following outputs will be searched for:\n%s",
-                self.task_parameters.output_data_keys.model_dump_json(indent=1),
+                "following outputs will be searched for: keys=%s",
+                sorted(self.task_parameters.output_data_keys.keys()),
             )
 
             output_data = TaskOutputData.from_task_output(
@@ -182,7 +182,9 @@ class ComputationalSidecar:
             await asyncio.gather(*upload_tasks)
 
             await self._publish_sidecar_log("All the output data were uploaded.")
-            _logger.info("retrieved outputs data:\n%s", output_data.model_dump_json(indent=1))
+            # output_data carries the presigned upload urls from the schema: log
+            # the output keys only
+            _logger.info("retrieved outputs data: keys=%s", sorted(output_data.keys()))
             return output_data
 
         except (ValueError, ValidationError) as exc:

@@ -105,7 +105,11 @@ async def create_container_config(
             MemorySwap=memory_limit,
         ),
     )
-    _logger.debug("Container configuration: \n%s", pformat(config.model_dump()))
+    _logger.debug(
+        "Container configuration:\n%s\nenv_keys=%d",
+        pformat(config.model_dump(exclude={"env"})),
+        len(envs),
+    )
     return config
 
 
@@ -430,7 +434,7 @@ def cancel_parent_on_child_exception[**P, T](func: Callable[P, T]) -> Callable[P
 
 
 @contextlib.asynccontextmanager
-async def managed_monitor_container_log_task(  # noqa: PLR0913 # pylint: disable=too-many-arguments
+async def managed_monitor_container_log_task(  # noqa: PLR0913, PLR0917 # pylint: disable=too-many-arguments
     container: DockerContainer,
     progress_regexp: re.Pattern[str],
     service_key: ContainerImage,
