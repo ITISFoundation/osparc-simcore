@@ -74,7 +74,7 @@ packaging==26.3
     # via
     #   -r requirements/_test_wo_playwright.txt
     #   pytest
-playwright==1.65.1
+playwright==1.65.2
     # via pytest-playwright
 pluggy==1.7.0
     # via

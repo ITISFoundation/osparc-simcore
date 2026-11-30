@@ -238,7 +238,7 @@ mypy-extensions==1.1.0
     # via mypy
 networkx==3.7
     # via cfn-lint
-numpy==2.5.4
+numpy==2.5.5
     # via pandas
 openapi-schema-validator==0.6.3
     # via openapi-spec-validator
