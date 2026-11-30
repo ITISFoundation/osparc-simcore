@@ -20,6 +20,7 @@ from simcore_postgres_database.models.users import UserRole
 from simcore_service_webserver.projects._controller.projects_rest_schemas import (
     ProjectActiveQueryParams,
 )
+from simcore_service_webserver.projects.models import ProjectDict
 from socketio.exceptions import ConnectionError as SocketConnectionError
 
 pytest_simcore_core_services_selection = ["postgres", "redis", "rabbit"]
@@ -43,7 +44,7 @@ _INVALID_SESSION_IDS = [
 async def test_project_session_commands_reject_malformed_client_session_id(
     client: TestClient,
     logged_user: UserInfoDict,
-    user_project: dict,
+    user_project: ProjectDict,
     command: str,
     invalid_session_id: str,
 ):
@@ -57,7 +58,7 @@ async def test_project_session_commands_reject_malformed_client_session_id(
 async def test_project_session_command_rejects_missing_body(
     client: TestClient,
     logged_user: UserInfoDict,
-    user_project: dict,
+    user_project: ProjectDict,
 ):
     """A body-less ``:open`` answers 422; it answered 400 before the body was validated."""
     assert client.app
