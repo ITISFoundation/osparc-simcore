@@ -27,9 +27,9 @@ from .helpers.postgres_tools import (
     maintenance_engine_context,
     wait_engine_ready,
 )
+from .helpers.simcore_cluster_orchestrator import SimcoreClusterOrchestrator
 from .helpers.typing_env import EnvVarsDict, FrozenEnvVarsDict
 from .helpers.xdist import get_worker_id, is_xdist_worker, run_once_across_workers
-from .simcore_cluster_orchestrator import SimcoreClusterOrchestrator
 
 _logger = logging.getLogger(__name__)
 

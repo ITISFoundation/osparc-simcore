@@ -23,10 +23,10 @@ from yarl import URL
 from .helpers.docker import get_service_published_port
 from .helpers.host import get_localhost_ip
 from .helpers.logging_tools import log_context
+from .helpers.simcore_cluster_orchestrator import SimcoreClusterOrchestrator
 from .helpers.typing_env import EnvVarsDict, FrozenEnvVarsDict
 from .helpers.valkey_tools import flush_databases, get_valkey_databases_count
 from .helpers.xdist import get_worker_id, is_xdist_worker
-from .simcore_cluster_orchestrator import SimcoreClusterOrchestrator
 
 log = logging.getLogger(__name__)
 

@@ -20,9 +20,9 @@ from pytest_simcore.helpers.faker_factories import (
     random_group,
     random_project,
 )
+from pytest_simcore.helpers.simcore_cluster_orchestrator import SimcoreClusterOrchestrator
 from pytest_simcore.helpers.typing_env import FrozenEnvVarsDict
 from pytest_simcore.k8s_cluster import deployed_ops_workloads
-from pytest_simcore.simcore_cluster_orchestrator import SimcoreClusterOrchestrator
 from simcore_postgres_database.constants import POSTGRES_SYNC_DSN_SCHEME
 from simcore_postgres_database.models.products import products
 from simcore_postgres_database.models.projects import projects
@@ -60,14 +60,14 @@ def docker_compose_file(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(scope="session")
-def postgres_service(request: pytest.FixtureRequest, simcore_cluster_orchestrator: SimcoreClusterOrchestrator) -> str:
+def postgres_dsn(request: pytest.FixtureRequest, simcore_cluster_orchestrator: SimcoreClusterOrchestrator) -> str:
     """DSN of a responsive postgres deployed by the selected cluster orchestrator"""
-    dsn: str = request.getfixturevalue(f"postgres_service_{simcore_cluster_orchestrator}")
+    dsn: str = request.getfixturevalue(f"postgres_dsn_{simcore_cluster_orchestrator}")
     return dsn
 
 
 @pytest.fixture(scope="session")
-def postgres_service_docker_swarm(docker_services, docker_ip, docker_compose_file) -> str:
+def postgres_dsn_docker_swarm(docker_services, docker_ip, docker_compose_file) -> str:
     """Deploys postgres and service is responsive"""
     # container environment
     with Path.open(docker_compose_file) as fh:
@@ -101,7 +101,7 @@ def k8s_ops_workloads(k8s_cluster: None, osparc_simcore_k8s_dir: Path, keep_dock
 
 
 @pytest.fixture(scope="session")
-def postgres_service_k8s(
+def postgres_dsn_k8s(
     k8s_ops_workloads: list[str], env_devel_dict_session: FrozenEnvVarsDict, k8s_cluster_env: FrozenEnvVarsDict
 ) -> str:
     host = k8s_cluster_env["K8S_HOST"]
@@ -119,16 +119,16 @@ def postgres_service_k8s(
 
 
 @pytest.fixture(scope="session")
-def sync_engine(postgres_service: str) -> Iterable[sqlalchemy.engine.Engine]:
-    _engine: sqlalchemy.engine.Engine = sa.create_engine(url=postgres_service)
+def sync_engine(postgres_dsn: str) -> Iterable[sqlalchemy.engine.Engine]:
+    _engine: sqlalchemy.engine.Engine = sa.create_engine(url=postgres_dsn)
     yield _engine
     _engine.dispose()
 
 
 @pytest.fixture
-def _make_asyncpg_engine(postgres_service: str) -> Callable[[bool], AsyncEngine]:
+def _make_asyncpg_engine(postgres_dsn: str) -> Callable[[bool], AsyncEngine]:
     # NOTE: users is responsible of `await engine.dispose()`
-    dsn = as_async_dsn(postgres_service)
+    dsn = as_async_dsn(postgres_dsn)
     minsize = 2
     maxsize = 50
 

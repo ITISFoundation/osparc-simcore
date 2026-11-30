@@ -17,9 +17,9 @@ from .helpers.monkeypatch_envs import load_dotenv
 from .helpers.typing_env import FrozenEnvVarsDict
 from .helpers.xdist import is_xdist_worker
 
-_logger: logging.Logger = logging.getLogger(__name__)
+_logger: Final[logging.Logger] = logging.getLogger(__name__)
 
-_K8S_MAKE_TIMEOUT: Final[timedelta] = timedelta(minutes=10)  # This must be higher than the timeout in helmfile.
+_K8S_MAKE_TIMEOUT: Final[Annotated[timedelta, doc("must exceed helmfile's readiness timeout")]] = timedelta(minutes=10)
 
 _K8S_CLUSTER_CREATED_STASH_KEY: Final[
     Annotated[

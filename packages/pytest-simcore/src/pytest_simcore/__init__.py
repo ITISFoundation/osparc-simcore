@@ -12,7 +12,7 @@ from typing import Annotated, Final
 import pytest
 from annotated_types import doc
 
-from .simcore_cluster_orchestrator import SimcoreClusterOrchestrator
+from .helpers.simcore_cluster_orchestrator import SimcoreClusterOrchestrator
 
 # NOTE: this ensures that assertion printouts are nicely formatted and complete see https://lorepirri.com/pytest-register-assert-rewrite.html
 pytest.register_assert_rewrite("pytest_simcore.helpers")
