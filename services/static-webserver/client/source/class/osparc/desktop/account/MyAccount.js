@@ -40,7 +40,9 @@ qx.Class.define("osparc.desktop.account.MyAccount", {
     if (osparc.product.Utils.showPreferencesTokens()) {
       this.__addTokensPage();
     }
-    this.__addTagsPage();
+    if (osparc.data.Permissions.getInstance().canDo("user.tag")) {
+      this.__addTagsPage();
+    }
   },
 
   statics: {
