@@ -34,6 +34,7 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
     __defaultTagCheckboxes: null,
     __restoringDefaultTagSelection: false,
     __defaultTagSaving: false,
+    __defaultColumnWidth: 0,
 
     __renderLayout: async function() {
       // Tags
@@ -43,18 +44,33 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
       });
       this.__defaultTagCheckboxes = [];
 
-      const header = new qx.ui.container.Composite(new qx.ui.layout.HBox());
+      const defaultLabel = new qx.ui.basic.Label(this.tr("Default for new %1", osparc.product.Utils.getStudyAlias({plural: true}))).set({
+        textAlign: "center"
+      });
+      this.__defaultColumnWidth = Math.max(140, defaultLabel.getSizeHint().width + 20);
+      defaultLabel.setWidth(this.__defaultColumnWidth);
+      const header = new qx.ui.container.Composite(new qx.ui.layout.HBox()).set({
+        allowGrowX: false
+      });
       header.add(new qx.ui.core.Spacer(), {
         flex: 1
       });
-      header.add(new qx.ui.basic.Label(this.tr("Default")).set({
-        width: 40,
-        textAlign: "center"
-      }));
-      this.__tagsContainer.add(header);
+      header.add(defaultLabel);
 
       const tagContainerScroll = new qx.ui.container.Scroll(this.__tagsContainer);
-      this._add(tagContainerScroll, {
+      const pane = tagContainerScroll.getChildControl("pane");
+      pane.addListener("resize", () => {
+        const size = pane.getInnerSize();
+        if (size) {
+          header.setWidth(size.width);
+        }
+      });
+      const listArea = new qx.ui.container.Composite(new qx.ui.layout.VBox(2));
+      listArea.add(header);
+      listArea.add(tagContainerScroll, {
+        flex: 1
+      });
+      this._add(listArea, {
         flex: 1
       });
 
@@ -112,12 +128,15 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
     __addTagItem: function(tagItem) {
       const preferences = osparc.Preferences.getInstance();
       const tagId = tagItem.isPropertyInitialized("id") ? tagItem.getId() : null;
-      const defaultTagCheckbox = new qx.ui.form.CheckBox().set({
-        width: 40,
+      const defaultTagCheckbox = new qx.ui.form.ToggleButton().set({
+        width: this.__defaultColumnWidth,
+        appearance: "form-button-transparent",
+        alignY: "middle",
         value: tagId !== null && preferences.getDefaultStudyTagIds().includes(tagId),
         enabled: tagId !== null && !this.__defaultTagSaving,
         toolTipText: this.tr("Automatically add this tag to new studies")
       });
+      this.__updateDefaultTagIcon(defaultTagCheckbox);
       const checkboxData = {
         checkbox: defaultTagCheckbox,
         tagId
@@ -135,10 +154,12 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
         if (checkboxData.tagId === null && tagItem.isPropertyInitialized("id")) {
           checkboxData.tagId = tagItem.getId();
           defaultTagCheckbox.setValue(preferences.getDefaultStudyTagIds().includes(checkboxData.tagId));
+          this.__updateDefaultTagIcon(defaultTagCheckbox);
           defaultTagCheckbox.setEnabled(!this.__defaultTagSaving);
         }
         if (checkboxData.tagId !== null && !checkboxData.listenerAttached) {
           defaultTagCheckbox.addListener("changeValue", () => {
+            this.__updateDefaultTagIcon(defaultTagCheckbox);
             if (!this.__restoringDefaultTagSelection) {
               this.__saveDefaultStudyTags();
             }
@@ -156,6 +177,12 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
         this.__tagsContainer.remove(row);
         this.__defaultTagCheckboxes = this.__defaultTagCheckboxes.filter(item => item !== checkboxData);
       }, this);
+    },
+
+    __updateDefaultTagIcon: function(button) {
+      const selected = button.getValue();
+      button.setIcon(selected ? "@FontAwesomeSolid/check-circle/20" : "@FontAwesomeSolid/circle/20");
+      button.getChildControl("icon").setTextColor(selected ? "strong-main" : "text");
     },
 
     __saveDefaultStudyTags: function() {
