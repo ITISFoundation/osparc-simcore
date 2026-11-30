@@ -451,7 +451,7 @@ jobs:
         cluster-orchestrator: [docker_swarm, k8s]
       fail-fast: false
     env:
-      SIMCORE_CLUSTER_ORCHESTRATOR: ${{ matrix.cluster-orchestrator }} # run dependencies (e.g. postgres) on docker swarm or on a k8s cluster
+      SIMCORE_CLUSTER_ORCHESTRATOR: ${{ matrix.cluster-orchestrator }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1217,7 +1217,7 @@ jobs:
         cluster-orchestrator: [docker_swarm, k8s]
       fail-fast: false
     env:
-      SIMCORE_CLUSTER_ORCHESTRATOR: ${{ matrix.cluster-orchestrator }} # run dependencies (e.g. postgres) on docker swarm or on a k8s cluster
+      SIMCORE_CLUSTER_ORCHESTRATOR: ${{ matrix.cluster-orchestrator }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

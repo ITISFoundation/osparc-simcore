@@ -1,4 +1,3 @@
-# Rendered into kind-config.yaml by `make kind-config.yaml` with the variables of k8s-cluster.env
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 
