@@ -173,13 +173,13 @@ def resources_limits(cpu: float, ram_bytes: int) -> dict[str, Any]:
 # docstring — deliberately NOT derived from the formulas above, which is what the
 # tests pin.
 T3_MEDIUM_DASK_WORKER_CPUS: Final[float] = 1.9
-T3_MEDIUM_DASK_WORKER_RAM_BYTES: Final[int] = 3865470566
+T3_MEDIUM_DASK_WORKER_RAM_BYTES: Final[ByteSize] = ByteSize(3865470566)
 T3_MEDIUM_DYNAMIC_SIDECAR_CPUS: Final[float] = 0.6
-T3_MEDIUM_DYNAMIC_SIDECAR_RAM_BYTES: Final[int] = 2791728742
+T3_MEDIUM_DYNAMIC_SIDECAR_RAM_BYTES: Final[ByteSize] = ByteSize(2791728742)
 R5_4XLARGE_DASK_WORKER_CPUS: Final[float] = 15.9
-R5_4XLARGE_DASK_WORKER_RAM_BYTES: Final[int] = 123695058124
+R5_4XLARGE_DASK_WORKER_RAM_BYTES: Final[ByteSize] = ByteSize(123695058124)
 R5_4XLARGE_DYNAMIC_SIDECAR_CPUS: Final[float] = 14.6
-R5_4XLARGE_DYNAMIC_SIDECAR_RAM_BYTES: Final[int] = 122621316300
+R5_4XLARGE_DYNAMIC_SIDECAR_RAM_BYTES: Final[ByteSize] = ByteSize(122621316300)
 
 T3_MEDIUM_DASK_WORKER_LIMITS: Final[dict[str, Any]] = resources_limits(
     cpu=T3_MEDIUM_DASK_WORKER_CPUS, ram_bytes=T3_MEDIUM_DASK_WORKER_RAM_BYTES
