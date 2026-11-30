@@ -23,13 +23,10 @@ from _projects_copy_common import _fetch_source_project, _get_inserted_nodes
 from aiohttp import web
 from aiohttp.test_utils import TestClient
 from annotated_types import doc  # pyright: ignore[reportAttributeAccessIssue]
-from celery_library.async_jobs import AsyncJobResultUpdate
 from common_library.users_enums import UserRole
 from faker import Faker
-from models_library.api_schemas_async_jobs.async_jobs import AsyncJobStatus
 from models_library.api_schemas_long_running_tasks.base import TaskProgress
 from models_library.products import ProductName
-from models_library.progress_bar import ProgressReport
 from models_library.projects import ProjectID
 from models_library.projects_nodes_io import NodeID
 from models_library.users import UserID
@@ -90,55 +87,6 @@ def fake_project(fake_project: ProjectDict, workbench_db_column: dict[str, Any])
     project = deepcopy(fake_project)
     project["workbench"] = workbench_db_column
     return project
-
-
-@pytest.fixture
-def task_progress() -> TaskProgress:
-    return TaskProgress.create()
-
-
-@pytest.fixture
-async def storage_subsystem_mock_override(mocker: MockerFixture, faker: Faker) -> None:
-    """Mocks `storage_service.copy_data_folders_from_project` used by `clone_project_data`.
-
-    NOTE: this is a DIFFERENT patch target than the `storage_subsystem_mock` fixture
-    (which patches `_crud_api_create.copy_data_folders_from_project`, used by `create_project`).
-    """
-    mock_fn = mocker.patch(
-        "simcore_service_webserver.projects._projects_service.storage_service.copy_data_folders_from_project",
-        autospec=True,
-    )
-
-    async def _mock_copy(
-        app: web.Application,
-        *,
-        source_project: ProjectDict,
-        destination_project: ProjectDict,
-        nodes_map: NodesMap,
-        user_id: UserID,
-        product_name: str,
-    ):
-        yield AsyncJobResultUpdate(
-            AsyncJobStatus(
-                job_id=faker.uuid4(cast_to=None),
-                progress=ProgressReport(actual_value=0),
-                done=False,
-            )
-        )
-
-        async def _mock_result() -> None:
-            return None
-
-        yield AsyncJobResultUpdate(
-            AsyncJobStatus(
-                job_id=faker.uuid4(cast_to=None),
-                progress=ProgressReport(actual_value=1),
-                done=True,
-            ),
-            _mock_result(),
-        )
-
-    mock_fn.side_effect = _mock_copy
 
 
 #

@@ -16,11 +16,16 @@ from unittest import mock
 
 import pytest
 import socketio
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from aioresponses import aioresponses
+from celery_library.async_jobs import AsyncJobResultUpdate
 from common_library.json_serialization import json_dumps
 from faker import Faker
+from models_library.api_schemas_async_jobs.async_jobs import AsyncJobStatus
 from models_library.api_schemas_directorv2.dynamic_services import DynamicServiceGet
+from models_library.api_schemas_long_running_tasks.base import TaskProgress
+from models_library.progress_bar import ProgressReport
 from models_library.projects_nodes import Node
 from models_library.projects_nodes_io import NodeID
 from models_library.projects_state import ProjectState
@@ -28,6 +33,7 @@ from models_library.services_resources import (
     SERVICE_RESOURCES_DICT_EXAMPLES,
     ServiceResourcesDict,
 )
+from models_library.users import UserID
 from pydantic import TypeAdapter
 from pytest_mock import MockerFixture
 from pytest_simcore.helpers.assert_checks import assert_status
@@ -41,7 +47,59 @@ from simcore_service_webserver.application_settings import get_application_setti
 from simcore_service_webserver.catalog.settings import get_plugin_settings
 from simcore_service_webserver.director_v2 import _director_v2_service
 from simcore_service_webserver.projects.models import ProjectDict
+from simcore_service_webserver.projects.utils import NodesMap
 from simcore_service_webserver.socketio.constants import SOCKET_IO_PROJECT_UPDATED_EVENT
+
+# used by `test_projects_service__copy.py` and `test_projects_service__copy_pricing.py`
+
+
+@pytest.fixture
+def task_progress() -> TaskProgress:
+    return TaskProgress.create()
+
+
+@pytest.fixture
+async def storage_subsystem_mock_override(mocker: MockerFixture, faker: Faker) -> None:
+    """Mocks `storage_service.copy_data_folders_from_project` used by `clone_project_data`.
+
+    NOTE: this is a DIFFERENT patch target than the `storage_subsystem_mock` fixture
+    (which patches `_crud_api_create.copy_data_folders_from_project`, used by `create_project`).
+    """
+    mock_fn = mocker.patch(
+        "simcore_service_webserver.projects._projects_service.storage_service.copy_data_folders_from_project",
+        autospec=True,
+    )
+
+    async def _mock_copy(
+        app: web.Application,
+        *,
+        source_project: ProjectDict,
+        destination_project: ProjectDict,
+        nodes_map: NodesMap,
+        user_id: UserID,
+        product_name: str,
+    ):
+        yield AsyncJobResultUpdate(
+            AsyncJobStatus(
+                job_id=faker.uuid4(cast_to=None),
+                progress=ProgressReport(actual_value=0),
+                done=False,
+            )
+        )
+
+        async def _mock_result() -> None:
+            return None
+
+        yield AsyncJobResultUpdate(
+            AsyncJobStatus(
+                job_id=faker.uuid4(cast_to=None),
+                progress=ProgressReport(actual_value=1),
+                done=True,
+            ),
+            _mock_result(),
+        )
+
+    mock_fn.side_effect = _mock_copy
 
 
 @pytest.fixture
