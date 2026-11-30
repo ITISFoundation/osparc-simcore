@@ -6,6 +6,7 @@
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from pathlib import Path
+from typing import Annotated, Final
 from urllib.parse import quote_plus
 
 import pytest
@@ -13,6 +14,7 @@ import simcore_postgres_database.cli
 import sqlalchemy as sa
 import sqlalchemy.engine
 import yaml
+from annotated_types import doc
 from faker import Faker
 from pytest_simcore.helpers import postgres_tools, postgres_users
 from pytest_simcore.helpers.docker import filter_compose_file_for_ci
@@ -39,9 +41,7 @@ from simcore_postgres_database.webserver_models import (
     users,
 )
 from sqlalchemy.engine.row import RowMapping
-from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
-from tenacity import Retrying, stop_after_delay, wait_fixed
 
 pytest_plugins = [
     "pytest_simcore.environment_configs",
@@ -49,6 +49,8 @@ pytest_plugins = [
     "pytest_simcore.pytest_global_environs",
     "pytest_simcore.repository_paths",
 ]
+
+_POSTGRES_READY_TIMEOUT_S: Final[Annotated[float, doc("readiness budget shared by both postgres waits")]] = 30.0
 
 
 @pytest.fixture(scope="session")
@@ -85,10 +87,9 @@ def postgres_dsn_docker_swarm(docker_services, docker_ip, docker_compose_file) -
         database=environ["POSTGRES_DB"],
     )
 
-    # Wait until service is responsive.
     docker_services.wait_until_responsive(
-        check=lambda: is_postgres_responsive(dsn),
-        timeout=30.0,
+        check=lambda: postgres_tools.is_postgres_responsive(dsn),
+        timeout=_POSTGRES_READY_TIMEOUT_S,
         pause=0.1,
     )
     return dsn
@@ -112,9 +113,11 @@ def postgres_dsn_k8s(
     database = env_devel_dict_session["POSTGRES_DB"]
     dsn = f"{POSTGRES_SYNC_DSN_SCHEME}://{user}:{password}@{host}:{port}/{database}"
 
-    for attempt in Retrying(wait=wait_fixed(0.1), stop=stop_after_delay(30), reraise=True):
-        with attempt:
-            assert is_postgres_responsive(dsn)
+    engine = sa.create_engine(dsn)
+    try:
+        postgres_tools.wait_engine_ready(engine, timeout=_POSTGRES_READY_TIMEOUT_S)
+    finally:
+        engine.dispose()
     return dsn
 
 
@@ -145,17 +148,6 @@ def _make_asyncpg_engine(postgres_dsn: str) -> Callable[[bool], AsyncEngine]:
         return engine
 
     return _
-
-
-def is_postgres_responsive(dsn) -> bool:
-    """Check if something responds to ``url``"""
-    try:
-        engine = sa.create_engine(dsn)
-        conn = engine.connect()
-        conn.close()
-    except OperationalError:
-        return False
-    return True
 
 
 @pytest.fixture(scope="session")
