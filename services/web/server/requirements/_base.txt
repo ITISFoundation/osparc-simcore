@@ -173,7 +173,7 @@ grpcio==1.78.0
     # via
     #   -c requirements/../../../../packages/service-library/requirements/_base.txt
     #   opentelemetry-exporter-otlp-proto-grpc
-gunicorn==27.0.0
+gunicorn==27.0.1
     # via -r requirements/_base.in
 h11==0.16.0
     # via
