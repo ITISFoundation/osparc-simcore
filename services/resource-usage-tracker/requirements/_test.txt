@@ -65,7 +65,7 @@ click==8.5.1
     # via
     #   -c requirements/_base.txt
     #   flask
-coverage==7.17.2
+coverage==7.17.3
     # via
     #   -r requirements/_test.in
     #   pytest-cov

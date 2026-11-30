@@ -31,6 +31,7 @@ annotated-types==0.8.0
 anyio==4.15.1
     # via
     #   -c requirements/_base.txt
+    #   fastapi
     #   httpx
     #   httpx2
     #   starlette
@@ -67,7 +68,7 @@ click==8.5.1
     #   -r requirements/_test.in
     #   rich-toolkit
     #   uvicorn
-coverage==7.17.2
+coverage==7.17.3
     # via
     #   -r requirements/_test.in
     #   pytest-cov
@@ -91,7 +92,7 @@ faker==40.54.0
     #   -r requirements/_test.in
 fakeredis==2.40.0
     # via -r requirements/_test.in
-fastapi==0.162.3
+fastapi==0.163.1
     # via
     #   -r requirements/_test.in
     #   fastapi-pagination
@@ -99,7 +100,7 @@ fastapi-cli==0.0.32
     # via fastapi
 fastapi-cloud-cli==0.15.0
     # via fastapi-cli
-fastapi-pagination==0.16.2
+fastapi-pagination==0.16.3
     # via -r requirements/_test.in
 fastar==0.11.0
     # via
