@@ -63,6 +63,7 @@ anyio==4.15.1
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   fast-depends
+    #   fastapi
     #   faststream
     #   httpx
     #   httpx2
@@ -130,7 +131,7 @@ fast-depends==3.0.11
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   faststream
-fastapi==0.162.3
+fastapi==0.163.1
     # via
     #   -r requirements/../../../packages/aws-library/requirements/_base.in
     #   -r requirements/../../../packages/service-library/requirements/_fastapi.in
@@ -181,7 +182,7 @@ hpack==4.2.0
     #   h2
 httpcore==1.0.9
     # via httpx
-httpcore2==2.16.0
+httpcore2==2.16.2
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   httpx2
@@ -192,7 +193,7 @@ httpx==0.28.1
     #   -c requirements/../../../requirements/constraints.txt
     #   fastapi
     #   fastapi-cloud-cli
-httpx2==2.16.0
+httpx2==2.16.2
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   -r requirements/../../../packages/aws-library/requirements/../../../packages/service-library/requirements/_base.in
@@ -459,7 +460,7 @@ pydantic-extra-types==2.11.1
     #   -r requirements/../../../packages/aws-library/requirements/../../../packages/common-library/requirements/_base.in
     #   -r requirements/../../../packages/aws-library/requirements/../../../packages/models-library/requirements/_base.in
     #   fastapi
-pydantic-settings==2.16.2
+pydantic-settings==2.16.3
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   -r requirements/../../../packages/aws-library/requirements/../../../packages/models-library/requirements/_base.in
@@ -485,7 +486,7 @@ python-dotenv==1.2.4
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   pydantic-settings
     #   uvicorn
-python-multipart==0.0.33
+python-multipart==0.0.34
     # via fastapi
 pytz==2024.1
     # via dateparser
