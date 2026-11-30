@@ -191,7 +191,7 @@ sqlalchemy==2.1.8
     #   alembic
 types-greenlet==3.5.0.20260518
     # via sqlalchemy
-types-pyyaml==6.0.12.20261103
+types-pyyaml==6.0.12.20261113
     # via -r requirements/_test.in
 typing-extensions==4.16.0
     # via

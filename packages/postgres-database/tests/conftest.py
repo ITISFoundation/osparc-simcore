@@ -6,6 +6,7 @@
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from pathlib import Path
+from typing import Annotated, Final
 from urllib.parse import quote_plus
 
 import pytest
@@ -13,6 +14,7 @@ import simcore_postgres_database.cli
 import sqlalchemy as sa
 import sqlalchemy.engine
 import yaml
+from annotated_types import doc
 from faker import Faker
 from pytest_simcore.helpers import postgres_tools, postgres_users
 from pytest_simcore.helpers.docker import filter_compose_file_for_ci
@@ -20,6 +22,9 @@ from pytest_simcore.helpers.faker_factories import (
     random_group,
     random_project,
 )
+from pytest_simcore.helpers.simcore_cluster_orchestrator import SimcoreClusterOrchestrator
+from pytest_simcore.helpers.typing_env import FrozenEnvVarsDict
+from pytest_simcore.k8s_cluster import deployed_ops_workloads
 from simcore_postgres_database.constants import POSTGRES_SYNC_DSN_SCHEME
 from simcore_postgres_database.models.products import products
 from simcore_postgres_database.models.projects import projects
@@ -36,13 +41,16 @@ from simcore_postgres_database.webserver_models import (
     users,
 )
 from sqlalchemy.engine.row import RowMapping
-from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 pytest_plugins = [
+    "pytest_simcore.environment_configs",
+    "pytest_simcore.k8s_cluster",
     "pytest_simcore.pytest_global_environs",
     "pytest_simcore.repository_paths",
 ]
+
+_POSTGRES_READY_TIMEOUT_S: Final[Annotated[float, doc("readiness budget shared by both postgres waits")]] = 30.0
 
 
 @pytest.fixture(scope="session")
@@ -54,7 +62,14 @@ def docker_compose_file(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(scope="session")
-def postgres_service(docker_services, docker_ip, docker_compose_file) -> str:
+def postgres_dsn(request: pytest.FixtureRequest, simcore_cluster_orchestrator: SimcoreClusterOrchestrator) -> str:
+    """DSN of a responsive postgres deployed by the selected cluster orchestrator"""
+    dsn: str = request.getfixturevalue(f"postgres_dsn_{simcore_cluster_orchestrator}")
+    return dsn
+
+
+@pytest.fixture(scope="session")
+def postgres_dsn_docker_swarm(docker_services, docker_ip, docker_compose_file) -> str:
     """Deploys postgres and service is responsive"""
     # container environment
     with Path.open(docker_compose_file) as fh:
@@ -72,26 +87,51 @@ def postgres_service(docker_services, docker_ip, docker_compose_file) -> str:
         database=environ["POSTGRES_DB"],
     )
 
-    # Wait until service is responsive.
     docker_services.wait_until_responsive(
-        check=lambda: is_postgres_responsive(dsn),
-        timeout=30.0,
+        check=lambda: postgres_tools.is_postgres_responsive(dsn),
+        timeout=_POSTGRES_READY_TIMEOUT_S,
         pause=0.1,
     )
     return dsn
 
 
 @pytest.fixture(scope="session")
-def sync_engine(postgres_service: str) -> Iterable[sqlalchemy.engine.Engine]:
-    _engine: sqlalchemy.engine.Engine = sa.create_engine(url=postgres_service)
+def k8s_ops_workloads(k8s_cluster: None, osparc_simcore_k8s_dir: Path, keep_docker_up: bool) -> Iterator[list[str]]:
+    with deployed_ops_workloads(osparc_simcore_k8s_dir, ["postgres"], keep_docker_up) as releases:
+        yield releases
+
+
+@pytest.fixture(scope="session")
+def postgres_dsn_k8s(
+    k8s_ops_workloads: list[str], env_devel_dict_session: FrozenEnvVarsDict, k8s_cluster_env: FrozenEnvVarsDict
+) -> str:
+    host = k8s_cluster_env["K8S_HOST"]
+    port = k8s_cluster_env["K8S_POSTGRES_HOST_PORT"]
+
+    user = env_devel_dict_session["POSTGRES_USER"]
+    password = env_devel_dict_session["POSTGRES_PASSWORD"]
+    database = env_devel_dict_session["POSTGRES_DB"]
+    dsn = f"{POSTGRES_SYNC_DSN_SCHEME}://{user}:{password}@{host}:{port}/{database}"
+
+    engine = sa.create_engine(dsn)
+    try:
+        postgres_tools.wait_engine_ready(engine, timeout=_POSTGRES_READY_TIMEOUT_S)
+    finally:
+        engine.dispose()
+    return dsn
+
+
+@pytest.fixture(scope="session")
+def sync_engine(postgres_dsn: str) -> Iterable[sqlalchemy.engine.Engine]:
+    _engine: sqlalchemy.engine.Engine = sa.create_engine(url=postgres_dsn)
     yield _engine
     _engine.dispose()
 
 
 @pytest.fixture
-def _make_asyncpg_engine(postgres_service: str) -> Callable[[bool], AsyncEngine]:
+def _make_asyncpg_engine(postgres_dsn: str) -> Callable[[bool], AsyncEngine]:
     # NOTE: users is responsible of `await engine.dispose()`
-    dsn = as_async_dsn(postgres_service)
+    dsn = as_async_dsn(postgres_dsn)
     minsize = 2
     maxsize = 50
 
@@ -108,17 +148,6 @@ def _make_asyncpg_engine(postgres_service: str) -> Callable[[bool], AsyncEngine]
         return engine
 
     return _
-
-
-def is_postgres_responsive(dsn) -> bool:
-    """Check if something responds to ``url``"""
-    try:
-        engine = sa.create_engine(dsn)
-        conn = engine.connect()
-        conn.close()
-    except OperationalError:
-        return False
-    return True
 
 
 @pytest.fixture(scope="session")
