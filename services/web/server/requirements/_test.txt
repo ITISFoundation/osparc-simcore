@@ -349,7 +349,7 @@ python-dotenv==1.2.4
     #   -r requirements/_test.in
     #   pydantic-settings
     #   uvicorn
-python-multipart==0.0.33
+python-multipart==0.0.34
     # via fastapi
 pyyaml==6.0.3
     # via
