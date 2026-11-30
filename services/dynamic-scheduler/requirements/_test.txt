@@ -21,7 +21,7 @@ charset-normalizer==3.5.2
     # via
     #   -c requirements/_base.txt
     #   requests
-coverage==7.17.2
+coverage==7.17.3
     # via
     #   -r requirements/_test.in
     #   pytest-cov
@@ -92,7 +92,7 @@ packaging==26.3
     #   pytest
 pathspec==1.0.4
     # via mypy
-playwright==1.65.1
+playwright==1.65.2
     # via -r requirements/_test.in
 pluggy==1.6.0
     # via
