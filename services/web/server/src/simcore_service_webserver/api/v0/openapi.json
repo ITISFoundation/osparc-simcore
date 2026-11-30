@@ -8386,6 +8386,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-fA-F\\-]{36}$",
               "title": "Client Session Id"
             }
           }
@@ -10948,8 +10951,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "string",
-                "title": "Client Session Id"
+                "$ref": "#/components/schemas/ClientSessionID"
               }
             }
           }
@@ -11013,8 +11015,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "string",
-                "title": "Client Session Id"
+                "$ref": "#/components/schemas/ClientSessionID"
               }
             }
           }
@@ -15873,6 +15874,12 @@
         ],
         "title": "Channel",
         "description": "Defines the supported notification channels.\nThis is used to route messages to the appropriate handlers and templates."
+      },
+      "ClientSessionID": {
+        "type": "string",
+        "maxLength": 36,
+        "minLength": 36,
+        "pattern": "^[0-9a-fA-F\\-]{36}$"
       },
       "CodePageParams": {
         "properties": {
@@ -22264,13 +22271,12 @@
           "client_session_id": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ClientSessionID"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Client Session Id"
+            ]
           }
         },
         "additionalProperties": false,
