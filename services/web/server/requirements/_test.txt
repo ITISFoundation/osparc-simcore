@@ -100,7 +100,7 @@ fastapi-cli==0.0.32
     # via fastapi
 fastapi-cloud-cli==0.15.0
     # via fastapi-cli
-fastapi-pagination==0.16.2
+fastapi-pagination==0.16.3
     # via -r requirements/_test.in
 fastar==0.11.0
     # via
