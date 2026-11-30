@@ -249,8 +249,6 @@ PRICING_ERRORS: ExceptionToHttpErrorMap = {
         status.HTTP_404_NOT_FOUND,
         user_message("The default pricing unit could not be found.", _version=1),
     ),
-    # NOTE: renders the error's own message (e.g. which EC2 types were invalid),
-    # same as the explicit handling in nodes_rest for the manual-resources endpoint
     ProjectNodeResourcesInvalidError: HttpErrorInfo(
         status.HTTP_422_UNPROCESSABLE_CONTENT,
         user_message("{message}", _version=1),

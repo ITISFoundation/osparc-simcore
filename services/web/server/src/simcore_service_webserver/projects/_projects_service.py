@@ -80,7 +80,6 @@ from models_library.resource_tracker import (
     PricingUnitId,
 )
 from models_library.services import ServiceKey, ServiceVersion
-from models_library.services_constants import FRONTEND_SERVICE_KEY_PREFIX
 from models_library.services_resources import (
     ServiceResourcesDict,
     set_reservation_same_as_limit,
@@ -172,7 +171,12 @@ from ._access_rights_service import (
     has_user_project_access_rights,
 )
 from ._default_tags_service import apply_user_default_tags
-from ._nodes_utils import is_node_computational, validate_new_service_resources
+from ._nodes_utils import (
+    is_node_computational,
+    is_node_dynamic,
+    is_node_frontend,
+    validate_new_service_resources,
+)
 from ._project_document_service import create_project_document_and_increment_version
 from ._projects_repository_legacy import PROJECT_DBAPI_APPKEY, ProjectDBAPI
 from ._projects_repository_legacy_utils import PermissionStr
@@ -358,14 +362,6 @@ async def patch_project_and_notify_users(
 #
 # GET project --------------------------------------------------------
 #
-
-
-def _is_node_dynamic(node_key: ServiceKey) -> bool:
-    return "/dynamic/" in node_key
-
-
-def _is_node_frontend(node_key: ServiceKey) -> bool:
-    return f"{node_key}".startswith(FRONTEND_SERVICE_KEY_PREFIX)
 
 
 async def get_project_for_user(
@@ -836,7 +832,7 @@ async def update_project_node_resources_from_hardware_info(
     if not hardware_info.aws_ec2_instances:
         return
 
-    if _is_node_frontend(service_key):
+    if is_node_frontend(service_key):
         # frontend nodes are owned by the frontend and never run on a machine:
         # their resources are not sized from an EC2 type, there is nothing to ask
         # director-v2 about
@@ -1117,7 +1113,7 @@ async def repair_projects_nodes_pricing_and_resources(
     repairs = []
     for project_id, nodes in projects_nodes.items():
         for node_id, node in nodes.items():
-            if _is_node_frontend(node.key):
+            if is_node_frontend(node.key):
                 continue
             repairs.append(
                 _link_pricing_unit_and_size_node(
@@ -1305,7 +1301,7 @@ async def _start_dynamic_service(  # pylint: disable=too-many-statements  # noqa
     node_uuid: NodeID,
     graceful_start: bool = False,
 ) -> None:
-    if not _is_node_dynamic(service_key):
+    if not is_node_dynamic(service_key):
         # not dynamic, nothing to do
         return
 
@@ -1556,7 +1552,7 @@ async def add_project_node(
     )
     await dynamic_scheduler_service.update_projects_networks(request.app, project_id=project_id)
 
-    if _is_node_dynamic(service_key):
+    if is_node_dynamic(service_key):
         with suppress(ProjectStartsTooManyDynamicNodesError):
             # NOTE: we do not start the service if there are already too many
             await _start_dynamic_service(
@@ -2029,7 +2025,7 @@ async def _get_node_share_state(
     computational_pipeline_running: bool | None,
     user_primary_groupid: GroupID,
 ) -> NodeShareState:
-    if _is_node_dynamic(node_key):
+    if is_node_dynamic(node_key):
         # if the service is dynamic and running it is locked if it is not collaborative
         service = await dynamic_scheduler_service.get_dynamic_service(app, node_id=node_id)
 
@@ -2083,7 +2079,7 @@ async def _trigger_connected_service_retrieve(
     # find the nodes that need to retrieve data
     for node_uuid, node in workbench.items():
         # check this node is dynamic
-        if not _is_node_dynamic(node["key"]):
+        if not is_node_dynamic(node["key"]):
             continue
 
         # check whether this node has our updated node as linked inputs
@@ -2747,7 +2743,7 @@ async def run_project_dynamic_services(
     services_to_start_uuids: dict[NodeIDStr, dict[str, Any]] = {
         service_uuid: service
         for service_uuid, service in project["workbench"].items()
-        if _is_node_dynamic(service["key"]) and service_uuid not in running_services_uuids
+        if is_node_dynamic(service["key"]) and service_uuid not in running_services_uuids
     }
     if (
         0
