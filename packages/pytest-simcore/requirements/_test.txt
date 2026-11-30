@@ -46,7 +46,7 @@ charset-normalizer==3.4.6
     # via requests
 click==8.5.1
     # via uvicorn
-coverage==7.17.2
+coverage==7.17.3
     # via
     #   -r requirements/_test.in
     #   pytest-cov
