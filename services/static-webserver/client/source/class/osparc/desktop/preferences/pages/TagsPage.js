@@ -86,8 +86,12 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
       for (const tag of tags) {
         await tagsStore.fetchAccessRights(tag);
       }
-      const tagItems = tags.map(tag => {
-        const tagItem = new osparc.form.tag.TagItem().set({
+      const sortedTags = Array.from(tags).sort((a, b) =>
+        Number(osparc.share.CollaboratorsTag.canIDelete(b.getMyAccessRights())) -
+        Number(osparc.share.CollaboratorsTag.canIDelete(a.getMyAccessRights()))
+      );
+      const tagItems = sortedTags.map(tag => {
+        const tagItem = new osparc.form.tag.TagItem(this.__nameColumnWidth, this.__actionsColumnWidth).set({
           tag
         });
         tagItem.getChildControl("tag").set({
@@ -156,6 +160,18 @@ qx.Class.define("osparc.desktop.preferences.pages.TagsPage", {
           defaultTagCheckbox.setValue(preferences.getDefaultStudyTagIds().includes(checkboxData.tagId));
           this.__updateDefaultTagIcon(defaultTagCheckbox);
           defaultTagCheckbox.setEnabled(!this.__defaultTagSaving);
+          if (osparc.share.CollaboratorsTag.canIDelete(tagItem.getMyAccessRights())) {
+            const firstShared = this.__defaultTagCheckboxes.findIndex(item =>
+              item.tagItem.isPropertyInitialized("id") &&
+              !osparc.share.CollaboratorsTag.canIDelete(item.tagItem.getMyAccessRights())
+            );
+            if (firstShared !== -1) {
+              this.__tagsContainer.remove(row);
+              this.__tagsContainer.addAt(row, firstShared);
+              this.__defaultTagCheckboxes.splice(this.__defaultTagCheckboxes.indexOf(checkboxData), 1);
+              this.__defaultTagCheckboxes.splice(firstShared, 0, checkboxData);
+            }
+          }
         }
         if (checkboxData.tagId !== null && !checkboxData.listenerAttached) {
           defaultTagCheckbox.addListener("changeValue", () => {
