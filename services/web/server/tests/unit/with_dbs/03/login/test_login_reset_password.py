@@ -4,6 +4,7 @@
 # pylint: disable=too-many-arguments
 
 
+import logging
 from collections.abc import Callable
 
 import pytest
@@ -125,6 +126,40 @@ async def test_reset_password_code_is_not_an_invitation_code(
                 product=products[default_product_name],
                 app=client.app,
             )
+
+
+async def test_invalid_invitation_code_never_logged(
+    client: TestClient,
+    default_product_name: ProductName,
+    caplog: pytest.LogCaptureFixture,
+):
+    """An INVITATION confirmation with malformed data logs the invalid-code warning
+    and the consumed line: the code must stay out of both
+    """
+    assert client.app
+    caplog.set_level(logging.DEBUG)
+
+    async with NewUser(app=client.app) as user:
+        confirmation_service = client.app[CONFIRMATION_SERVICE_APPKEY]
+        confirmation = await confirmation_service.create_confirmation(
+            user_id=UserID(user["id"]), action="INVITATION", data="not-json"
+        )
+        code = confirmation.code.get_secret_value()
+        products = {p.name: p for p in products_service.list_products(client.app)}
+
+        with pytest.raises(web.HTTPForbidden):
+            await _invitations_service.check_and_consume_invitation(
+                invitation_code=code,
+                guest_email="guest@example.com",
+                product=products[default_product_name],
+                app=client.app,
+            )
+
+        logged = "\n".join(
+            record.getMessage() for record in caplog.records if record.name.startswith("simcore_service_webserver")
+        )
+        assert "associated with an invalid" in logged, "the invalid-code warning stopped being logged"
+        assert code not in logged, "invitation code leaked into the logs"
 
 
 async def test_two_steps_action_confirmation_workflow(
