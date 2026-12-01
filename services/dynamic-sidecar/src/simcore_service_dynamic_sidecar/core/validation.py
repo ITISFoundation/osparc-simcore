@@ -6,6 +6,7 @@ from typing import Any, Final, NamedTuple
 
 import yaml
 from common_library.json_serialization import json_loads
+from models_library.utils.docker_compose import mask_compose_spec_env
 from servicelib.docker_constants import (
     DEFAULT_USER_SERVICES_NETWORK_NAME,
     SUFFIX_EGRESS_PROXY_NAME,
@@ -339,7 +340,7 @@ async def get_and_validate_compose_spec(
     *,
     is_user_services_tracing_enabled: bool,
 ) -> ComposeSpecValidation:
-    _logger.debug("validating compose spec:\n%s", f"{compose_file_content=}")
+    _logger.debug("validating compose spec:\n%s", mask_compose_spec_env(compose_file_content))
     parsed_compose_spec = parse_compose_spec(compose_file_content)
 
     spec_services = parsed_compose_spec["services"]
@@ -373,7 +374,7 @@ async def get_and_validate_compose_spec(
     if not result.success:
         _logger.warning(
             "'docker compose config' failed for:\n%s\n%s",
-            f"{compose_spec}",
+            mask_compose_spec_env(compose_spec),
             result.message,
         )
         msg = f"Invalid compose-specs:\n{result.message}"

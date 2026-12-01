@@ -12,6 +12,7 @@ from typing import Final
 from fastapi import FastAPI
 from models_library.progress_bar import ProgressReport
 from models_library.rabbitmq_messages import ProgressType
+from models_library.utils.docker_compose import mask_compose_spec_env
 from servicelib.async_utils import run_sequentially_in_context
 from servicelib.fastapi.docker_utils import pull_images
 from servicelib.logging_utils import LogLevelInt, LogMessageStr
@@ -50,7 +51,11 @@ def _increase_timeout(docker_command_timeout: int | None) -> int | None:
 
 @run_sequentially_in_context()
 async def _compose_cli_command(
-    yaml_content: str, *, command: str, process_termination_timeout: int | None
+    yaml_content: str,
+    *,
+    command: str,
+    process_termination_timeout: int | None,
+    mask_command_output: bool = False,
 ) -> CommandResult:
     """
     This calls is intentionally verbose at DEBUG level
@@ -58,7 +63,7 @@ async def _compose_cli_command(
 
     env_vars = _DOCKER_COMPOSE_CLI_ENV
 
-    _logger.debug("Runs '%s' with ENV=%s...\n%s", command, env_vars, yaml_content)
+    _logger.debug("Runs '%s' with ENV=%s...\n%s", command, env_vars, mask_compose_spec_env(yaml_content))
 
     result = await async_command(
         command=command,
@@ -66,6 +71,17 @@ async def _compose_cli_command(
         pipe_as_input=yaml_content,
         env_vars=env_vars,
     )
+
+    if mask_command_output and result.success:
+        # 'docker compose config' echoes back the fully interpolated spec, which
+        # can carry vendor secrets and session variables as env values; on failure
+        # the output is diagnostics (variable names only) and is kept verbatim
+        result = CommandResult(
+            success=result.success,
+            message=mask_compose_spec_env(result.message),
+            command=result.command,
+            elapsed=result.elapsed,
+        )
 
     _logger.debug("Finished executing docker compose command %s", result.as_log_message())
     return result
@@ -85,6 +101,7 @@ async def docker_compose_config(compose_spec_yaml: str, *, timeout: int = 60) ->
         compose_spec_yaml,
         command="docker compose --file - config",
         process_termination_timeout=timeout,
+        mask_command_output=True,
     )
     return result
 
