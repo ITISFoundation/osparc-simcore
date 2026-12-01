@@ -1,5 +1,4 @@
 import base64
-from collections.abc import Awaitable
 from typing import Annotated, Final, Protocol, Self
 
 from models_library.api_schemas_directorv2.encryption import (
@@ -21,13 +20,13 @@ class SupportsKMSDecrypt(Protocol):
     shape of the client required to resolve a :class:`JobEncryptionContext`.
     """
 
-    def decrypt(
+    async def decrypt(
         self,
         ciphertext: bytes,
         *,
         key_id: str | None = None,
         encryption_context: dict[str, str] | None = None,
-    ) -> Awaitable[bytes]: ...
+    ) -> bytes: ...
 
 
 class JobEncryptionContext(BaseModel):
