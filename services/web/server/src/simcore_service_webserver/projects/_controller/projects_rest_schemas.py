@@ -32,6 +32,7 @@ from servicelib.common_headers import (
     X_SIMCORE_USER_AGENT,
 )
 
+from ...models import ClientSessionID
 from ..exceptions import WrongTagIdsInQueryError
 from ..models import ProjectTypeAPI
 
@@ -87,7 +88,8 @@ class ProjectCreateQueryParams(BaseModel):
     copy_data: Annotated[
         bool,
         Field(
-            description="Option to copy data when creating from an existing template or as a template, defaults to True",
+            description="Option to copy data when creating from an existing template"
+            " or as a template, defaults to True",
         ),
     ] = True
     hidden: Annotated[
@@ -109,7 +111,8 @@ class ProjectFilters(Filters):
     search_by_project_name: Annotated[
         str | None,
         Field(
-            description="A search query to filter projects by their name. This field performs a case-insensitive partial match against the project name field.",
+            description="A search query to filter projects by their name."
+            " This field performs a case-insensitive partial match against the project name field.",
         ),
     ] = None
     job_parent_resource_name: Annotated[
@@ -195,7 +198,7 @@ class ProjectsListQueryParams(
 
 
 class ProjectActiveQueryParams(BaseModel):
-    client_session_id: Annotated[str, Field()]
+    client_session_id: ClientSessionID
 
 
 class ProjectSearchExtraQueryParams(
