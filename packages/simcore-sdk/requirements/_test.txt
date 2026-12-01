@@ -100,7 +100,7 @@ execnet==2.1.2
     # via pytest-xdist
 faker==40.54.0
     # via -r requirements/_test.in
-filelock==4.2.10
+filelock==4.2.11
     # via -r requirements/_test.in
 flaky==3.8.1
     # via -r requirements/_test.in
@@ -246,7 +246,7 @@ pytest==9.2.0
     #   pytest-mock
     #   pytest-sugar
     #   pytest-xdist
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
     # via -r requirements/_test.in
 pytest-cov==7.1.0
     # via -r requirements/_test.in
@@ -313,7 +313,7 @@ six==1.17.0
     #   -c requirements/_base.txt
     #   python-dateutil
     #   rfc3339-validator
-sqlalchemy==2.1.8
+sqlalchemy==2.1.9
     # via
     #   -c requirements/../../../requirements/constraints.txt
     #   -c requirements/_base.txt

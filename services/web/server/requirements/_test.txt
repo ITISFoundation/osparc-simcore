@@ -106,7 +106,7 @@ fastar==0.11.0
     # via
     #   fastapi
     #   fastapi-cloud-cli
-filelock==4.2.10
+filelock==4.2.11
     # via -r requirements/_test.in
 flaky==3.8.1
     # via -r requirements/_test.in
@@ -127,7 +127,7 @@ h11==0.16.0
     #   uvicorn
 httpcore==1.0.9
     # via httpx
-httpcore2==2.16.0
+httpcore2==2.16.2
     # via
     #   -c requirements/_base.txt
     #   httpx2
@@ -139,7 +139,7 @@ httpx==0.28.1
     #   fastapi
     #   fastapi-cloud-cli
     #   respx
-httpx2==2.16.0
+httpx2==2.16.2
     # via
     #   -c requirements/_base.txt
     #   fastapi
@@ -325,7 +325,7 @@ pytest==9.2.0
     #   pytest-mock
     #   pytest-sugar
     #   pytest-xdist
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
     # via -r requirements/_test.in
 pytest-benchmark==5.3.1
     # via -r requirements/_test.in
@@ -349,7 +349,7 @@ python-dotenv==1.2.4
     #   -r requirements/_test.in
     #   pydantic-settings
     #   uvicorn
-python-multipart==0.0.33
+python-multipart==0.0.34
     # via fastapi
 pyyaml==6.0.3
     # via
@@ -411,7 +411,7 @@ sortedcontainers==2.4.0
     # via
     #   fakeredis
     #   hypothesis
-sqlalchemy==2.1.8
+sqlalchemy==2.1.9
     # via
     #   -c requirements/../../../../requirements/constraints.txt
     #   -c requirements/_base.txt
@@ -447,7 +447,7 @@ types-openpyxl==3.1.5.20261017
     # via -r requirements/_test.in
 types-passlib==1.7.7.20260211
     # via -r requirements/_test.in
-types-pyyaml==6.0.12.20261103
+types-pyyaml==6.0.12.20261113
     # via -r requirements/_test.in
 typing-extensions==4.16.0
     # via

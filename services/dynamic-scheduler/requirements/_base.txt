@@ -166,7 +166,7 @@ hpack==4.2.0
     #   h2
 httpcore==1.0.9
     # via httpx
-httpcore2==2.16.0
+httpcore2==2.16.2
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   httpx2
@@ -178,7 +178,7 @@ httpx==0.28.1
     #   fastapi
     #   fastapi-cloud-cli
     #   nicegui
-httpx2==2.16.0
+httpx2==2.16.2
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   -r requirements/../../../packages/service-library/requirements/_base.in
@@ -467,7 +467,7 @@ python-dotenv==1.2.4
     #   uvicorn
 python-engineio==4.15.1
     # via python-socketio
-python-multipart==0.0.33
+python-multipart==0.0.34
     # via
     #   fastapi
     #   nicegui
@@ -527,7 +527,7 @@ six==1.17.0
     #   python-dateutil
 sniffio==1.3.1
     # via asgi-lifespan
-sqlalchemy==2.1.8
+sqlalchemy==2.1.9
     # via
     #   -c requirements/../../../requirements/constraints.txt
     #   -r requirements/../../../packages/postgres-database/requirements/_base.in
@@ -600,7 +600,7 @@ tzdata==2025.3
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   arrow
-u-msgpack-python==2.8.0
+u-msgpack-python==2.9.0
     # via -r requirements/_base.in
 urllib3==2.8.0
     # via
