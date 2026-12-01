@@ -8,6 +8,7 @@ from models_library.rest_error import ErrorGet
 from servicelib import status_codes_utils
 from servicelib.aiohttp import status
 
+from ...catalog._controller_rest_exceptions import catalog_exceptions_handlers_map
 from ...constants import MSG_TRY_AGAIN_OR_SUPPORT
 from ...exception_handling import (
     ExceptionHandlersMap,
@@ -19,13 +20,24 @@ from ...exception_handling import (
     to_exceptions_handlers_map,
 )
 from ...projects import rest_exceptions
-from ...projects.exceptions import ProjectInvalidRightsError, ProjectNotFoundError
+from ...projects._controller._rest_exceptions import PRICING_ERRORS
+from ...projects.exceptions import (
+    ProjectInvalidRightsError,
+    ProjectNotFoundError,
+)
+from ...resource_usage._constants import MSG_RESOURCE_USAGE_TRACKER_SERVICE_UNAVAILABLE
+from ...resource_usage.errors import ResourceUsageTrackerNotAvailableError
 from ...users.errors import UserDefaultWalletNotFoundError
 from ...wallets.errors import WalletNotEnoughCreditsError
 from ...workspaces.errors import WorkspaceAccessForbiddenError
 from ..exceptions import DirectorV2ServiceError
 
-_exceptions_handlers_map: ExceptionHandlersMap = {}
+_exceptions_handlers_map: ExceptionHandlersMap = {
+    # a node with no `required_resources` gets them from the catalog, whose client answers
+    # the repair only these handlers know: 404 for a service the catalog does not know,
+    # 503 for any other failure
+    **catalog_exceptions_handlers_map,
+}
 
 
 _logger = logging.getLogger(__name__)
@@ -80,6 +92,9 @@ _exceptions_handlers_map[DirectorV2ServiceError] = _handler_director_service_err
 
 
 _TO_HTTP_ERROR_MAP: ExceptionToHttpErrorMap = {
+    # the start runs the same pricing repair as the nodes' endpoints, so it answers the
+    # pricing errors with the same statuses
+    **PRICING_ERRORS,
     ProjectInvalidRightsError: HttpErrorInfo(
         status.HTTP_403_FORBIDDEN,
         user_message(
@@ -90,6 +105,10 @@ _TO_HTTP_ERROR_MAP: ExceptionToHttpErrorMap = {
     ProjectNotFoundError: HttpErrorInfo(
         status.HTTP_404_NOT_FOUND,
         user_message("Project {project_uuid} could not be found.", _version=1),
+    ),
+    ResourceUsageTrackerNotAvailableError: HttpErrorInfo(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        MSG_RESOURCE_USAGE_TRACKER_SERVICE_UNAVAILABLE,
     ),
     WorkspaceAccessForbiddenError: HttpErrorInfo(
         status.HTTP_403_FORBIDDEN,
