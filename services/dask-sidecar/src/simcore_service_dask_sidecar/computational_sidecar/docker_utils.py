@@ -106,9 +106,8 @@ async def create_container_config(
         ),
     )
     _logger.debug(
-        "Container configuration:\n%s\nenv_keys=%d",
+        "Container configuration:\n%s",
         pformat(config.model_dump(exclude={"env"})),
-        len(envs),
     )
     return config
 

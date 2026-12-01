@@ -122,5 +122,7 @@ async def test_per_task_info_logs_do_not_leak_secrets(
         assert payload not in caplog.text, f"{payload!r} leaked into INFO logs"
 
     # identity preserved
-    assert f"project={task_parameters.task_owner.project_id}" in caplog.text
-    assert f"node={task_parameters.task_owner.node_id}" in caplog.text
+    assert task_parameters.image in caplog.text
+    assert task_parameters.tag in caplog.text
+    assert f"{task_parameters.task_owner.project_id}" in caplog.text
+    assert f"{task_parameters.task_owner.node_id}" in caplog.text
