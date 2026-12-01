@@ -5163,6 +5163,9 @@
           "409": {
             "description": "Project already started or contains deprecated services"
           },
+          "422": {
+            "description": "A node's pricing unit or required resources are invalid"
+          },
           "503": {
             "description": "Service not available or configuration error"
           }

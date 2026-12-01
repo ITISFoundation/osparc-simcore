@@ -12,16 +12,18 @@ import contextlib
 import datetime
 import logging
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import suppress
 from decimal import Decimal
 from typing import Annotated, Any, Final, cast
 from uuid import uuid4
 
+from aiocache import cached_stampede  # type: ignore[import-untyped]
 from aiohttp import web
 from annotated_types import doc  # pyright: ignore[reportAttributeAccessIssue]
 from common_library.json_serialization import json_dumps
 from common_library.logging.logging_base import get_log_record_extra
+from common_library.logging.logging_errors import create_troubleshooting_log_kwargs
 from models_library.api_schemas_directorv2.comp_runs import (
     ComputationRunStateRpcGet,
 )
@@ -73,9 +75,11 @@ from models_library.resource_tracker import (
     HardwareInfo,
     PricingAndHardwareInfoTuple,
     PricingInfo,
+    PricingPlanAndUnitIdsTuple,
+    PricingPlanId,
+    PricingUnitId,
 )
 from models_library.services import ServiceKey, ServiceVersion
-from models_library.services_constants import FRONTEND_SERVICE_KEY_PREFIX
 from models_library.services_resources import (
     ServiceResourcesDict,
     set_reservation_same_as_limit,
@@ -85,7 +89,7 @@ from models_library.users import UserID, UserIDAdapter
 from models_library.utils.fastapi_encoders import jsonable_encoder
 from models_library.wallets import ZERO_CREDITS, WalletIDAdapter, WalletInfo
 from models_library.workspaces import UserWorkspaceWithAccessRights
-from pydantic import PositiveInt, TypeAdapter
+from pydantic import PositiveInt, TypeAdapter, ValidationError
 from servicelib.common_headers import (
     UNDEFINED_DEFAULT_SIMCORE_USER_AGENT_VALUE,
     X_FORWARDED_PROTO,
@@ -128,7 +132,7 @@ from ..director_v2 import director_v2_service
 from ..director_v2.exceptions import DirectorV2PipelineStatesRetrievalError
 from ..dynamic_scheduler import api as dynamic_scheduler_service
 from ..models import ClientSessionID
-from ..products import products_web
+from ..products import products_service, products_web
 from ..rabbitmq import get_rabbitmq_client, get_rabbitmq_rpc_client
 from ..redis import get_redis_lock_manager_client_sdk
 from ..resource_manager.resource_manager_service import (
@@ -139,6 +143,7 @@ from ..resource_manager.resource_manager_service import (
     managed_resource,
 )
 from ..resource_usage import resource_usage_service as rut_api
+from ..resource_usage.errors import ResourceUsageTrackerNotAvailableError
 from ..socketio import socketio_service
 from ..socketio.constants import (
     SOCKET_IO_NODE_UPDATED_EVENT,
@@ -166,7 +171,12 @@ from ._access_rights_service import (
     has_user_project_access_rights,
 )
 from ._default_tags_service import apply_user_default_tags
-from ._nodes_utils import validate_new_service_resources
+from ._nodes_utils import (
+    is_node_computational,
+    is_node_dynamic,
+    is_node_frontend,
+    validate_new_service_resources,
+)
 from ._project_document_service import create_project_document_and_increment_version
 from ._projects_repository_legacy import PROJECT_DBAPI_APPKEY, ProjectDBAPI
 from ._projects_repository_legacy_utils import PermissionStr
@@ -180,11 +190,13 @@ from .exceptions import (
     NodeNotFoundError,
     NodeShareStateCannotBeComputedError,
     ParentNodeNotFoundError,
+    PricingLinkUnknownInProductError,
     ProjectCopyingTrashedProjectError,
     ProjectLockError,
     ProjectNodeConnectionsMissingError,
     ProjectNodeOutputPortMissingValueError,
     ProjectNodeRequiredInputsNotSetError,
+    ProjectNodeResourcesCannotBeSizedError,
     ProjectNodeResourcesSetByPricingUnitError,
     ProjectStartsTooManyDynamicNodesError,
     ProjectTooManyProjectOpenedError,
@@ -351,10 +363,6 @@ async def patch_project_and_notify_users(
 #
 # GET project --------------------------------------------------------
 #
-
-
-def _is_node_dynamic(node_key: ServiceKey) -> bool:
-    return "/dynamic/" in node_key
 
 
 async def get_project_for_user(
@@ -599,6 +607,21 @@ async def clone_project_data(
 
     new_project["accessRights"] = inserted_project["accessRights"]
 
+    # keep the source project's pricing choices
+    await copy_pricing_links(
+        app,
+        source_project_id=ProjectID(source_project["uuid"]),
+        destination_project_id=ProjectID(new_project["uuid"]),
+        old_to_new_node=nodes_map,
+        product_name=product_name,
+    )
+    await link_default_pricing_units_and_size_computational_nodes(
+        app,
+        user_id=user_id,
+        project_id=ProjectID(new_project["uuid"]),
+        product_name=product_name,
+    )
+
     needs_lock_source_project = (
         await db.get_project_type(TypeAdapter(ProjectID).validate_python(source_project["uuid"]))
         != ProjectType.TEMPLATE
@@ -734,30 +757,61 @@ async def patch_project_for_user(
     )
 
 
+_TTL_CACHE_PRICING_LOOKUPS: Final[
+    Annotated[
+        datetime.timedelta,
+        doc(
+            "lifetime of a cached pricing lookup, and how long concurrent lookups wait for the first one:"
+            " it must outlast a resource-usage-tracker request (2 s timeout)"
+        ),
+    ]
+] = datetime.timedelta(seconds=5)
+
+
+def _cache_pricing_lookup(*key_fields: str) -> Callable[..., Any]:
+    """`cached_stampede` for a pricing lookup, keyed on the lookup's name and these keyword arguments"""
+    return cast(
+        Callable[..., Any],
+        cached_stampede(
+            ttl=_TTL_CACHE_PRICING_LOOKUPS.total_seconds(),
+            lease=int(_TTL_CACHE_PRICING_LOOKUPS.total_seconds()),
+            key_builder=lambda fn, *_args, **kw: "_".join(
+                [f"{fn.__name__}", *(f"{kw[field]}" for field in key_fields)]
+            ),
+        ),
+    )
+
+
+@_cache_pricing_lookup("product_name", "service_key", "service_version")
 async def _get_default_pricing_and_hardware_info(
     app: web.Application,
-    product_name: str,
-    service_key: str,
-    service_version: str,
-    project_uuid: ProjectID,
-    node_uuid: NodeID,
+    # keyword-only: the cache key is built out of the arguments' names
+    *,
+    product_name: ProductName,
+    service_key: ServiceKey,
+    service_version: ServiceVersion,
+    project_id: ProjectID,
+    node_id: NodeID,
 ) -> PricingAndHardwareInfoTuple:
+    """The service's DEFAULT pricing unit in this product.
+
+    Raises DefaultPricingUnitNotFoundError when the service has no default unit in this product.
+    """
     service_pricing_plan_get = await rut_api.get_default_service_pricing_plan(
         app,
         product_name=product_name,
         service_key=service_key,
         service_version=service_version,
     )
-    if service_pricing_plan_get.pricing_units:
-        for unit in service_pricing_plan_get.pricing_units:
-            if unit.default:
-                return PricingAndHardwareInfoTuple(
-                    service_pricing_plan_get.pricing_plan_id,
-                    unit.pricing_unit_id,
-                    unit.current_cost_per_unit_id,
-                    unit.specific_info.aws_ec2_instances,
-                )
-    raise DefaultPricingUnitNotFoundError(project_uuid=f"{project_uuid}", node_uuid=f"{node_uuid}")
+    for unit in service_pricing_plan_get.pricing_units or ():
+        if unit.default:
+            return PricingAndHardwareInfoTuple(
+                service_pricing_plan_get.pricing_plan_id,
+                unit.pricing_unit_id,
+                unit.current_cost_per_unit_id,
+                unit.specific_info.aws_ec2_instances,
+            )
+    raise DefaultPricingUnitNotFoundError(project_uuid=f"{project_id}", node_uuid=f"{node_id}")
 
 
 async def update_project_node_resources_from_hardware_info(
@@ -775,11 +829,19 @@ async def update_project_node_resources_from_hardware_info(
 
     The sizing itself (formula per node class, EC2 machine selection) is computed by
     director-v2; the web-server only persists the result.
+
+    Raises:
+        ProjectNodeResourcesCannotBeSizedError: director-v2 cannot size this service from an
+            EC2 machine type (a multi-container computational service), so the node would run
+            with resources that do not belong to the machine of its pricing unit
+        InvalidEC2TypeInResourcesSpecsError: the unit's machine is unknown to clusters-keeper
+        InvalidKeysInResourcesSpecsError: the node's resources use keys the sizing does not know
+        ClustersKeeperNotAvailableError: the sizing could not be computed
     """
     if not hardware_info.aws_ec2_instances:
         return
 
-    if f"{service_key}".startswith(FRONTEND_SERVICE_KEY_PREFIX):
+    if is_node_frontend(service_key):
         # frontend nodes are owned by the frontend and never run on a machine:
         # their resources are not sized from an EC2 type, there is nothing to ask
         # director-v2 about
@@ -808,10 +870,9 @@ async def update_project_node_resources_from_hardware_info(
         )
         return
     except MultiContainerOverrideNotSupportedRPCError as exc:
-        # per-sub-service sizing of a multi-container service is not implemented:
-        # keep the node's resources as they are
-        _logger.warning("Not resizing resources of node %s in project %s: %s", node_id, project_id, exc)
-        return
+        # per-sub-service sizing of a multi-container computational service is not
+        # implemented, so its resources cannot be brought in line with the unit's machine
+        raise ProjectNodeResourcesCannotBeSizedError(node_uuid=node_id, project_uuid=project_id) from exc
     except EC2InstanceTypeNotFoundRPCError as exc:
         raise InvalidEC2TypeInResourcesSpecsError(ec2_types=set(hardware_info.aws_ec2_instances)) from exc
 
@@ -826,16 +887,352 @@ async def update_project_node_resources_from_hardware_info(
         raise ClustersKeeperNotAvailableError from exc
 
     db = ProjectDBAPI.get_from_app_context(app)
-    await db.update_project_node(
-        user_id,
-        project_id,
-        node_id,
-        product_name,
-        required_resources=TypeAdapter[ServiceResourcesDict](ServiceResourcesDict).dump_python(
-            new_node_resources, mode="json"
-        ),
-        check_update_allowed=False,
+    persisted_resources = (await db.get_project_node(project_id, node_id)).required_resources
+    if _resources_differ(persisted_resources, new_node_resources):
+        await db.update_project_node(
+            user_id,
+            project_id,
+            node_id,
+            product_name,
+            required_resources=TypeAdapter[ServiceResourcesDict](ServiceResourcesDict).dump_python(
+                new_node_resources, mode="json"
+            ),
+            check_update_allowed=False,
+        )
+
+
+def _resources_differ(persisted: dict[str, Any], sized: ServiceResourcesDict) -> bool:
+    try:
+        return TypeAdapter[ServiceResourcesDict](ServiceResourcesDict).validate_python(persisted) != sized
+    except ValidationError:
+        return True
+
+
+def _is_product_billed(app: web.Application, product_name: ProductName) -> bool:
+    """True when the product pays for the resources of its projects' nodes, computational or dynamic"""
+    product = products_service.get_product(app, product_name=product_name)
+    return products_service.is_product_credit_consumption_enabled(app, product=product)
+
+
+@_cache_pricing_lookup("product_name", "pricing_plan_id", "pricing_unit_id")
+async def _aws_ec2_instances_of_pricing_link(
+    app: web.Application,
+    *,
+    product_name: ProductName,
+    pricing_plan_id: PricingPlanId,
+    pricing_unit_id: PricingUnitId,
+) -> list[str]:
+    """The machine types of a pricing link, empty when the unit defines no machine
+
+    Raises:
+        PricingLinkUnknownInProductError: the resource-usage-tracker has no such plan/unit in this product
+        web.HTTPServiceUnavailable: the resource-usage-tracker could not be reached
+    """
+    try:
+        pricing_unit_get = await rut_api.get_pricing_plan_unit(app, product_name, pricing_plan_id, pricing_unit_id)
+    except web.HTTPNotFound as exc:
+        raise PricingLinkUnknownInProductError(
+            pricing_plan_id=pricing_plan_id, pricing_unit_id=pricing_unit_id, product_name=product_name
+        ) from exc
+    return pricing_unit_get.specific_info.aws_ec2_instances
+
+
+async def _link_pricing_unit_and_size_node(
+    app: web.Application,
+    *,
+    user_id: UserID,
+    project_id: ProjectID,
+    node_id: NodeID,
+    service_key: ServiceKey,
+    service_version: ServiceVersion,
+    product_name: ProductName,
+) -> None:
+    """Ensures the node has a pricing link and that its ``required_resources`` are sized
+    for the machine of the unit that ends up linked.
+
+    The service's DEFAULT unit is linked when the node has no link, or when its link is
+    one the resource-usage-tracker does not know in this product (a link copied from
+    another product's template while it was unreachable), so that such a link does not
+    stay unusable forever.
+
+    A linked unit that defines no machine (e.g. a per-seat unit) leaves the node's
+    resources as they are: there is no machine to size them for.
+    """
+    db = ProjectDBAPI.get_from_app_context(app)
+
+    try:
+        link = await db.get_project_node_pricing_unit_id(project_uuid=project_id, node_uuid=node_id)
+        aws_ec2_instances: list[str] | None = None
+        if link is not None:
+            try:
+                aws_ec2_instances = await _aws_ec2_instances_of_pricing_link(
+                    app, product_name=product_name, pricing_plan_id=link[0], pricing_unit_id=link[1]
+                )
+            except PricingLinkUnknownInProductError:
+                _logger.warning(
+                    "Pricing plan %s/unit %s of node %s of project %s is unknown in product %s: "
+                    "linking the default unit",
+                    link[0],
+                    link[1],
+                    node_id,
+                    project_id,
+                    product_name,
+                )
+
+        if aws_ec2_instances is None:
+            # the node has no link, or the one it has is unusable in this product
+            default_info: PricingAndHardwareInfoTuple = await _get_default_pricing_and_hardware_info(
+                app,
+                product_name=product_name,
+                service_key=service_key,
+                service_version=service_version,
+                project_id=project_id,
+                node_id=node_id,
+            )
+            await db.connect_pricing_unit_to_project_node(
+                project_id, node_id, default_info.pricing_plan_id, default_info.pricing_unit_id
+            )
+            aws_ec2_instances = default_info.aws_ec2_instances
+    except web.HTTPServiceUnavailable as exc:
+        raise ResourceUsageTrackerNotAvailableError from exc
+
+    await update_project_node_resources_from_hardware_info(
+        app,
+        user_id=user_id,
+        project_id=project_id,
+        node_id=node_id,
+        service_key=service_key,
+        service_version=service_version,
+        product_name=product_name,
+        hardware_info=HardwareInfo(aws_ec2_instances=aws_ec2_instances),
     )
+
+
+async def _safe_link_pricing_unit_and_size_node(
+    app: web.Application,
+    *,
+    user_id: UserID,
+    project_id: ProjectID,
+    node_id: NodeID,
+    service_key: ServiceKey,
+    service_version: ServiceVersion,
+    product_name: ProductName,
+) -> None:
+    """Never fails: an unreachable resource-usage-tracker or director-v2 must not
+    break project/node creation. The node is then left to the repair that the next
+    billed start runs."""
+    try:
+        await _link_pricing_unit_and_size_node(
+            app,
+            user_id=user_id,
+            project_id=project_id,
+            node_id=node_id,
+            service_key=service_key,
+            service_version=service_version,
+            product_name=product_name,
+        )
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        _logger.warning(
+            **create_troubleshooting_log_kwargs(
+                f"Could not link a pricing unit to node {node_id} of project {project_id}: "
+                "it will be repaired at the next billed start",
+                error=exc,
+                error_context={
+                    "user_id": user_id,
+                    "project_id": project_id,
+                    "node_id": node_id,
+                    "product_name": product_name,
+                },
+                tip="Check that the resource-usage-tracker and director-v2 are reachable",
+            )
+        )
+
+
+_MAX_CONCURRENT_NODES_PRICED: Final[Annotated[int, doc("nodes linked and sized at once per operation")]] = 10
+
+
+async def link_default_pricing_units_and_size_computational_nodes(
+    app: web.Application,
+    *,
+    user_id: UserID,
+    project_id: ProjectID,
+    product_name: ProductName,
+) -> None:
+    """Links the default pricing unit and sizes every not-yet-linked computational node of the project"""
+    if not _is_product_billed(app, product_name):
+        # the product does not pay for these nodes: their resources stay writable by
+        # `PUT .../nodes/{node_id}/resources`, which a pricing link would forbid
+        return
+
+    db = ProjectDBAPI.get_from_app_context(app)
+    nodes = await _projects_nodes_repository.get_by_project(app, project_id=project_id)
+
+    tasks = []
+    for node_id, node in nodes.items():
+        if not is_node_computational(node.key):
+            continue
+        if await db.get_project_node_pricing_unit_id(project_uuid=project_id, node_uuid=node_id):
+            # a copy already gave this node a link
+            continue
+        tasks.append(
+            _safe_link_pricing_unit_and_size_node(
+                app,
+                user_id=user_id,
+                project_id=project_id,
+                node_id=node_id,
+                service_key=node.key,
+                service_version=node.version,
+                product_name=product_name,
+            )
+        )
+
+    await limited_gather(*tasks, reraise=False, limit=_MAX_CONCURRENT_NODES_PRICED)
+
+
+async def repair_projects_nodes_pricing_and_resources(
+    app: web.Application,
+    *,
+    user_id: UserID,
+    project_ids: list[ProjectID],
+    product_name: ProductName,
+) -> None:
+    """Links and sizes every node of these projects that runs on a machine
+
+    A node keeps its pricing unit or gets the service's default one, and is resized for that
+    unit's machine. Dynamic services are included: they may have started before the product
+    became billed. Nothing is written on a product that does not pay for its nodes.
+
+    Every node is processed before the first failure is raised so that the nodes that could be
+    repaired keep their writes. A node left unlinked would run on the catalog's default machine
+    and be billed for nothing.
+
+    Raises:
+        DefaultPricingPlanNotFoundError: the resource-usage-tracker has no default plan for a service
+        DefaultPricingUnitNotFoundError: the default plan of a service has no default unit
+        ProjectNodeResourcesInvalidError: the sizing does not fit the node's specs
+        ClustersKeeperNotAvailableError: the sizing could not be computed
+        ResourceUsageTrackerNotAvailableError: the resource-usage-tracker is unreachable
+    """
+    if not _is_product_billed(app, product_name):
+        return
+
+    projects_nodes = await _projects_nodes_repository.get_by_projects(app, project_ids=set(project_ids))
+
+    repairs = []
+    for project_id, nodes in projects_nodes.items():
+        for node_id, node in nodes.items():
+            if is_node_frontend(node.key):
+                continue
+            repairs.append(
+                _link_pricing_unit_and_size_node(
+                    app,
+                    user_id=user_id,
+                    project_id=project_id,
+                    node_id=node_id,
+                    service_key=node.key,
+                    service_version=node.version,
+                    product_name=product_name,
+                )
+            )
+
+    # reraise=False: raising at the first failure would return while the other repairs are still
+    # running, and their writes would then race the next call of this function
+    results = await limited_gather(*repairs, reraise=False, limit=_MAX_CONCURRENT_NODES_PRICED)
+    for result in results:
+        if isinstance(result, BaseException):
+            raise result
+
+
+async def copy_pricing_links(
+    app: web.Application,
+    *,
+    source_project_id: ProjectID,
+    destination_project_id: ProjectID,
+    old_to_new_node: NodesMap,
+    product_name: ProductName,
+) -> None:
+    """Copies the source project's pricing links onto the nodes copied to the destination project
+
+    A link the resource-usage-tracker does not know in this product is dropped, and a link it
+    cannot be asked about is copied rather than lost.
+
+    Raises:
+        ProjectNodesNodeNotFoundError: a destination node is not in the destination project
+    """
+    if not _is_product_billed(app, product_name):
+        # the product does not pay for these nodes: the copy keeps their resources
+        # writable by `PUT .../nodes/{node_id}/resources`, which a link would forbid
+        return
+
+    db = ProjectDBAPI.get_from_app_context(app)
+
+    # one resource-usage-tracker call per distinct plan/unit: the lookups' cache does not hold a
+    # failure, so without this memo every node sharing a unit would ask again
+    keep_link: dict[PricingPlanAndUnitIdsTuple, bool] = {}
+
+    for mapped_source_node_id, destination_node_id in old_to_new_node.items():
+        source_node_id = NodeID(mapped_source_node_id)
+        link = await db.get_project_node_pricing_unit_id(project_uuid=source_project_id, node_uuid=source_node_id)
+        if link is None:
+            continue
+        if link not in keep_link:
+            keep_link[link] = await _is_link_copyable(
+                app,
+                source_project_id=source_project_id,
+                source_node_id=source_node_id,
+                link=link,
+                product_name=product_name,
+            )
+        if not keep_link[link]:
+            # unknown in this product: the caller links the destination's default unit instead
+            continue
+        await db.connect_pricing_unit_to_project_node(
+            destination_project_id,
+            NodeID(destination_node_id),
+            link[0],
+            link[1],
+        )
+
+
+async def _is_link_copyable(
+    app: web.Application,
+    *,
+    source_project_id: ProjectID,
+    source_node_id: NodeID,
+    link: PricingPlanAndUnitIdsTuple,
+    product_name: ProductName,
+) -> bool:
+    """True when the copied node shall keep ``link``
+
+    False when the resource-usage-tracker does not know it in this product. True when it
+    could not be asked: dropping a link because of an outage would cost the copy its
+    pricing state, while a wrong one is repaired by the next billed start.
+    """
+    pricing_plan_id, pricing_unit_id = link
+    try:
+        await _aws_ec2_instances_of_pricing_link(
+            app, product_name=product_name, pricing_plan_id=pricing_plan_id, pricing_unit_id=pricing_unit_id
+        )
+    except PricingLinkUnknownInProductError:
+        _logger.warning(
+            "Pricing plan %s/unit %s of node %s of project %s does not exist in product %s: not copying the link",
+            pricing_plan_id,
+            pricing_unit_id,
+            source_node_id,
+            source_project_id,
+            product_name,
+        )
+        return False
+    except web.HTTPServiceUnavailable:
+        _logger.warning(
+            "Cannot validate pricing plan %s/unit %s of node %s of project %s in product %s: copying it unvalidated",
+            pricing_plan_id,
+            pricing_unit_id,
+            source_node_id,
+            source_project_id,
+            product_name,
+        )
+    return True
 
 
 async def _check_project_node_has_all_required_inputs(  # noqa: C901
@@ -912,7 +1309,7 @@ async def _start_dynamic_service(  # pylint: disable=too-many-statements  # noqa
     node_uuid: NodeID,
     graceful_start: bool = False,
 ) -> None:
-    if not _is_node_dynamic(service_key):
+    if not is_node_dynamic(service_key):
         # not dynamic, nothing to do
         return
 
@@ -965,8 +1362,7 @@ async def _start_dynamic_service(  # pylint: disable=too-many-statements  # noqa
         # Get wallet/pricing/hardware information
         wallet_info, pricing_info, hardware_info = None, None, None
         product = products_web.get_current_product(request)
-        app_settings = get_application_settings(request.app)
-        if product.is_payment_enabled and app_settings.WEBSERVER_CREDIT_COMPUTATION_ENABLED:
+        if products_service.is_product_credit_consumption_enabled(request.app, product=product):
             # Deal with Wallet
             project_wallet = await _wallets_service.get_project_wallet(request.app, project_id=project_uuid)
             if project_wallet is None:
@@ -1006,19 +1402,15 @@ async def _start_dynamic_service(  # pylint: disable=too-many-statements  # noqa
             if output:
                 pricing_plan_id, pricing_unit_id = output
             else:
-                (
-                    pricing_plan_id,
-                    pricing_unit_id,
-                    _,
-                    _,
-                ) = await _get_default_pricing_and_hardware_info(
+                default_info: PricingAndHardwareInfoTuple = await _get_default_pricing_and_hardware_info(
                     request.app,
-                    product_name,
-                    service_key,
-                    service_version,
-                    project_uuid,
-                    node_uuid,
+                    product_name=product_name,
+                    service_key=service_key,
+                    service_version=service_version,
+                    project_id=project_uuid,
+                    node_id=node_uuid,
                 )
+                pricing_plan_id, pricing_unit_id, _, _ = default_info
                 await db.connect_pricing_unit_to_project_node(
                     project_uuid,
                     node_uuid,
@@ -1139,6 +1531,17 @@ async def add_project_node(
         required_resources=jsonable_encoder(default_resources),
     )
 
+    if is_node_computational(service_key) and _is_product_billed(request.app, product_name):
+        await _safe_link_pricing_unit_and_size_node(
+            request.app,
+            user_id=user_id,
+            project_id=project_id,
+            node_id=node_uuid,
+            service_key=service_key,
+            service_version=service_version,
+            product_name=product_name,
+        )
+
     await create_project_document_and_notify(
         request.app,
         project_id=project_id,
@@ -1157,7 +1560,7 @@ async def add_project_node(
     )
     await dynamic_scheduler_service.update_projects_networks(request.app, project_id=project_id)
 
-    if _is_node_dynamic(service_key):
+    if is_node_dynamic(service_key):
         with suppress(ProjectStartsTooManyDynamicNodesError):
             # NOTE: we do not start the service if there are already too many
             await _start_dynamic_service(
@@ -1630,7 +2033,7 @@ async def _get_node_share_state(
     computational_pipeline_running: bool | None,
     user_primary_groupid: GroupID,
 ) -> NodeShareState:
-    if _is_node_dynamic(node_key):
+    if is_node_dynamic(node_key):
         # if the service is dynamic and running it is locked if it is not collaborative
         service = await dynamic_scheduler_service.get_dynamic_service(app, node_id=node_id)
 
@@ -1684,7 +2087,7 @@ async def _trigger_connected_service_retrieve(
     # find the nodes that need to retrieve data
     for node_uuid, node in workbench.items():
         # check this node is dynamic
-        if not _is_node_dynamic(node["key"]):
+        if not is_node_dynamic(node["key"]):
             continue
 
         # check whether this node has our updated node as linked inputs
@@ -2348,7 +2751,7 @@ async def run_project_dynamic_services(
     services_to_start_uuids: dict[NodeIDStr, dict[str, Any]] = {
         service_uuid: service
         for service_uuid, service in project["workbench"].items()
-        if _is_node_dynamic(service["key"]) and service_uuid not in running_services_uuids
+        if is_node_dynamic(service["key"]) and service_uuid not in running_services_uuids
     }
     if (
         0
