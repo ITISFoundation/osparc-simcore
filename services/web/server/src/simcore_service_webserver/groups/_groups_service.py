@@ -63,8 +63,9 @@ async def check_group_sharing_allowed(
 
     Group-type rules mirror the client's collaborators manager:
     - the platform Everyone group is never shareable
-    - the product Everyone group only on TEMPLATE resources by TESTER+ callers
-      (server-side twin of the client's `study.everyone.share` gate)
+    - a product Everyone group only on TEMPLATE resources by TESTER+ callers of that same
+      product (server-side twin of the client's `study.everyone.share` gate); a group of
+      another product is never shareable
     - the product support group is always shareable
     - other STANDARD groups (organizations) require caller membership
     - PRIMARY groups (individual users) are always shareable
@@ -83,12 +84,20 @@ async def check_group_sharing_allowed(
         raise GroupNotFoundError(gid=group_id)
 
     product = products_service.get_product(app, product_name=product_name)
+    # a product's Everyone group has type STANDARD, so it is told apart from an
+    # organization only by its membership in this set
+    product_group_ids: set[GroupID] = {
+        p.group_id for p in products_service.list_products(app) if p.group_id is not None
+    }
 
     if group.group_type == GroupType.EVERYONE:
         raise UserInsufficientRightsError(user_id=user_id, gid=group_id, permission="write")
 
-    if product.group_id is not None and group_id == product.group_id:
-        # product Everyone group
+    if group_id in product_group_ids:
+        if group_id != product.group_id:
+            raise UserInsufficientRightsError(user_id=user_id, gid=group_id, permission="write")
+
+        # current product's Everyone group
         user_role = await users_service.get_user_role(app, user_id=user_id)
         if not resource_is_template or user_role < UserRole.TESTER:
             raise UserInsufficientRightsError(user_id=user_id, gid=group_id, permission="write")

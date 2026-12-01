@@ -8,9 +8,10 @@ from models_library.access_rights import AccessRights
 from models_library.basic_types import IDStr
 from models_library.groups import GroupID
 from models_library.products import ProductName
-from models_library.projects import ProjectID, ProjectType
+from models_library.projects import ProjectID
 from models_library.users import UserID
 from pydantic import BaseModel, EmailStr, TypeAdapter
+from simcore_postgres_database.webserver_models import ProjectType
 
 from ..groups.groups_service import check_group_sharing_allowed
 from ..users import users_service
