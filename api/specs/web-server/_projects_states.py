@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from servicelib.aiohttp import status
 from simcore_service_webserver._meta import API_VTAG
 from simcore_service_webserver.director_v2.exceptions import DirectorV2ServiceError
+from simcore_service_webserver.models import ClientSessionID
 from simcore_service_webserver.projects._controller.projects_states_rest import (
     ProjectPathParams,
     _OpenProjectQuery,
@@ -57,7 +58,7 @@ def to_desc(exceptions: list[type[Exception]] | type[Exception]):
     },
 )
 def open_project(
-    client_session_id: Annotated[str, Body(...)],
+    client_session_id: Annotated[ClientSessionID, Body(...)],
     _path_params: Annotated[ProjectPathParams, Depends()],
     _query_params: Annotated[_OpenProjectQuery, Depends()],
 ): ...
@@ -66,7 +67,7 @@ def open_project(
 @router.post("/projects/{project_id}:close", status_code=status.HTTP_204_NO_CONTENT)
 def close_project(
     _path_params: Annotated[ProjectPathParams, Depends()],
-    client_session_id: Annotated[str, Body(...)],
+    client_session_id: Annotated[ClientSessionID, Body(...)],
 ): ...
 
 
