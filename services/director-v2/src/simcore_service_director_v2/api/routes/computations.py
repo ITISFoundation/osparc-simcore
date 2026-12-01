@@ -535,11 +535,14 @@ async def get_computation(
     )
 
     projects_repo = ProjectsRepository(db_engine)
+    projects_nodes_repo = ProjectsNodesRepository(db_engine)
     comp_runs_repo = CompRunsRepository(db_engine)
 
     async with pass_or_acquire_connection(db_engine) as conn:
         if not await projects_repo.exists(connection=conn, project_id=project_id):
             raise ProjectNotFoundError(project_id=project_id)
+
+        project_nodes = await projects_nodes_repo.get_all(connection=conn, project_id=project_id)
 
         try:
             pipeline_dag, all_tasks, _filtered_tasks = await validate_pipeline(
@@ -560,8 +563,7 @@ async def get_computation(
             last_run = await comp_runs_repo.get_latest_run_by_project(connection=conn, project_id=project_id)
             pipeline_state = last_run.result
 
-    # create the complete DAG graph
-    complete_dag = create_complete_dag_from_tasks(all_tasks)
+    complete_dag = create_complete_dag(project_nodes)
     pipeline_details = await compute_pipeline_details(complete_dag, pipeline_dag, all_tasks)
 
     _logger.debug(

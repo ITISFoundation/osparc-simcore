@@ -206,8 +206,8 @@ qx.Class.define("osparc.file.FileUploader", {
       xhr.setRequestHeader("Content-Type", "application/json");
       xhr.onloadend = () => {
         const resp = JSON.parse(xhr.responseText);
-        if ("data" in resp && resp["data"] && resp["data"]["state"] === "ok") {
-          this.__completeUpload();
+        if ("data" in resp && resp["data"]?.["state"] === "ok") {
+          this.__completeUpload(resp["data"]);
         } else {
           const interval = 2000;
           qx.event.Timer.once(() => this.__pollFileUploadState(stateLink), this, interval);
@@ -216,7 +216,7 @@ qx.Class.define("osparc.file.FileUploader", {
       xhr.send();
     },
 
-    __completeUpload: function() {
+    __completeUpload: function(completionData = null) {
       console.log("file upload completed", this.__fileMetadata.name);
       this.getNode()["fileUploadAbortRequested"] = false;
 
@@ -233,6 +233,14 @@ qx.Class.define("osparc.file.FileUploader", {
           path: this.__fileMetadata["path"],
           label: this.__fileMetadata["name"]
         };
+        if (completionData) {
+          if (completionData["e_tag"]) {
+            outFileValue["eTag"] = completionData["e_tag"];
+          }
+          if (completionData["last_modified"]) {
+            outFileValue["lastModified"] = completionData["last_modified"];
+          }
+        }
         osparc.file.FilePicker.setOutputValueFromStore(this.getNode(), outFileValue);
       } else {
         console.error("metadata info missing", this.__fileMetadata);

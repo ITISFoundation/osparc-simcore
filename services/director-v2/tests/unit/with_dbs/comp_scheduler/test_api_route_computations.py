@@ -43,7 +43,7 @@ from models_library.api_schemas_resource_usage_tracker.pricing_plans import (
 from models_library.computations import CollectionRunID
 from models_library.projects import ProjectAtDB
 from models_library.projects_nodes import NodeState
-from models_library.projects_nodes_io import NodeID
+from models_library.projects_nodes_io import NodeID, PortLink
 from models_library.projects_pipeline import PipelineDetails
 from models_library.projects_state import RunningState
 from models_library.services import ServiceMetaDataPublished
@@ -53,6 +53,7 @@ from models_library.services_resources import (
     ServiceResourcesDict,
 )
 from models_library.utils.fastapi_encoders import jsonable_encoder
+from models_library.utils.nodes import compute_node_hash
 from models_library.wallets import WalletID, WalletInfo
 from pydantic import AnyHttpUrl, ByteSize, PositiveInt, TypeAdapter
 from pytest_mock.plugin import MockerFixture
@@ -63,6 +64,7 @@ from pytest_simcore.helpers.project_nodes_pricing import (
 from simcore_postgres_database.models.comp_pipeline import StateType
 from simcore_postgres_database.models.comp_runs import comp_runs
 from simcore_postgres_database.models.comp_tasks import NodeClass, comp_tasks
+from simcore_postgres_database.models.projects_nodes import projects_nodes
 from simcore_postgres_database.utils_projects_nodes import ProjectNodesRepo
 from simcore_service_director_v2.models.comp_pipelines import CompPipelineAtDB
 from simcore_service_director_v2.models.comp_runs import CompRunsAtDB
@@ -1054,6 +1056,81 @@ async def test_get_computation_from_not_started_computation_task(
         submitted=None,
     )
     assert returned_computation == expected_computation
+
+
+async def test_get_computation_marks_consumer_outdated_when_upstream_node_outputs_change(
+    minimal_configuration: None,
+    fake_workbench_as_dict: dict[str, Any],
+    fake_workbench_adjacency: dict[str, Any],
+    create_registered_user: Callable[..., dict[str, Any]],
+    create_project: Callable[..., Awaitable[ProjectAtDB]],
+    create_pipeline: Callable[..., Awaitable[CompPipelineAtDB]],
+    create_tasks_from_project: Callable[..., Awaitable[list[CompTaskAtDB]]],
+    sqlalchemy_async_engine: AsyncEngine,
+    faker: Faker,
+    async_client: httpx2.AsyncClient,
+):
+    user = create_registered_user()
+    proj = await create_project(user, workbench=fake_workbench_as_dict)
+    await create_pipeline(project_id=f"{proj.uuid}", dag_adjacency_list=fake_workbench_adjacency)
+    await create_tasks_from_project(user=user, project=proj)
+
+    file_picker_id = next(
+        node_id for node_id, node in proj.workbench.items() if node.key == "simcore/services/frontend/file-picker"
+    )
+    consumer_id = next(
+        node_id
+        for node_id, node in proj.workbench.items()
+        if any(
+            isinstance(value, PortLink) and f"{value.node_uuid}" == file_picker_id
+            for value in (node.inputs or {}).values()
+        )
+        and node.outputs
+    )
+
+    # store on the consumer the hash a task writes when it completes: the hash of its
+    # resolved inputs + outputs, mirrored onto `projects_nodes` by the webserver
+    async def _node_io_payload(node_id: NodeID) -> dict[str, Any]:
+        node = proj.workbench[f"{node_id}"]
+        return {"inputs": node.inputs, "outputs": node.outputs}
+
+    run_hash = await compute_node_hash(NodeID(consumer_id), _node_io_payload)
+    async with sqlalchemy_async_engine.begin() as conn:
+        await conn.execute(
+            sqlalchemy.update(comp_tasks)
+            .where((comp_tasks.c.project_id == f"{proj.uuid}") & (comp_tasks.c.node_id == consumer_id))
+            .values(run_hash=run_hash)
+        )
+        await conn.execute(
+            sqlalchemy.update(projects_nodes)
+            .where((projects_nodes.c.project_uuid == f"{proj.uuid}") & (projects_nodes.c.node_id == consumer_id))
+            .values(run_hash=run_hash)
+        )
+
+    get_computation_url = httpx2.URL(f"/v2/computations/{proj.uuid}?user_id={user['id']}")
+    response = await async_client.get(get_computation_url)
+    assert response.status_code == status.HTTP_200_OK, response.text
+    computation = ComputationGet.model_validate(response.json())
+    assert computation.pipeline_details.node_states[NodeID(consumer_id)].modified is False
+
+    # the webserver stores the completed upload's new eTag/lastModified on the
+    # file-picker node's outputs; `comp_tasks` is left untouched
+    replaced_file = {
+        **fake_workbench_as_dict[file_picker_id]["outputs"]["outFile"],
+        "eTag": faker.sha256(),
+        "lastModified": faker.iso8601(),
+    }
+    async with sqlalchemy_async_engine.begin() as conn:
+        await conn.execute(
+            sqlalchemy.update(projects_nodes)
+            .where((projects_nodes.c.project_uuid == f"{proj.uuid}") & (projects_nodes.c.node_id == file_picker_id))
+            .values(outputs={"outFile": replaced_file})
+        )
+
+    response = await async_client.get(get_computation_url)
+    assert response.status_code == status.HTTP_200_OK, response.text
+    computation = ComputationGet.model_validate(response.json())
+    assert computation.pipeline_details.node_states[NodeID(consumer_id)].modified is True
 
 
 async def test_get_computation_from_published_computation_task(
