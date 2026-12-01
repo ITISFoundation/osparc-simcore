@@ -182,7 +182,6 @@ class ComputationalSidecar:
             await asyncio.gather(*upload_tasks)
 
             await self._publish_sidecar_log("All the output data were uploaded.")
-            # output_data values carry the presigned upload urls from the schema
             _logger.info("retrieved outputs data: keys=%s", sorted(output_data.keys()))
             return output_data
 
