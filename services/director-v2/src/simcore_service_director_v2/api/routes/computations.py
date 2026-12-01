@@ -519,7 +519,6 @@ async def create_or_update_or_start_computation(
 @router.get(
     "/{project_id}",
     description="Returns a computation pipeline state",
-    response_model=ComputationGet,
     status_code=status.HTTP_200_OK,
 )
 async def get_computation(
