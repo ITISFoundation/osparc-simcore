@@ -1,6 +1,8 @@
+import logging
 import ssl
 from datetime import timedelta
 
+import pytest
 from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 from models_library.users import UserID
@@ -153,3 +155,29 @@ async def test_expired_confirmation_token(
         )
         is None
     )
+
+
+async def test_expired_confirmation_code_never_logged(
+    confirmation_service: ConfirmationService,
+    registered_user: UserInfoDict,
+    caplog: pytest.LogCaptureFixture,
+):
+    """The expired-token warning passes the whole Confirmation to the logger: the
+    code must stay masked even when the token is rejected as expired
+    """
+    caplog.set_level(logging.DEBUG)
+
+    confirmation = await confirmation_service.get_or_create_confirmation_without_data(
+        user_id=UserID(registered_user["id"]), action="RESET_PASSWORD"
+    )
+    code = confirmation.code.get_secret_value()
+
+    confirmation_service.options.RESET_PASSWORD_CONFIRMATION_LIFETIME = 0
+
+    assert await confirmation_service.validate_confirmation_code(code, expected_action="RESET_PASSWORD") is None
+
+    logged = "\n".join(
+        record.getMessage() for record in caplog.records if record.name.startswith("simcore_service_webserver")
+    )
+    assert "Used expired token" in logged, "the expired-token warning stopped being logged"
+    assert code not in logged, "confirmation code leaked into the logs"
