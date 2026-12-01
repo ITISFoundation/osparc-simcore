@@ -987,7 +987,24 @@ async def test_get_computation_from_empty_project(
     expected_computation = ComputationGet(
         id=proj.uuid,
         state=RunningState.NOT_STARTED,
-        pipeline_details=PipelineDetails(adjacency_list={}, node_states={}, progress=None),
+        pipeline_details=PipelineDetails(
+            adjacency_list={},
+            progress=None,
+            node_states={
+                NodeID(node_id): NodeState(
+                    modified=True,
+                    current_status=RunningState.UNKNOWN,
+                    progress=None,
+                    dependencies={
+                        NodeID(source)
+                        for source, next_nodes in fake_workbench_adjacency.items()
+                        if f"{node_id}" in next_nodes
+                    },
+                )
+                for node_id, node in proj.workbench.items()
+                if to_node_class(node.key) is NodeClass.COMPUTATIONAL
+            },
+        ),
         url=TypeAdapter(AnyHttpUrl).validate_python(f"{async_client.base_url.join(get_computation_url)}"),
         stop_url=None,
         result=None,

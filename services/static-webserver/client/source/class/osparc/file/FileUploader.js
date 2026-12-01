@@ -206,7 +206,7 @@ qx.Class.define("osparc.file.FileUploader", {
       xhr.setRequestHeader("Content-Type", "application/json");
       xhr.onloadend = () => {
         const resp = JSON.parse(xhr.responseText);
-        if ("data" in resp && resp["data"]?.["state"] === "ok") {
+        if ("data" in resp && resp["data"] && resp["data"]["state"] === "ok") {
           this.__completeUpload(resp["data"]);
         } else {
           const interval = 2000;
