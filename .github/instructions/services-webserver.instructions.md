@@ -21,3 +21,15 @@ applyTo: '**/services/web/server/**/*.py'
 - The only database types a service layer may receive are `AsyncConnection` and
   `AsyncEngine`, passed in explicitly. Everything else about the database stays
   behind the repository.
+
+## Validated identifiers
+
+- Client-supplied identifiers must arrive as validated types
+  (`ClientSessionID`, `ProjectID`, `UserID`, ... from `models_library` or the
+  service's `models.py`), never as bare `str`: declare them so in request
+  body/query/path models and in the socket handshake, and keep the validated
+  type in the signatures the value flows through so it is never re-widened to
+  `str`.
+- Never interpolate an unvalidated client value into a composed key (Redis
+  session keys, socket rooms, paths): a value holding the key separators
+  (`:`/`=`) is written but cannot be decoded back.
