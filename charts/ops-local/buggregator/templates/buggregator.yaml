@@ -34,7 +34,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: buggregator
-          image: ghcr.io/buggregator/server:2.15.0
+          image: ghcr.io/buggregator/server:2.17.1
           ports:
             - name: smtp
               containerPort: 1025
