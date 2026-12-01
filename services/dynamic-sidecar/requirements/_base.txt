@@ -593,7 +593,7 @@ tzdata==2025.3
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   arrow
-u-msgpack-python==2.8.0
+u-msgpack-python==2.9.0
     # via -r requirements/_base.in
 urllib3==2.8.0
     # via
