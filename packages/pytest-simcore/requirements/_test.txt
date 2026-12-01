@@ -62,7 +62,7 @@ faker==40.54.0
     # via -r requirements/_test.in
 fastapi==0.163.1
     # via -r requirements/_test.in
-filelock==4.2.10
+filelock==4.2.11
     # via -r requirements/_test.in
 frozenlist==1.8.0
     # via
@@ -170,7 +170,7 @@ pytest==9.2.0
     #   pytest-instafail
     #   pytest-mock
     #   pytest-sugar
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
     # via -r requirements/_test.in
 pytest-cov==7.1.0
     # via -r requirements/_test.in
@@ -214,7 +214,7 @@ simple-websocket==1.1.0
     # via python-engineio
 six==1.17.0
     # via python-dateutil
-sqlalchemy==2.1.8
+sqlalchemy==2.1.9
     # via
     #   -c requirements/../../../requirements/constraints.txt
     #   -r requirements/_test.in

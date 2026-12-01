@@ -76,7 +76,7 @@ fastapi-lifespan-manager==0.1.4
     # via -r requirements/_test.in
 faststream==0.7.8
     # via -r requirements/../../../packages/service-library/requirements/_base.in
-filelock==4.2.10
+filelock==4.2.11
     # via -r requirements/_test.in
 flaky==3.8.1
     # via -r requirements/_test.in
@@ -273,7 +273,7 @@ pytest==9.2.0
     #   pytest-asyncio
     #   pytest-cov
     #   pytest-mock
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
     # via -r requirements/_test.in
 pytest-cov==7.1.0
     # via -r requirements/_test.in

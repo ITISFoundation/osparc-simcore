@@ -21,7 +21,7 @@ coverage==7.17.3
     #   pytest-cov
 faker==40.54.0
     # via -r requirements/_test.in
-filelock==4.2.10
+filelock==4.2.11
     # via -r requirements/_test.in
 idna==3.19
     # via
@@ -62,7 +62,7 @@ pytest==9.2.0
     #   pytest-docker
     #   pytest-instafail
     #   pytest-timeout
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
     # via -r requirements/_test.in
 pytest-cov==7.1.0
     # via -r requirements/_test.in
@@ -88,7 +88,7 @@ requests==2.34.2
     #   types-docker
 six==1.17.0
     # via python-dateutil
-sqlalchemy==2.1.8
+sqlalchemy==2.1.9
     # via
     #   -c requirements/../../../requirements/constraints.txt
     #   -c requirements/_base.txt
