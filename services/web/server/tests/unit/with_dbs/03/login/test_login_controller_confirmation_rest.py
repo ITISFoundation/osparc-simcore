@@ -136,9 +136,6 @@ async def test_confirmation_code_never_logged(
     caplog: pytest.LogCaptureFixture,
     action: ActionLiteralStr,
 ):
-    """The confirmation code is a secret: it must never reach the application logs,
-    not even indirectly through the redirect URL (fragment) in the success log line
-    """
     caplog.set_level(logging.DEBUG)
 
     user_id = UserID(registered_user["id"])

@@ -24,8 +24,6 @@ class ConfirmationTokenDict(BaseConfirmationTokenDict):
 
 
 class Confirmation(BaseModel):
-    # NOTE: `code` authorizes password resets, invitations and registration, and instances
-    # are passed to loggers: a secret so it stays masked in reprs and in model dumps
     code: SecretStr
     user_id: UserID
     action: ActionLiteralStr

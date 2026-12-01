@@ -309,7 +309,6 @@ async def check_and_consume_invitation(
             return invitation_data
 
         except ValidationError as err:
-            # NOTE: `invitation_code` is the secret code itself, never log it
             _logger.warning(
                 "Invitation code is associated with an invalid %s.\nDetails: %s",
                 f"{confirmation=}",

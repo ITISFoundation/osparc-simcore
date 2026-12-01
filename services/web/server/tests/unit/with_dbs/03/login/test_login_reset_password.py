@@ -133,9 +133,6 @@ async def test_invalid_invitation_code_never_logged(
     default_product_name: ProductName,
     caplog: pytest.LogCaptureFixture,
 ):
-    """An INVITATION confirmation with malformed data logs the invalid-code warning
-    and the consumed line: the code must stay out of both
-    """
     assert client.app
     caplog.set_level(logging.DEBUG)
 
