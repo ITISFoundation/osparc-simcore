@@ -30,6 +30,18 @@ class Confirmation(BaseModel):
     data: str | None = None
     created_at: datetime
 
+    # NOTE: `code` is a secret token (it authorizes password resets, invitations,
+    # registration, ...) and instances are passed to loggers (e.g. `f"{confirmation=}"`),
+    # so hide it from any string representation to keep it out of the logs
+    def __repr__(self) -> str:
+        return (
+            f"{self.__class__.__name__}"
+            f"(code='***', user_id={self.user_id!r}, action={self.action!r},"
+            f" data={self.data!r}, created_at={self.created_at!r})"
+        )
+
+    __str__ = __repr__
+
 
 class InputSchema(BaseModel):
     model_config = ConfigDict(

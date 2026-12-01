@@ -1,4 +1,5 @@
 import logging
+import re
 
 from aiohttp import web
 from aiohttp.web import RouteTableDef
@@ -61,6 +62,15 @@ from .confirmation_schemas import (
 )
 
 _logger = logging.getLogger(__name__)
+
+
+# matches `code=<value>` carried in a query or fragment (e.g. `#reset-password?code=131234`)
+_REDACTION_OF_CODE_PARAM = re.compile(r"(?i)([?&#]code=)[^&#]*")
+
+
+def _redact_codes_in_url(url: URL) -> str:
+    """URL as string, with any confirmation code (a secret) masked: never log codes"""
+    return _REDACTION_OF_CODE_PARAM.sub(r"\1***", f"{url}")
 
 
 def _confirmation_to_legacy_dict(confirmation: Confirmation) -> ConfirmationTokenDict:
@@ -163,11 +173,11 @@ async def validate_confirmation_and_redirect(request: web.Request):
                     f"reset-password?code={path_params.code.get_secret_value()}"
                 )
 
+            # NOTE: never log the confirmation code (secret) nor any URL carrying it
             _logger.info(
-                "Confirms %s %s -> %s",
+                "Confirms %s -> %s",
                 action.upper(),
-                f"{confirmation=}",
-                f"{redirect_to_login_url=}",
+                _redact_codes_in_url(redirect_to_login_url),
             )
 
         except Exception as err:  # pylint: disable=broad-except

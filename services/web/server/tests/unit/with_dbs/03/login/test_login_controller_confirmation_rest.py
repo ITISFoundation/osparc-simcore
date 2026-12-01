@@ -3,14 +3,16 @@
 # pylint: disable=unused-variable
 # pylint: disable=too-many-arguments
 
+import logging
 from collections.abc import Callable, Coroutine
-from typing import Any, TypeAlias
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from aiohttp.test_utils import TestClient
 from common_library.users_enums import UserStatus
 from models_library.products import ProductName
+from models_library.users import UserID
 from pytest_simcore.helpers.webserver_users import UserInfoDict
 from servicelib.aiohttp import status
 from simcore_service_webserver.login._confirmation_repository import (
@@ -27,7 +29,7 @@ pytest_simcore_core_services_selection = [
     "rabbit",
 ]
 
-CreateTokenCallable: TypeAlias = Callable[[int, ActionLiteralStr, str | None], Coroutine[Any, Any, Confirmation]]
+type CreateTokenCallable = Callable[[int, ActionLiteralStr, str | None], Coroutine[Any, Any, Confirmation]]
 
 
 @pytest.fixture
@@ -37,7 +39,7 @@ async def create_valid_confirmation_token(
     """Fixture to create a valid confirmation token for a given action."""
 
     async def _create_token(user_id: int, action: ActionLiteralStr, data: str | None = None) -> Confirmation:
-        return await confirmation_repository.create_confirmation(user_id=user_id, action=action, data=data)
+        return await confirmation_repository.create_confirmation(user_id=UserID(user_id), action=action, data=data)
 
     return _create_token
 
@@ -64,12 +66,12 @@ async def test_confirm_registration(
 
     # checks _handle_confirm_registration updated status
     assert client.app
-    user = await _users_service.get_user(client.app, user_id=unconfirmed_user["id"])
+    user = await _users_service.get_user(client.app, user_id=UserID(unconfirmed_user["id"]))
     assert user["status"] == UserStatus.ACTIVE
 
     # checks that the user has one wallet created (via SIGNAL_ON_USER_CONFIRMATION)
     wallets = await _wallets_service.list_wallets_for_user(
-        client.app, user_id=unconfirmed_user["id"], product_name=product_name
+        client.app, user_id=UserID(unconfirmed_user["id"]), product_name=product_name
     )
     assert len(wallets) == 1
 
@@ -98,7 +100,7 @@ async def test_confirm_change_email(
 
     # checks _handle_confirm_registration updated status
     assert client.app
-    user = await _users_service.get_user(client.app, user_id=registered_user["id"])
+    user = await _users_service.get_user(client.app, user_id=UserID(registered_user["id"]))
     assert user["email"] == "new_" + registered_user["email"]
 
 
@@ -118,6 +120,34 @@ async def test_confirm_reset_password(
     assert len(response.history) == 1
     assert response.history[0].status == status.HTTP_302_FOUND
     assert response.history[0].headers["Location"].endswith(f"/#reset-password?code={code}")
+
+
+async def test_confirmation_code_never_logged(
+    client: TestClient,
+    create_valid_confirmation_token: CreateTokenCallable,
+    registered_user: UserInfoDict,
+    caplog: pytest.LogCaptureFixture,
+):
+    """The confirmation code is a secret: it must never reach the application logs,
+    not even indirectly through the redirect URL (fragment) in the success log line
+    """
+    caplog.set_level(logging.INFO)
+
+    user_id = registered_user["id"]
+    for action, data in [
+        ("RESET_PASSWORD", None),  # redirect URL carries the code in the fragment
+        ("CHANGE_EMAIL", "new_" + registered_user["email"]),  # `confirmation=` in the log line
+    ]:
+        confirmation = await create_valid_confirmation_token(user_id, action, data)
+        code = confirmation.code
+
+        response = await client.get(f"/v0/auth/confirmation/{code}")
+        assert response.status == status.HTTP_200_OK
+
+        logged = "\n".join(
+            record.getMessage() for record in caplog.records if record.name.startswith("simcore_service_webserver")
+        )
+        assert code not in logged, "confirmation code leaked into the logs"
 
 
 async def test_handler_exception_logging(
