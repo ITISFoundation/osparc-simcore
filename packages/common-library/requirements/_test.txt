@@ -4,13 +4,13 @@ annotated-types==0.8.0
     # via
     #   -c requirements/_base.txt
     #   pydantic
-coverage==7.17.2
+coverage==7.17.3
     # via
     #   -r requirements/_test.in
     #   pytest-cov
 faker==40.54.0
     # via -r requirements/_test.in
-filelock==4.2.10
+filelock==4.2.11
     # via -r requirements/_test.in
 icdiff==2.0.10
     # via pytest-icdiff
@@ -26,15 +26,15 @@ polib==1.2.0
     # via -r requirements/_test.in
 pprintpp==0.4.0
     # via pytest-icdiff
-pydantic==2.14.3
+pydantic==2.14.4
     # via
     #   -c requirements/_base.txt
     #   pydantic-settings
-pydantic-core==2.50.4
+pydantic-core==2.50.5
     # via
     #   -c requirements/_base.txt
     #   pydantic
-pydantic-settings==2.16.2
+pydantic-settings==2.16.3
     # via -r requirements/_test.in
 pygments==2.21.0
     # via pytest
@@ -47,7 +47,7 @@ pytest==9.2.0
     #   pytest-instafail
     #   pytest-mock
     #   pytest-sugar
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
     # via -r requirements/_test.in
 pytest-cov==7.1.0
     # via -r requirements/_test.in
@@ -67,7 +67,7 @@ python-dotenv==1.2.4
     #   pydantic-settings
 termcolor==3.3.0
     # via pytest-sugar
-types-polib==1.2.0.20260518
+types-polib==1.2.0.20261115
     # via -r requirements/_test.in
 typing-extensions==4.16.0
     # via

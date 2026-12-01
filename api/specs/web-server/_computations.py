@@ -59,6 +59,9 @@ async def get_computation(_path: Annotated[ComputationPathParams, Depends()]): .
         status.HTTP_403_FORBIDDEN: {"description": "Insufficient access rights on the project"},
         status.HTTP_404_NOT_FOUND: {"description": "Project/wallet/pricing/cluster details were not found"},
         status.HTTP_409_CONFLICT: {"description": "Project already started or contains deprecated services"},
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": "A node's pricing unit or required resources are invalid"
+        },
         status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "Service not available or configuration error"},
     },
 )
@@ -84,7 +87,10 @@ async def stop_computation(_path: Annotated[ComputationPathParams, Depends()]): 
     response_model=Page[ComputationRunRestGet],
 )
 async def list_computations_latest_iteration(
-    _query: Annotated[as_query(ComputationRunIterationsLatestListQueryParams), Depends()],
+    _query: Annotated[
+        as_query(ComputationRunIterationsLatestListQueryParams),  # type: ignore[reportInvalidTypeForm]  # runtime-generated query model
+        Depends(),
+    ],
 ): ...
 
 
@@ -93,7 +99,10 @@ async def list_computations_latest_iteration(
     response_model=Page[ComputationRunRestGet],
 )
 async def list_computation_iterations(
-    _query: Annotated[as_query(ComputationRunIterationsListQueryParams), Depends()],
+    _query: Annotated[
+        as_query(ComputationRunIterationsListQueryParams),  # type: ignore[reportInvalidTypeForm]  # runtime-generated query model
+        Depends(),
+    ],
     _path: Annotated[ComputationRunPathParams, Depends()],
 ): ...
 
@@ -103,7 +112,10 @@ async def list_computation_iterations(
     response_model=Page[ComputationTaskRestGet],
 )
 async def list_computations_latest_iteration_tasks(
-    _query: Annotated[as_query(ComputationTaskListQueryParams), Depends()],
+    _query: Annotated[
+        as_query(ComputationTaskListQueryParams),  # type: ignore[reportInvalidTypeForm]  # runtime-generated query model
+        Depends(),
+    ],
     _path: Annotated[ComputationTaskPathParams, Depends()],
 ): ...
 
@@ -113,7 +125,10 @@ async def list_computations_latest_iteration_tasks(
     response_model=Page[ComputationCollectionRunRestGet],
 )
 async def list_computation_collection_runs(
-    _query: Annotated[as_query(ComputationCollectionRunListQueryParams), Depends()],
+    _query: Annotated[
+        as_query(ComputationCollectionRunListQueryParams),  # type: ignore[reportInvalidTypeForm]  # runtime-generated query model
+        Depends(),
+    ],
 ): ...
 
 
@@ -122,6 +137,9 @@ async def list_computation_collection_runs(
     response_model=Page[ComputationCollectionRunTaskRestGet],
 )
 async def list_computation_collection_run_tasks(
-    _query: Annotated[as_query(ComputationCollectionRunTaskListQueryParams), Depends()],
+    _query: Annotated[
+        as_query(ComputationCollectionRunTaskListQueryParams),  # type: ignore[reportInvalidTypeForm]  # runtime-generated query model
+        Depends(),
+    ],
     _path: Annotated[ComputationCollectionRunPathParams, Depends()],
 ): ...

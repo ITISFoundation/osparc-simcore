@@ -1,4 +1,4 @@
-from typing import Final, Self, TypeAlias, TypedDict
+from typing import Final, Self, TypedDict
 
 from models_library.basic_types import UUIDStr
 from models_library.users import UserID
@@ -7,7 +7,10 @@ from pydantic.config import JsonDict
 
 ALIVE_SUFFIX: Final[str] = "alive"  # points to a string type
 RESOURCE_SUFFIX: Final[str] = "resources"  # points to a hash (like a dict) type
-RedisHashKey: TypeAlias = str
+type RedisHashKey = str
+
+_USER_ID_FIELD: Final[str] = "user_id="
+_CLIENT_SESSION_ID_FIELD: Final[str] = ":client_session_id="
 
 
 class UserSession(BaseModel):
@@ -21,8 +24,28 @@ class UserSession(BaseModel):
 
     @classmethod
     def from_redis_hash_key(cls, hash_key: RedisHashKey) -> Self:
-        key = dict(x.split("=", 1) for x in hash_key.split(":") if "=" in x)
-        return cls.model_validate(key)
+        """Decodes ``user_id=<id>:client_session_id=<id>[:resources|:alive]`` keys.
+
+        Splits on the literal field names rather than on every ``:``/``=`` so that a
+        stored ``client_session_id`` containing separators (written before ingress
+        validation existed) still round-trips byte-for-byte and stays removable by the
+        garbage-collector.
+        """
+        remainder = hash_key
+        for suffix in (f":{RESOURCE_SUFFIX}", f":{ALIVE_SUFFIX}"):
+            if remainder.endswith(suffix):
+                remainder = remainder[: -len(suffix)]
+                break
+        user_id_part, sep, client_session_id = remainder.partition(_CLIENT_SESSION_ID_FIELD)
+        if not sep or not user_id_part.startswith(_USER_ID_FIELD):
+            msg = f"invalid resource key fields in {hash_key!r}"
+            raise ValueError(msg)
+        return cls.model_validate(
+            {
+                "user_id": user_id_part.removeprefix(_USER_ID_FIELD),
+                "client_session_id": client_session_id,
+            }
+        )
 
     @staticmethod
     def _update_json_schema_extra(schema: JsonDict) -> None:
@@ -54,5 +77,5 @@ class ResourcesDict(TypedDict, total=False):
     socket_id: str
 
 
-AliveSessions: TypeAlias = list[UserSession]
-DeadSessions: TypeAlias = list[UserSession]
+type AliveSessions = list[UserSession]
+type DeadSessions = list[UserSession]

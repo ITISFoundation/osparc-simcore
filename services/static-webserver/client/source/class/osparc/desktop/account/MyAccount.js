@@ -136,8 +136,7 @@ qx.Class.define("osparc.desktop.account.MyAccount", {
       const title = this.tr("Settings");
       const iconSrc = "@FontAwesomeSolid/cogs/22";
       const generalPage = new osparc.desktop.preferences.pages.GeneralPage();
-      if (generalPage.getChildrenCount() > 0) {
-        // avoid adding the tab if there are no settings to show
+      if (generalPage.getChildrenCount() > 0 || osparc.data.Permissions.getInstance().canDo("user.tag")) {
         this.addTab(title, iconSrc, generalPage);
       }
     },
@@ -157,7 +156,7 @@ qx.Class.define("osparc.desktop.account.MyAccount", {
     },
 
     __addTagsPage: function() {
-      const title = this.tr("Create/Edit Tags");
+      const title = this.tr("Tags");
       const iconSrc = "@FontAwesomeSolid/tags/22";
       const tagsPage = new osparc.desktop.preferences.pages.TagsPage();
       const page = this.__tagsPage = this.addTab(title, iconSrc, tagsPage);
