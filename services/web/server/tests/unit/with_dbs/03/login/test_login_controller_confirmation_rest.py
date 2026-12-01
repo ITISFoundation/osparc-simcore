@@ -139,7 +139,7 @@ async def test_confirmation_code_never_logged(
     """The confirmation code is a secret: it must never reach the application logs,
     not even indirectly through the redirect URL (fragment) in the success log line
     """
-    caplog.set_level(logging.INFO)
+    caplog.set_level(logging.DEBUG)
 
     user_id = UserID(registered_user["id"])
     data = f"new_{registered_user['email']}" if action == "CHANGE_EMAIL" else None
