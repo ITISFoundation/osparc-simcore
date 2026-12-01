@@ -38,7 +38,7 @@ class UserSession(BaseModel):
                 break
         user_id_part, sep, client_session_id = remainder.partition(_CLIENT_SESSION_ID_FIELD)
         if not sep or not user_id_part.startswith(_USER_ID_FIELD):
-            msg = f"unexpected resource key fields in {hash_key!r}"
+            msg = f"invalid resource key fields in {hash_key!r}"
             raise ValueError(msg)
         return cls.model_validate(
             {

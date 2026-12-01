@@ -54,5 +54,5 @@ def test_colon_poisoned_key_rebuilds_byte_for_byte(suffix: str):
     ],
 )
 def test_malformed_key_without_field_names_raises(malformed_key: str):
-    with pytest.raises(ValueError, match="unexpected resource key fields"):
+    with pytest.raises(ValueError, match="invalid resource key fields"):
         UserSession.from_redis_hash_key(malformed_key)

@@ -50,7 +50,7 @@ _CLIENT_SESSION_ID_ADAPTER: Final[TypeAdapter[ClientSessionID]] = TypeAdapter(Cl
 
 def auth_user_factory(socket_id: SocketID):
     @login_required
-    async def _handler(request: web.Request) -> tuple[UserID, ProductName, str]:
+    async def _handler(request: web.Request) -> tuple[UserID, ProductName, ClientSessionID]:
         """
         Raises:
             web.HTTPUnauthorized: when the user is not recognized. Keeps the original request
@@ -99,7 +99,7 @@ async def _set_user_in_group_rooms(app: web.Application, user_id: UserID, socket
 
 
 async def _set_user_in_project_rooms(
-    app: web.Application, user_id: UserID, client_session_id: str, socket_id: SocketID
+    app: web.Application, user_id: UserID, client_session_id: ClientSessionID, socket_id: SocketID
 ) -> None:
     """Adds user in project rooms in case he has any project open"""
     project_ids = []
