@@ -1,4 +1,5 @@
 from common_library.errors_classes import OsparcErrorMixin
+from models_library.resource_tracker import PricingPlanId, PricingUnitId
 from models_library.resource_tracker_licensed_items_purchases import (
     LicensedItemPurchaseID,
 )
@@ -43,12 +44,6 @@ class PricingPlanDoesNotExistsDBError(ResourceUsageTrackerBaseError):
     msg_template = "Pricing plan {pricing_plan_id} does not exists"
 
 
-class PricingPlanAndPricingUnitCombinationDoesNotExistsDBError(ResourceUsageTrackerBaseError):
-    msg_template = (
-        "Pricing plan {pricing_plan_id} and pricing unit {pricing_unit_id} does not exists in product {product_name}"
-    )
-
-
 class PricingUnitCostDoesNotExistsDBError(ResourceUsageTrackerBaseError):
     msg_template = "Pricing unit cost id {pricing_unit_cost_id} does not exists"
 
@@ -57,6 +52,10 @@ class PricingUnitCostDoesNotExistsDBError(ResourceUsageTrackerBaseError):
 
 
 class RutNotFoundError(ResourceUsageTrackerBaseError): ...
+
+
+class PricingPlanAndPricingUnitCombinationNotFoundError(RutNotFoundError):
+    msg_template = f"Unknown {PricingPlanId} and {PricingUnitId} combination in product {{product_name}}"
 
 
 class PricingPlanNotFoundForServiceError(RutNotFoundError):

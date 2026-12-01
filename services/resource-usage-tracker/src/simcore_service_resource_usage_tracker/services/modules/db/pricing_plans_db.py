@@ -33,7 +33,7 @@ from sqlalchemy.exc import IntegrityError as SqlAlchemyIntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ....exceptions.errors import (
-    PricingPlanAndPricingUnitCombinationDoesNotExistsDBError,
+    PricingPlanAndPricingUnitCombinationNotFoundError,
     PricingPlanDoesNotExistsDBError,
     PricingPlanNotCreatedDBError,
     PricingPlanToServiceNotCreatedDBError,
@@ -489,13 +489,16 @@ async def get_valid_pricing_unit(
                 & (resource_tracker_pricing_units.c.pricing_unit_id == pricing_unit_id)
                 & (resource_tracker_pricing_unit_costs.c.valid_to.is_(None))
                 & (resource_tracker_pricing_plans.c.product_name == product_name)
+                & (resource_tracker_pricing_plans.c.is_active.is_(True))
             )
         )
         result = await conn.execute(query)
 
     row = result.first()
     if row is None:
-        raise PricingPlanAndPricingUnitCombinationDoesNotExistsDBError(
+        # a link to an unknown combination or to a unit of a deactivated plan
+        # must answer as not found, so clients can react to it
+        raise PricingPlanAndPricingUnitCombinationNotFoundError(
             pricing_plan_id=pricing_plan_id,
             pricing_unit_id=pricing_unit_id,
             product_name=product_name,
