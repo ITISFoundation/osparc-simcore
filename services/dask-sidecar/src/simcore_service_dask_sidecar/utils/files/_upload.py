@@ -133,7 +133,7 @@ async def push_file_to_remote(
                 logging.INFO,
             )
 
-        await log_publishing_cb(f"Uploading '{file_to_upload.name}' to '{dst_url}'...", logging.INFO)
+        await log_publishing_cb(f"Uploading '{file_to_upload.name}' to '{dst_url.path.strip('/')}': ", logging.INFO)
 
         if dst_url.scheme in HTTP_FILE_SYSTEM_SCHEMES:
             if encryption is not None:

@@ -6,6 +6,7 @@ substituted vendor/session secrets (envs) and presigned storage links
 
 import logging
 import uuid
+from typing import Final
 from unittest.mock import AsyncMock
 
 import pytest
@@ -25,18 +26,18 @@ from pytest_mock import MockerFixture
 from settings_library.s3 import S3Settings
 from simcore_service_dask_sidecar.worker import _run_computational_sidecar_async
 
-_SECRETS = {
+_SECRETS: Final[dict[str, str]] = {
     "VENDOR_API_TOKEN": "super-secret-vendor-token",
     "OSPARC_VARIABLE_API_KEY": "secret-api-key",
     "OSPARC_VARIABLE_API_SECRET": "secret-api-secret",
 }
-_INPUT_URL = "http://localhost:9001/input-bucket/presigned-input?X-Amz-Signature=deadbeef"
-_OUTPUT_URL = "http://localhost:9001/output-bucket/presigned-output?X-Amz-Signature=cafebabe"
-_LOG_FILE_URL = "http://localhost:9001/logs-bucket/task-logs.log?X-Amz-Signature=abcd0123"
-_S3_ACCESS_KEY = "test-access-key"
-_S3_SECRET_KEY = "test-secret-key"  # noqa: S105
-_REGISTRY_PASSWORD = "registry-password"  # noqa: S105
-_ENCRYPTED_ROOT_KEY = "QXZlcg=="
+_INPUT_URL: Final[str] = "http://localhost:9001/input-bucket/presigned-input?X-Amz-Signature=deadbeef"
+_OUTPUT_URL: Final[str] = "http://localhost:9001/output-bucket/presigned-output?X-Amz-Signature=cafebabe"
+_LOG_FILE_URL: Final[str] = "http://localhost:9001/logs-bucket/task-logs.log?X-Amz-Signature=abcd0123"
+_S3_ACCESS_KEY: Final[str] = "test-access-key"
+_S3_SECRET_KEY: Final[str] = "test-secret-key"  # noqa: S105
+_REGISTRY_PASSWORD: Final[str] = "registry-password"  # noqa: S105
+_ENCRYPTED_ROOT_KEY: Final[str] = "QXZlcg=="
 
 
 def _task_parameters() -> ContainerTaskParameters:
@@ -63,7 +64,7 @@ def _task_parameters() -> ContainerTaskParameters:
     )
 
 
-_FORBIDDEN_PAYLOADS = (
+_FORBIDDEN_PAYLOADS: Final[tuple[str, ...]] = (
     *_SECRETS.values(),
     _INPUT_URL,
     _OUTPUT_URL,
