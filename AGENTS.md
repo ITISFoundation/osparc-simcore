@@ -51,7 +51,8 @@ that file type or service over a general rule.
   matches a file you changed and check its rules against the diff.
 - Run `pre-commit run --files <changed files>` and fix all
   findings. Never commit with `--no-verify`. If a pre-commit hook fails, fix
-  the findings or explain them; do not bypass the hook.
+  every finding; if a finding is in pre-existing code, follow the pre-existing
+  violations rule below.
 - If a hook fails on pre-existing violations in a touched file, verify that
   your diff introduces zero new violations (compare `ruff check` output
   against `git show HEAD:<file> | ruff check --stdin-filename <file> -`) and
@@ -90,13 +91,14 @@ that file type or service over a general rule.
 - Insert new entries into hand-maintained unordered lists in alphabetical
   position. Do not reorder existing entries. Preserve order that affects
   behavior, such as precedence, dependencies, registration, or initialization.
-- Use the configured formatter, linter, or generator to sort entries when it
-  provides that function.
+- Use the configured formatter, linter, or generator to sort entries only when
+  it sorts without reordering existing entries; otherwise insert new entries
+  manually in alphabetical position.
 
 ## Scoped Instructions
 
 Detailed rules live in `.github/instructions/`, matched to files by `applyTo`
-globs. Read the one that matches what you are editing:
+globs. Read every file whose `applyTo` pattern matches what you are editing:
 
 - [Python instructions](.github/instructions/python.instructions.md)
 - [Python test instructions](.github/instructions/python-tests.instructions.md)
@@ -131,4 +133,6 @@ query/path/explain do not surface enough context. Only read source files when
 (a) modifying/debugging specific code, (b) the graph lacks the needed detail,
 or (c) the graph is missing or stale.
 
-Type `/graphify` in Copilot Chat to build or update the graph.
+If `graphify-out/graph.json` is missing or stale, do not use graphify commands;
+read the relevant source files directly and tell the user the graph needs to be
+built or updated with `/graphify` in Copilot Chat.
