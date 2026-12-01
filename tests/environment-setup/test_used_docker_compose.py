@@ -131,6 +131,43 @@ def test_validate_compose_file(
     assert "version" not in compose
 
 
+@pytest.mark.parametrize(
+    "overlays",
+    [
+        ("docker-compose.local.yml",),
+        ("docker-compose.local.yml", "docker-compose.devel.yml"),
+        ("docker-compose-deploy.yml",),
+    ],
+    ids=["production", "development", "deploy"],
+)
+def test_postgres_updates_stop_before_replacement(
+    overlays: tuple[str, ...],
+    osparc_simcore_services_dir: Path,
+    env_devel_file: Path,
+    docker_compose_config_bash: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    monkeypatch.setenv("HOST_UV_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("DEV_PC_CPU_COUNT", "2")
+    compose_files = ("docker-compose.yml", *overlays)
+    result = subprocess.run(
+        [
+            str(docker_compose_config_bash),
+            "-e",
+            str(env_devel_file),
+            *(str(osparc_simcore_services_dir / name) for name in compose_files),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    postgres = yaml.safe_load(result.stdout)["services"]["postgres"]
+
+    assert postgres["deploy"]["update_config"]["order"] == "stop-first"
+    assert postgres["stop_grace_period"] == "2m0s"
+
+
 @pytest.mark.parametrize("compose_path", compose_paths, ids=lambda p: str(p.relative_to(repo_dir)))
 def test_network_names_contain_only_letters_and_underscores(
     compose_path: Path,
