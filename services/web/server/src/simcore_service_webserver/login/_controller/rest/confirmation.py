@@ -72,9 +72,6 @@ _REDACTION_OF_CODE_PARAM: Final[Annotated[re.Pattern[str], doc("matches `code=<v
 
 
 def _redact_codes_in_url(url: URL) -> str:
-    """URL as a string, with any confirmation code masked. Codes are secrets and must
-    not reach the logs, including through a URL carrying one
-    """
     return _REDACTION_OF_CODE_PARAM.sub(r"\1***", f"{url}")
 
 
