@@ -120,7 +120,7 @@ async def test_reset_password_code_is_not_an_invitation_code(
 
         with pytest.raises(web.HTTPForbidden):
             await _invitations_service.check_and_consume_invitation(
-                invitation_code=confirmation.code,
+                invitation_code=confirmation.code.get_secret_value(),
                 guest_email="guest@example.com",
                 product=products[default_product_name],
                 app=client.app,

@@ -29,7 +29,7 @@ pytest_simcore_core_services_selection = [
     "rabbit",
 ]
 
-type CreateTokenCallable = Callable[[int, ActionLiteralStr, str | None], Coroutine[Any, Any, Confirmation]]
+type CreateTokenCallable = Callable[[UserID, ActionLiteralStr, str | None], Coroutine[Any, Any, Confirmation]]
 
 
 @pytest.fixture
@@ -38,8 +38,8 @@ async def create_valid_confirmation_token(
 ) -> CreateTokenCallable:
     """Fixture to create a valid confirmation token for a given action."""
 
-    async def _create_token(user_id: int, action: ActionLiteralStr, data: str | None = None) -> Confirmation:
-        return await confirmation_repository.create_confirmation(user_id=UserID(user_id), action=action, data=data)
+    async def _create_token(user_id: UserID, action: ActionLiteralStr, data: str | None = None) -> Confirmation:
+        return await confirmation_repository.create_confirmation(user_id=user_id, action=action, data=data)
 
     return _create_token
 
@@ -51,9 +51,9 @@ async def test_confirm_registration(
     product_name: ProductName,
 ):
     assert unconfirmed_user["status"] == UserStatus.CONFIRMATION_PENDING
-    target_user_id = unconfirmed_user["id"]
+    target_user_id = UserID(unconfirmed_user["id"])
     confirmation = await create_valid_confirmation_token(target_user_id, "REGISTRATION", None)
-    code = confirmation.code
+    code = confirmation.code.get_secret_value()
 
     # clicks link to confirm registration
     response = await client.get(f"/v0/auth/confirmation/{code}")
@@ -90,9 +90,9 @@ async def test_confirm_change_email(
 ):
     assert registered_user["status"] == UserStatus.ACTIVE
 
-    user_id = registered_user["id"]
+    user_id = UserID(registered_user["id"])
     confirmation = await create_valid_confirmation_token(user_id, "CHANGE_EMAIL", "new_" + registered_user["email"])
-    code = confirmation.code
+    code = confirmation.code.get_secret_value()
 
     # clicks link to confirm registration
     response = await client.get(f"/v0/auth/confirmation/{code}")
@@ -109,9 +109,9 @@ async def test_confirm_reset_password(
     create_valid_confirmation_token: CreateTokenCallable,
     registered_user: UserInfoDict,
 ):
-    user_id = registered_user["id"]
+    user_id = UserID(registered_user["id"])
     confirmation = await create_valid_confirmation_token(user_id, "RESET_PASSWORD", None)
-    code = confirmation.code
+    code = confirmation.code.get_secret_value()
 
     response = await client.get(f"/v0/auth/confirmation/{code}")
     assert response.status == status.HTTP_200_OK
@@ -122,32 +122,38 @@ async def test_confirm_reset_password(
     assert response.history[0].headers["Location"].endswith(f"/#reset-password?code={code}")
 
 
+@pytest.mark.parametrize(
+    "action",
+    [
+        pytest.param("RESET_PASSWORD", id="code-carried-in-redirect-url-fragment"),
+        pytest.param("CHANGE_EMAIL", id="confirmation-object-passed-to-logger"),
+    ],
+)
 async def test_confirmation_code_never_logged(
     client: TestClient,
     create_valid_confirmation_token: CreateTokenCallable,
     registered_user: UserInfoDict,
     caplog: pytest.LogCaptureFixture,
+    action: ActionLiteralStr,
 ):
     """The confirmation code is a secret: it must never reach the application logs,
     not even indirectly through the redirect URL (fragment) in the success log line
     """
     caplog.set_level(logging.INFO)
 
-    user_id = registered_user["id"]
-    for action, data in [
-        ("RESET_PASSWORD", None),  # redirect URL carries the code in the fragment
-        ("CHANGE_EMAIL", "new_" + registered_user["email"]),  # `confirmation=` in the log line
-    ]:
-        confirmation = await create_valid_confirmation_token(user_id, action, data)
-        code = confirmation.code
+    user_id = UserID(registered_user["id"])
+    data = f"new_{registered_user['email']}" if action == "CHANGE_EMAIL" else None
+    confirmation = await create_valid_confirmation_token(user_id, action, data)
+    code = confirmation.code.get_secret_value()
 
-        response = await client.get(f"/v0/auth/confirmation/{code}")
-        assert response.status == status.HTTP_200_OK
+    response = await client.get(f"/v0/auth/confirmation/{code}")
+    assert response.status == status.HTTP_200_OK
 
-        logged = "\n".join(
-            record.getMessage() for record in caplog.records if record.name.startswith("simcore_service_webserver")
-        )
-        assert code not in logged, "confirmation code leaked into the logs"
+    logged = "\n".join(
+        record.getMessage() for record in caplog.records if record.name.startswith("simcore_service_webserver")
+    )
+    assert f"Confirms {action} of user {user_id}" in logged, "the confirmation event stopped being logged"
+    assert code not in logged, "confirmation code leaked into the logs"
 
 
 async def test_handler_exception_logging(
@@ -155,9 +161,9 @@ async def test_handler_exception_logging(
     create_valid_confirmation_token: CreateTokenCallable,
     registered_user: UserInfoDict,
 ):
-    user_id = registered_user["id"]
+    user_id = UserID(registered_user["id"])
     confirmation = await create_valid_confirmation_token(user_id, "REGISTRATION", None)
-    code = confirmation.code
+    code = confirmation.code.get_secret_value()
 
     with (
         patch(

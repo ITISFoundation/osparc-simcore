@@ -1,8 +1,10 @@
 import logging
 import re
+from typing import Annotated, Final
 
 from aiohttp import web
 from aiohttp.web import RouteTableDef
+from annotated_types import doc
 from common_library.error_codes import create_error_code
 from common_library.logging.logging_errors import create_troubleshooting_log_kwargs
 from models_library.emails import LowerCaseEmailStr
@@ -64,19 +66,22 @@ from .confirmation_schemas import (
 _logger = logging.getLogger(__name__)
 
 
-# matches `code=<value>` carried in a query or fragment (e.g. `#reset-password?code=131234`)
-_REDACTION_OF_CODE_PARAM = re.compile(r"(?i)([?&#]code=)[^&#]*")
+_REDACTION_OF_CODE_PARAM: Final[Annotated[re.Pattern[str], doc("matches `code=<value>` in a query or fragment")]] = (
+    re.compile(r"(?i)([?&#]code=)[^&#]*")
+)
 
 
 def _redact_codes_in_url(url: URL) -> str:
-    """URL as string, with any confirmation code (a secret) masked: never log codes"""
+    """URL as a string, with any confirmation code masked. Codes are secrets and must
+    not reach the logs, including through a URL carrying one
+    """
     return _REDACTION_OF_CODE_PARAM.sub(r"\1***", f"{url}")
 
 
 def _confirmation_to_legacy_dict(confirmation: Confirmation) -> ConfirmationTokenDict:
     """Convert new Confirmation model to legacy ConfirmationTokenDict format."""
     return {
-        "code": confirmation.code,
+        "code": confirmation.code.get_secret_value(),
         "user_id": confirmation.user_id,
         "action": confirmation.action,
         "data": confirmation.data,
@@ -173,10 +178,10 @@ async def validate_confirmation_and_redirect(request: web.Request):
                     f"reset-password?code={path_params.code.get_secret_value()}"
                 )
 
-            # NOTE: never log the confirmation code (secret) nor any URL carrying it
             _logger.info(
-                "Confirms %s -> %s",
+                "Confirms %s of user %s -> %s",
                 action.upper(),
+                confirmation.user_id,
                 _redact_codes_in_url(redirect_to_login_url),
             )
 

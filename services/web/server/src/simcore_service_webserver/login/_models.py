@@ -24,23 +24,13 @@ class ConfirmationTokenDict(BaseConfirmationTokenDict):
 
 
 class Confirmation(BaseModel):
-    code: str
+    # NOTE: `code` authorizes password resets, invitations and registration, and instances
+    # are passed to loggers: a secret so it stays masked in reprs and in model dumps
+    code: SecretStr
     user_id: UserID
     action: ActionLiteralStr
     data: str | None = None
     created_at: datetime
-
-    # NOTE: `code` is a secret token (it authorizes password resets, invitations,
-    # registration, ...) and instances are passed to loggers (e.g. `f"{confirmation=}"`),
-    # so hide it from any string representation to keep it out of the logs
-    def __repr__(self) -> str:
-        return (
-            f"{self.__class__.__name__}"
-            f"(code='***', user_id={self.user_id!r}, action={self.action!r},"
-            f" data={self.data!r}, created_at={self.created_at!r})"
-        )
-
-    __str__ = __repr__
 
 
 class InputSchema(BaseModel):

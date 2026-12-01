@@ -189,7 +189,7 @@ async def create_invitation_token(
         data=data_model.model_dump_json(),
     )
     return {
-        "code": confirmation.code,
+        "code": confirmation.code.get_secret_value(),
         "user_id": confirmation.user_id,
         "action": confirmation.action,
         "data": confirmation.data,
@@ -299,7 +299,7 @@ async def check_and_consume_invitation(
     ):
         try:
             confirmation_token_dict = {
-                "code": confirmation.code,
+                "code": confirmation.code.get_secret_value(),
                 "user_id": confirmation.user_id,
                 "action": confirmation.action,
                 "data": confirmation.data,
