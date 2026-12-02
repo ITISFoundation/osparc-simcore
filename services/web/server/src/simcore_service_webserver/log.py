@@ -58,9 +58,12 @@ _CODE_IN_QUERY_PARAM: Final[
 _GUNICORN_CODE_ATOM_KEYS: Final[
     Annotated[
         tuple[str, ...],
-        doc("gunicorn access-log atoms carrying the request URL: 'r' request line, 'U' path, 'q' query string"),
+        doc(
+            "gunicorn access-log atoms that can carry a confirmation code: "
+            "'r' request line, 'U' path, 'q' query string, 'f' referer"
+        ),
     ]
-] = ("r", "U", "q")
+] = ("r", "U", "q", "f")
 
 
 def redact_confirmation_codes(text: str) -> str:

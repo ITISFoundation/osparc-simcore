@@ -111,6 +111,21 @@ def test_gunicorn_access_record_atoms_are_redacted(caplog: pytest.LogCaptureFixt
     assert '"GET /v0/auth/confirmation/*** HTTP/1.1" 302 0' in messages[0]
 
 
+def test_gunicorn_referer_atom_is_redacted(caplog: pytest.LogCaptureFixture):
+    attach_access_log_confirmation_code_redaction()
+    code = "a1b2c3d4e5f6071829"
+    atoms = _make_gunicorn_atoms(code)
+    atoms["f"] = f"https://example.test/reset-password?code={code}"
+
+    with caplog.at_level(logging.INFO, logger="gunicorn.access"):
+        logging.getLogger("gunicorn.access").info(_GUNICORN_DEFAULT_ACCESS_LOG_FORMAT, atoms)
+
+    messages = [record.getMessage() for record in caplog.records if record.name == "gunicorn.access"]
+    assert len(messages) == 1
+    assert code not in messages[0]
+    assert '"https://example.test/reset-password?code=***"' in messages[0]
+
+
 def test_access_log_filter_handles_tuple_wrapped_atoms():
     # a record whose atoms arrive wrapped in a one-element tuple, as produced by
     # logging versions that do not unwrap a single mapping argument
