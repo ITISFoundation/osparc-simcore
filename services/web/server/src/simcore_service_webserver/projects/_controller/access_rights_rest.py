@@ -12,6 +12,7 @@ from models_library.basic_types import IDStr
 from models_library.generics import Envelope
 from servicelib.aiohttp import status
 from servicelib.logging_utils import log_context
+from yarl import URL
 
 from ..._meta import api_version_prefix as VTAG  # noqa: N812
 from ...application_settings_utils import requires_dev_feature_enabled
@@ -64,8 +65,8 @@ async def share_project(request: web.Request):
         confirmation_link: str = login_web.make_confirmation_link(request, code=confirmation_code)
 
         _logger.debug(
-            "Send email with confirmation link %s to %s with %s ",
-            confirmation_link,
+            "Send email with confirmation link path %s to %s with %s",
+            URL(confirmation_link).parent.path,
             body_params.sharee_email,
             (f"message {body_params.sharer_message}" if body_params.sharer_message else "no message"),
         )

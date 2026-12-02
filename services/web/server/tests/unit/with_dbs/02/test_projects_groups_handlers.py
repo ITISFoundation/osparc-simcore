@@ -5,6 +5,8 @@
 # pylint: disable=too-many-statements
 
 
+import logging
+from collections.abc import Callable
 from http import HTTPStatus
 from unittest import mock
 
@@ -18,6 +20,7 @@ from pytest_simcore.helpers.webserver_users import NewUser, UserInfoDict
 from servicelib.aiohttp import status
 from simcore_service_webserver.db.models import UserRole
 from simcore_service_webserver.projects.models import ProjectDict
+from yarl import URL
 
 pytest_simcore_core_services_selection = [
     "postgres",
@@ -231,8 +234,11 @@ async def test_share_project(
     client: TestClient,
     logged_user: UserInfoDict,
     user_project: ProjectDict,
+    caplog: pytest.LogCaptureFixture,
+    create_webserver_log_text: Callable[[], str],
 ):
     assert client.app
+    caplog.set_level(logging.DEBUG)
 
     # Share the project with a fake email
     url = client.app.router["share_project"].url_for(project_id=f"{user_project['uuid']}")
@@ -251,6 +257,12 @@ async def test_share_project(
     assert shared.sharee_email == "sharee@email.com"
     assert shared.confirmation_link
     assert not error
+
+    confirmation_code = URL(f"{shared.confirmation_link}").parts[-1]
+    assert confirmation_code
+    logged = create_webserver_log_text()
+    assert "Send email with confirmation link path" in logged, "the confirmation-link log stopped being logged"
+    assert confirmation_code not in logged, "confirmation code leaked into the logs"
 
     # Verify that only logged_user["primary_gid"] has access to the project
     url = client.app.router["list_project_groups"].url_for(project_id=f"{user_project['uuid']}")
