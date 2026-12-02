@@ -1,7 +1,10 @@
 import logging
+import re
+from typing import Annotated, Final
 
 from aiohttp import web
 from aiohttp.web import RouteTableDef
+from annotated_types import doc
 from common_library.error_codes import create_error_code
 from common_library.logging.logging_errors import create_troubleshooting_log_kwargs
 from models_library.emails import LowerCaseEmailStr
@@ -63,10 +66,19 @@ from .confirmation_schemas import (
 _logger = logging.getLogger(__name__)
 
 
+_REDACTION_OF_CODE_PARAM: Final[Annotated[re.Pattern[str], doc("matches `code=<value>` in a query or fragment")]] = (
+    re.compile(r"(?i)([?&#]code=)[^&#]*")
+)
+
+
+def _redact_codes_in_url(url: URL) -> str:
+    return _REDACTION_OF_CODE_PARAM.sub(r"\1***", f"{url}")
+
+
 def _confirmation_to_legacy_dict(confirmation: Confirmation) -> ConfirmationTokenDict:
     """Convert new Confirmation model to legacy ConfirmationTokenDict format."""
     return {
-        "code": confirmation.code,
+        "code": confirmation.code.get_secret_value(),
         "user_id": confirmation.user_id,
         "action": confirmation.action,
         "data": confirmation.data,
@@ -164,10 +176,10 @@ async def validate_confirmation_and_redirect(request: web.Request):
                 )
 
             _logger.info(
-                "Confirms %s %s -> %s",
+                "Confirms %s of user %s -> %s",
                 action.upper(),
-                f"{confirmation=}",
-                f"{redirect_to_login_url=}",
+                confirmation.user_id,
+                _redact_codes_in_url(redirect_to_login_url),
             )
 
         except Exception as err:  # pylint: disable=broad-except

@@ -6,7 +6,7 @@ from typing import Any, Final
 from uuid import UUID
 
 import arrow
-import umsgpack  # type: ignore[import-untyped]
+import umsgpack
 from models_library.api_schemas_dynamic_scheduler.dynamic_services import (
     DynamicServiceStart,
 )
@@ -131,6 +131,6 @@ class TrackedServiceModel(BaseModel):  # pylint:disable=too-many-instance-attrib
         return result
 
     @classmethod
-    def from_bytes(cls, data: bytes) -> "TrackedServiceModel":
+    def from_bytes(cls, data: bytes) -> TrackedServiceModel:
         unpacked_data = umsgpack.unpackb(data, ext_handlers=_UNPACKB_EXTENSION_TYPES)
         return cls(**unpacked_data)

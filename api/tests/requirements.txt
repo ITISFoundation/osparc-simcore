@@ -15,7 +15,7 @@ attrs==26.1.0
     #   aiohttp
     #   jsonschema
     #   referencing
-coverage==7.17.2
+coverage==7.17.3
     # via
     #   -r requirements.in
     #   pytest-cov
@@ -72,14 +72,14 @@ propcache==0.5.4
     # via
     #   aiohttp
     #   yarl
-pydantic==2.14.3
+pydantic==2.14.4
     # via
     #   openapi-schema-validator
     #   openapi-spec-validator
     #   pydantic-settings
-pydantic-core==2.50.4
+pydantic-core==2.50.5
     # via pydantic
-pydantic-settings==2.16.2
+pydantic-settings==2.16.3
     # via
     #   openapi-schema-validator
     #   openapi-spec-validator
@@ -92,7 +92,7 @@ pytest==9.2.0
     #   pytest-cov
     #   pytest-instafail
     #   pytest-sugar
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
     # via -r requirements.in
 pytest-cov==7.1.0
     # via -r requirements.in

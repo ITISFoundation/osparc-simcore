@@ -105,7 +105,10 @@ async def create_container_config(
             MemorySwap=memory_limit,
         ),
     )
-    _logger.debug("Container configuration: \n%s", pformat(config.model_dump()))
+    _logger.debug(
+        "Container configuration:\n%s",
+        pformat(config.model_dump(exclude={"env"})),
+    )
     return config
 
 

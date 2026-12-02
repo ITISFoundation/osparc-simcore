@@ -59,6 +59,7 @@ anyio==4.15.1
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   fast-depends
+    #   fastapi
     #   faststream
     #   httpx
     #   httpx2
@@ -113,7 +114,7 @@ fast-depends==3.0.11
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   faststream
-fastapi==0.162.3
+fastapi==0.163.2
     # via
     #   -r requirements/../../../packages/service-library/requirements/_fastapi.in
     #   fastapi-lifespan-manager
@@ -166,7 +167,7 @@ hpack==4.2.0
     #   h2
 httpcore==1.0.9
     # via httpx
-httpcore2==2.16.0
+httpcore2==2.16.2
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   httpx2
@@ -177,7 +178,7 @@ httpx==0.28.1
     #   -c requirements/../../../requirements/constraints.txt
     #   fastapi
     #   fastapi-cloud-cli
-httpx2==2.16.0
+httpx2==2.16.2
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   -r requirements/../../../packages/service-library/requirements/_base.in
@@ -408,7 +409,7 @@ pycryptodome==3.23.0
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   stream-zip
-pydantic==2.14.3
+pydantic==2.14.4
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   -r requirements/../../../packages/common-library/requirements/_base.in
@@ -424,7 +425,7 @@ pydantic==2.14.3
     #   pydantic-extra-types
     #   pydantic-settings
     #   typer
-pydantic-core==2.50.4
+pydantic-core==2.50.5
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   pydantic
@@ -434,7 +435,7 @@ pydantic-extra-types==2.11.1
     #   -r requirements/../../../packages/common-library/requirements/_base.in
     #   -r requirements/../../../packages/models-library/requirements/_base.in
     #   fastapi
-pydantic-settings==2.16.2
+pydantic-settings==2.16.3
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   -r requirements/../../../packages/models-library/requirements/_base.in
@@ -461,7 +462,7 @@ python-engineio==4.15.1
     # via python-socketio
 python-magic==0.4.27
     # via -r requirements/_base.in
-python-multipart==0.0.33
+python-multipart==0.0.34
     # via fastapi
 python-socketio==5.18.1
     # via -r requirements/_base.in
@@ -518,7 +519,7 @@ six==1.17.0
     #   python-dateutil
 sniffio==1.3.1
     # via asgi-lifespan
-sqlalchemy==2.1.8
+sqlalchemy==2.1.9
     # via
     #   -c requirements/../../../requirements/constraints.txt
     #   -r requirements/../../../packages/postgres-database/requirements/_base.in
@@ -592,7 +593,7 @@ tzdata==2025.3
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   arrow
-u-msgpack-python==2.8.0
+u-msgpack-python==2.9.0
     # via -r requirements/_base.in
 urllib3==2.8.0
     # via

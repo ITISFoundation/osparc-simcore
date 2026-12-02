@@ -27,6 +27,8 @@ Target the Python version in `.python-version`.
 - Do not rewrite existing code solely to modernize syntax.
 - Fully annotate parameters and return types of all functions and methods,
   including private helpers. Annotate class attributes and non-obvious values.
+  `test_*` functions and methods are the one exception; see
+  [Python test instructions](python-tests.instructions.md).
 - Return a `NamedTuple` rather than a raw `tuple` when a function returns more
   than one value: the field names say which element is which at the call site,
   and the declaration is one class.
@@ -73,6 +75,30 @@ Target the Python version in `.python-version`.
 - Use logging, not `print()`. If `print()` is unavoidable, add `# noqa: T201`
   and a reason.
 
+### Logging secrets and presigned links
+
+A log store is a lower-trust boundary than the process writing to it, and
+default log levels are INFO or DEBUG.
+
+- Do not log a whole model, settings object, or container/task payload: a dump
+  renders every field, including credentials substituted at runtime. Log an
+  allow-list `model_dump(include={...}, mode="json")` of identity fields, or
+  keys and presence flags instead of values.
+- A presigned URL is self-authenticating: its query string is the credential.
+  Log only `url.path`, never the full URL, at any level.
+- User-visible channels — published task/sidecar logs, progress and log-publishing
+  callbacks, WebSocket messages — are logs too: same rules.
+- Keep credentials in `SecretStr`/`SecretBytes`, which mask in both `repr` and
+  `model_dump_json`. `SecretStr` does not protect a plain `str` field on the
+  same model, so an allow-list dump must still exclude it.
+- Before trusting a mask, verify it for the exact call used:
+  `repr(obj)`, `str(obj)`, `model_dump()`, `model_dump_json()`, and
+  `f"{obj=}"`.
+- For a log-safety fix, add a `caplog` regression test asserting the secret or
+  presigned query is absent and the identity fields are present. Run it with the
+  old logging restored and confirm it fails. See
+  `services/dask-sidecar/tests/unit/test_worker_logs.py`.
+
 ## Retries and async file access
 
 - Use the `tenacity` library wherever retries are needed. Do not hand-write
@@ -89,6 +115,11 @@ Target the Python version in `.python-version`.
 
 - Use only Pydantic v2 APIs, such as `model_dump`, `model_validate`, `model_copy`,
   and `ConfigDict`.
+- Declare field metadata in the annotation with `Annotated`, e.g.
+  `value: Annotated[list[int], Field(default_factory=list)]`, rather than
+  assigning `Field(...)` as the default (`value: list[int] = Field(...)`).
+  This keeps the type self-contained, composes with validators, and is required
+  when the default is a sentinel such as `DEFAULT_FACTORY`.
 - For JSON payloads, use `model_dump_json()` to serialize Pydantic models.
   Use `json_dumps` and `json_loads` from `common_library.json_serialization`
   for all other data. Never double-serialize framework responses.

@@ -49,6 +49,7 @@ annotated-types==0.8.0
 anyio==4.15.1
     # via
     #   fast-depends
+    #   fastapi
     #   faststream
     #   httpx2
     #   starlette
@@ -112,7 +113,7 @@ email-validator==2.3.0
     # via pydantic
 fast-depends==3.0.11
     # via faststream
-fastapi==0.162.3
+fastapi==0.163.2
     # via
     #   -r requirements/../../../packages/aws-library/requirements/_base.in
     #   fastapi-lifespan-manager
@@ -141,9 +142,9 @@ h2==4.4.1
     # via httpx2
 hpack==4.2.0
     # via h2
-httpcore2==2.16.0
+httpcore2==2.16.2
     # via httpx2
-httpx2==2.16.0
+httpx2==2.16.2
     # via -r requirements/../../../packages/aws-library/requirements/../../../packages/service-library/requirements/_base.in
 hyperframe==6.1.0
     # via h2
@@ -192,7 +193,7 @@ multidict==6.9.1
     #   yarl
 narwhals==2.11.0
     # via bokeh
-numpy==2.5.4
+numpy==2.5.5
     # via bokeh
 opentelemetry-api==1.45.2
     # via
@@ -327,7 +328,7 @@ pycparser==3.0
     # via cffi
 pycryptodome==3.23.0
     # via stream-zip
-pydantic==2.14.3
+pydantic==2.14.4
     # via
     #   -r requirements/../../../packages/aws-library/requirements/../../../packages/common-library/requirements/_base.in
     #   -r requirements/../../../packages/aws-library/requirements/../../../packages/models-library/requirements/_base.in
@@ -341,13 +342,13 @@ pydantic==2.14.3
     #   pydantic-extra-types
     #   pydantic-settings
     #   typer
-pydantic-core==2.50.4
+pydantic-core==2.50.5
     # via pydantic
 pydantic-extra-types==2.11.1
     # via
     #   -r requirements/../../../packages/aws-library/requirements/../../../packages/common-library/requirements/_base.in
     #   -r requirements/../../../packages/aws-library/requirements/../../../packages/models-library/requirements/_base.in
-pydantic-settings==2.16.2
+pydantic-settings==2.16.3
     # via
     #   -r requirements/../../../packages/aws-library/requirements/../../../packages/models-library/requirements/_base.in
     #   -r requirements/../../../packages/aws-library/requirements/../../../packages/service-library/requirements/../../../packages/settings-library/requirements/_base.in

@@ -40,7 +40,7 @@ Makefile                                           @pcrespov @sanderegg
 /services/payments/                                    @pcrespov @matusdrobuliak66
 /services/resource-usage-tracker/                      @matusdrobuliak66
 /services/static-webserver/                            @GitHK
-/services/static-webserver/client/                     @pcrespov @sanderegg
+/services/static-webserver/client/                     @odeimaiz
 /services/storage/                                     @sanderegg
 /services/storage/modules/celery                       @giancarloromeo
 /services/web/server/                                  @pcrespov @sanderegg @GitHK @matusdrobuliak66
@@ -55,6 +55,8 @@ Makefile                                           @pcrespov @sanderegg
 /tests/public-api/                                     @pcrespov
 requirements/*                                         @pcrespov
 tools/*                                                @pcrespov
+
+scripts/maintenance/autoscaled-monitor/*               @sanderegg
 
 # Dependencies managed by Renovate (see docs/renovate.md). These rules come last on
 # purpose: the last matching pattern wins, and a Renovate PR rewrites the same
@@ -71,8 +73,13 @@ tools/*                                                @pcrespov
 /package.json                                          @sanderegg @pcrespov @GitHK @giancarloromeo
 /package-lock.json                                     @sanderegg @pcrespov @GitHK @giancarloromeo
 /.renovaterc.jsonc                                     @sanderegg @pcrespov @GitHK @giancarloromeo
+/.github/actions/setup-k8s-toolchain/**                @sanderegg @pcrespov @GitHK @giancarloromeo
 /.github/workflows/**                                  @sanderegg @pcrespov @GitHK @giancarloromeo
 /.github/renovate/**                                   @sanderegg @pcrespov @GitHK @giancarloromeo
+/k8s/.mise.toml                                        @sanderegg @pcrespov @GitHK @giancarloromeo @YuryHrytsuk
+/scripts/makefiles/k8s.mk                              @sanderegg @pcrespov @GitHK @giancarloromeo @YuryHrytsuk
+/charts/ops-local/**                                   @sanderegg @pcrespov @GitHK @giancarloromeo @YuryHrytsuk
+/services/helmfile*                                    @sanderegg @pcrespov @GitHK @giancarloromeo @YuryHrytsuk
 
 # The compose file listing the vendor services keeps the ops team on it. Since CODEOWNERS
 # has no negation and **/docker-compose*.yml above already matched it, this last rule has

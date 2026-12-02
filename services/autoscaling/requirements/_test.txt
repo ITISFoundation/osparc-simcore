@@ -65,7 +65,7 @@ click==8.5.1
     # via
     #   -c requirements/_base.txt
     #   flask
-coverage==7.17.2
+coverage==7.17.3
     # via
     #   -r requirements/_test.in
     #   pytest-cov
@@ -86,7 +86,7 @@ faker==40.54.0
     # via -r requirements/_test.in
 fakeredis==2.40.0
     # via -r requirements/_test.in
-filelock==4.2.10
+filelock==4.2.12
     # via -r requirements/_test.in
 flaky==3.8.1
     # via -r requirements/_test.in
@@ -107,7 +107,7 @@ httpcore==1.0.9
     # via
     #   -c requirements/_base.txt
     #   httpx
-httpcore2==2.16.0
+httpcore2==2.16.2
     # via
     #   -c requirements/_base.txt
     #   httpx2
@@ -116,7 +116,7 @@ httpx==0.28.1
     #   -c requirements/../../../requirements/constraints.txt
     #   -c requirements/_base.txt
     #   respx
-httpx2==2.16.0
+httpx2==2.16.2
     # via
     #   -c requirements/_base.txt
     #   -r requirements/_test.in
@@ -206,11 +206,11 @@ py-partiql-parser==0.6.3
     # via moto
 pycparser==3.0
     # via cffi
-pydantic==2.14.3
+pydantic==2.14.4
     # via
     #   -c requirements/_base.txt
     #   aws-sam-translator
-pydantic-core==2.50.4
+pydantic-core==2.50.5
     # via
     #   -c requirements/_base.txt
     #   pydantic
@@ -229,7 +229,7 @@ pytest==9.2.0
     #   pytest-mock
     #   pytest-sugar
     #   pytest-xdist
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
     # via -r requirements/_test.in
 pytest-cov==7.1.0
     # via -r requirements/_test.in
@@ -339,7 +339,7 @@ types-awscrt==0.28.4
     # via
     #   -c requirements/_base.txt
     #   botocore-stubs
-types-pyyaml==6.0.12.20261103
+types-pyyaml==6.0.12.20261113
     # via -r requirements/_test.in
 typing-extensions==4.16.0
     # via

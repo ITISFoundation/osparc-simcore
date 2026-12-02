@@ -1,6 +1,9 @@
+import logging
 import ssl
+from collections.abc import Callable
 from datetime import timedelta
 
+import pytest
 from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 from models_library.users import UserID
@@ -26,24 +29,22 @@ async def test_validate_confirmation_code_requires_expected_action(
     )
 
     validated = await confirmation_service.validate_confirmation_code(
-        invitation_confirmation.code, expected_action="INVITATION"
+        invitation_confirmation.code.get_secret_value(), expected_action="INVITATION"
     )
     assert validated is not None
     assert validated.action == "INVITATION"
 
     assert (
         await confirmation_service.validate_confirmation_code(
-            invitation_confirmation.code, expected_action="RESET_PASSWORD"
+            invitation_confirmation.code.get_secret_value(), expected_action="RESET_PASSWORD"
         )
         is None
     ), "a code created for INVITATION must not authorize RESET_PASSWORD"
 
-    assert await confirmation_service.get_confirmation({"code": invitation_confirmation.code}) is not None
+    invitation_code = invitation_confirmation.code.get_secret_value()
+    assert await confirmation_service.get_confirmation({"code": invitation_code}) is not None
 
-    assert (
-        await confirmation_service.validate_confirmation_code(invitation_confirmation.code, expected_action=None)
-        is not None
-    )
+    assert await confirmation_service.validate_confirmation_code(invitation_code, expected_action=None) is not None
 
 
 async def test_confirmation_token_workflow(
@@ -63,11 +64,11 @@ async def test_confirmation_token_workflow(
     assert not confirmation_service.is_confirmation_expired(confirmation)
 
     # Step 3: Validate the confirmation code
-    code = confirmation.code
+    code = confirmation.code.get_secret_value()
     validated_confirmation = await confirmation_service.validate_confirmation_code(code, expected_action=action)
 
     assert validated_confirmation is not None
-    assert validated_confirmation.code == code
+    assert validated_confirmation.code.get_secret_value() == code
     assert validated_confirmation.user_id == user_id
     assert validated_confirmation.action == action
 
@@ -75,7 +76,7 @@ async def test_confirmation_token_workflow(
     app = web.Application()
 
     async def mock_handler(request: web.Request):
-        assert request.match_info["code"] == confirmation.code
+        assert request.match_info["code"] == code
         return web.Response()
 
     app.router.add_get("/auth/confirmation/{code}", mock_handler, name="auth_confirmation")
@@ -88,11 +89,11 @@ async def test_confirmation_token_workflow(
     )
 
     # Create confirmation link
-    confirmation_link = _confirmation_web.make_confirmation_link(request, confirmation.code)
+    confirmation_link = _confirmation_web.make_confirmation_link(request, code)
 
     # Assertions
     assert confirmation_link.startswith("https://example.com/auth/confirmation/")
-    assert confirmation.code in confirmation_link
+    assert code in confirmation_link
 
     # Step 5: Verify X-Forwarded-Proto header is respected
     request_behind_proxy = make_mocked_request(
@@ -101,7 +102,7 @@ async def test_confirmation_token_workflow(
         app=app,
         headers={"Host": "example.com", "X-Forwarded-Proto": "https"},
     )
-    confirmation_link_via_proxy = _confirmation_web.make_confirmation_link(request_behind_proxy, confirmation.code)
+    confirmation_link_via_proxy = _confirmation_web.make_confirmation_link(request_behind_proxy, code)
     assert confirmation_link_via_proxy.startswith("https://example.com/auth/confirmation/")
 
 
@@ -137,6 +138,46 @@ async def test_expired_confirmation_token(
     assert confirmation_3 != confirmation_1
 
     # now all have expired
-    assert await confirmation_service.validate_confirmation_code(confirmation_1.code, expected_action=action) is None
-    assert await confirmation_service.validate_confirmation_code(confirmation_2.code, expected_action=action) is None
-    assert await confirmation_service.validate_confirmation_code(confirmation_3.code, expected_action=action) is None
+    assert (
+        await confirmation_service.validate_confirmation_code(
+            confirmation_1.code.get_secret_value(), expected_action=action
+        )
+        is None
+    )
+    assert (
+        await confirmation_service.validate_confirmation_code(
+            confirmation_2.code.get_secret_value(), expected_action=action
+        )
+        is None
+    )
+    assert (
+        await confirmation_service.validate_confirmation_code(
+            confirmation_3.code.get_secret_value(), expected_action=action
+        )
+        is None
+    )
+
+
+async def test_expired_confirmation_code_never_logged(
+    confirmation_service: ConfirmationService,
+    registered_user: UserInfoDict,
+    caplog: pytest.LogCaptureFixture,
+    create_webserver_log_text: Callable[[], str],
+):
+    """The expired-token warning passes the whole Confirmation to the logger: the
+    code must stay masked even when the token is rejected as expired
+    """
+    caplog.set_level(logging.DEBUG)
+
+    confirmation = await confirmation_service.get_or_create_confirmation_without_data(
+        user_id=UserID(registered_user["id"]), action="RESET_PASSWORD"
+    )
+    code = confirmation.code.get_secret_value()
+
+    confirmation_service.options.RESET_PASSWORD_CONFIRMATION_LIFETIME = 0
+
+    assert await confirmation_service.validate_confirmation_code(code, expected_action="RESET_PASSWORD") is None
+
+    logged = create_webserver_log_text()
+    assert "Used expired token" in logged, "the expired-token warning stopped being logged"
+    assert code not in logged, "confirmation code leaked into the logs"

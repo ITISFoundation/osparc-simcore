@@ -49,7 +49,7 @@ cloudpickle==3.1.2
     #   distributed
 contourpy==1.3.3
     # via bokeh
-coverage==7.17.2
+coverage==7.17.3
     # via pytest-cov
 dask==2026.8.0
     # via
@@ -68,7 +68,7 @@ faker==40.54.0
     # via -r requirements/_test.in
 fakeredis==2.40.0
     # via -r requirements/_test.in
-filelock==4.2.10
+filelock==4.2.12
     # via -r requirements/_test.in
 flaky==3.8.1
     # via -r requirements/_test.in
@@ -141,7 +141,7 @@ mypy-extensions==1.1.0
     # via mypy
 narwhals==2.18.0
     # via bokeh
-numpy==2.5.4
+numpy==2.5.5
     # via
     #   -c requirements/_base.txt
     #   bokeh
@@ -195,7 +195,7 @@ pytest==9.2.0
     #   pytest-icdiff
     #   pytest-mock
     #   pytest-xdist
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
     # via -r requirements/_test.in
 pytest-cov==7.1.0
     # via -r requirements/_test.in
@@ -235,7 +235,7 @@ sortedcontainers==2.4.0
     #   -c requirements/_base.txt
     #   distributed
     #   fakeredis
-sqlalchemy==2.1.8
+sqlalchemy==2.1.9
     # via
     #   -c requirements/../../../requirements/constraints.txt
     #   -c requirements/_base.txt
@@ -258,9 +258,9 @@ tornado==6.6.1
     #   distributed
 types-greenlet==3.5.0.20260518
     # via sqlalchemy
-types-networkx==3.6.1.20261108
+types-networkx==3.6.1.20261117
     # via -r requirements/_test.in
-types-pyyaml==6.0.12.20261103
+types-pyyaml==6.0.12.20261113
     # via -r requirements/_test.in
 typing-extensions==4.16.0
     # via

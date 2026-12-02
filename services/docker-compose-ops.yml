@@ -75,7 +75,7 @@ services:
   buggregator:
     # Fake SMTP server (plus error/dump collector) with web UI — https://buggregator.dev
     # Captured events are kept in memory only, i.e. a restart drops them.
-    image: ghcr.io/buggregator/server:2.14.0
+    image: ghcr.io/buggregator/server:2.17.1
     init: true
     ports:
       - "1025:1025" # SMTP
@@ -101,7 +101,7 @@ services:
     # S3-compatible object storage (https://rustfs.com). The image runs as
     # non-root UID/GID 10001; the named volume inherits /data's ownership
     # from the image at creation time.
-    image: rustfs/rustfs:1.0.6@sha256:0dff1515b3c52b5ce8c5df2263420c7f93ae1c5d07cca79e19e57cff86b84c85
+    image: rustfs/rustfs:1.0.7@sha256:d56a18b722567850f35bb11f9767d145809e5a98548d4fd3b20fd77318db8774
     init: true
     environment:
       RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?access_key_required}
