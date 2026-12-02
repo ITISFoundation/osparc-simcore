@@ -111,6 +111,10 @@ services:
   postgres:
     image: "postgres:14.25@sha256:c0e9c0e9bac7e4c1834b698217a03ee5c708de30d313c84a506972de0e24b059"
     init: true
+    stop_grace_period: 2m
+    deploy:
+      update_config:
+        order: stop-first
     hostname: "{{.Node.Hostname}}-{{.Task.Slot}}"
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
