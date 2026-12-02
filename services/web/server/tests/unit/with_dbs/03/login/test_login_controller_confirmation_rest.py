@@ -134,6 +134,7 @@ async def test_confirmation_code_never_logged(
     create_valid_confirmation_token: CreateTokenCallable,
     registered_user: UserInfoDict,
     caplog: pytest.LogCaptureFixture,
+    create_webserver_log_text: Callable[[], str],
     action: ActionLiteralStr,
 ):
     caplog.set_level(logging.DEBUG)
@@ -146,9 +147,7 @@ async def test_confirmation_code_never_logged(
     response = await client.get(f"/v0/auth/confirmation/{code}")
     assert response.status == status.HTTP_200_OK
 
-    logged = "\n".join(
-        record.getMessage() for record in caplog.records if record.name.startswith("simcore_service_webserver")
-    )
+    logged = create_webserver_log_text()
     assert f"Confirms {action} of user {user_id}" in logged, "the confirmation event stopped being logged"
     assert code not in logged, "confirmation code leaked into the logs"
 

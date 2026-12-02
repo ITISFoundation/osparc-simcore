@@ -132,6 +132,7 @@ async def test_invalid_invitation_code_never_logged(
     client: TestClient,
     default_product_name: ProductName,
     caplog: pytest.LogCaptureFixture,
+    create_webserver_log_text: Callable[[], str],
 ):
     assert client.app
     caplog.set_level(logging.DEBUG)
@@ -152,9 +153,7 @@ async def test_invalid_invitation_code_never_logged(
                 app=client.app,
             )
 
-        logged = "\n".join(
-            record.getMessage() for record in caplog.records if record.name.startswith("simcore_service_webserver")
-        )
+        logged = create_webserver_log_text()
         assert "associated with an invalid" in logged, "the invalid-code warning stopped being logged"
         assert code not in logged, "invitation code leaked into the logs"
 
