@@ -5,7 +5,7 @@
 
 import json
 import uuid
-from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterable, AsyncIterator, Iterator
 from unittest.mock import AsyncMock
 
 import pytest
@@ -107,16 +107,6 @@ def login_options(client: TestClient) -> LoginOptions:
     cfg: LoginOptions = get_plugin_options(client.app)
     assert cfg
     return cfg
-
-
-@pytest.fixture
-def create_webserver_log_text(caplog: pytest.LogCaptureFixture) -> Callable[[], str]:
-    def _get() -> str:
-        return "\n".join(
-            record.getMessage() for record in caplog.records if record.name.startswith("simcore_service_webserver")
-        )
-
-    return _get
 
 
 @pytest.fixture

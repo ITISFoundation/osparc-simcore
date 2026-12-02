@@ -311,6 +311,16 @@ async def webserver_rpc_client(
     return WebServerRpcClient(rabbit_client, rpc_namespace)
 
 
+@pytest.fixture
+def create_webserver_log_text(caplog: pytest.LogCaptureFixture) -> Callable[[], str]:
+    def _get() -> str:
+        return "\n".join(
+            record.getMessage() for record in caplog.records if record.name.startswith("simcore_service_webserver")
+        )
+
+    return _get
+
+
 @pytest.fixture(scope="session")
 def osparc_product_name() -> str:
     return "osparc"
