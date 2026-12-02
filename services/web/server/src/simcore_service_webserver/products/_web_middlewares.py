@@ -38,8 +38,6 @@ def _discover_product_by_request_header(request: web.Request) -> str | None:
 
 
 def _get_debug_msg(request: web.Request) -> str:
-    # the request path can carry one-time credentials (e.g. confirmation codes):
-    # log the matched route template, not the request URL
     resource = request.match_info.route.resource
     route_template = resource.canonical if resource else "<unmatched-route>"
     return "\n".join(
