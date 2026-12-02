@@ -29,7 +29,7 @@ _SECRET_VALUES: Final[tuple[str, ...]] = (_VENDOR_SECRET, _AUTH_TOKEN_A, _AUTH_T
 
 @pytest.fixture
 def spec_with_secrets() -> str:
-    # shape as delivered by director-v2 after substitution
+    """Spec shape as delivered by director-v2 after secret substitution."""
     return yaml.safe_dump(
         {
             "version": "3.7",

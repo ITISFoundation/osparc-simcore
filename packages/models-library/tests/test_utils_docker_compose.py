@@ -30,7 +30,7 @@ def docker_compose_spec() -> ComposeSpecLabelDict:
                 "runtime": "nvidia",
                 "init": True,
                 "environment": ["DISPLAY=${DISPLAY}"],
-                "volumes": ["/tmp/.X11-unix:/tmp/.X11-unix"],  # nosec
+                "volumes": ["/tmp/.X11-unix:/tmp/.X11-unix"],  # noqa: S108
             },
         },
     }
@@ -104,6 +104,8 @@ def test_mask_compose_spec_env_masks_list_and_dict_envs():
     reparsed = yaml.safe_load(masked)
     assert set(reparsed["services"]) == {"app", "core"}
     assert reparsed["services"]["app"]["image"] == "registry/simcore/services/dynamic/app:1.0.0"
+    # a list-form entry without `=` has no value in the spec: left unchanged
+    assert "NO_EQUALS_ENTRY" in reparsed["services"]["app"]["environment"]
 
 
 def test_mask_compose_spec_env_keeps_specs_without_env_unchanged_in_content():
@@ -121,6 +123,14 @@ def test_mask_compose_spec_env_never_echoes_unparsable_spec():
     masked = mask_compose_spec_env(unparsable_with_canary)
     assert "canary-9f8e7d" not in masked
     assert masked == "*******"
+
+
+def test_mask_compose_spec_env_fails_closed_on_unexpected_services_shape():
+    """Masking runs before structural validation, so a mapping whose `services`
+    value is not a compose-services mapping has unknown env locations.
+    """
+    assert mask_compose_spec_env("services: canary-9f8e7d\n") == "*******"
+    assert mask_compose_spec_env("networks: {}\nversion: '3.7'\n") == "*******"
 
 
 def test_mask_compose_spec_env_masks_values_inside_nested_strings_with_secret_keys():
