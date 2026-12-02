@@ -36,9 +36,24 @@ _GUNICORN_DEFAULT_ACCESS_LOG_FORMAT: Final[str] = '%(h)s %(l)s %(u)s %(t)s "%(r)
             id="code_query_param_before_other_params",
         ),
         pytest.param(
+            "GET /v0/auth/login?next=%2F&code=12345 HTTP/1.1",
+            "GET /v0/auth/login?next=%2F&code=*** HTTP/1.1",
+            id="code_ampersand_param",
+        ),
+        pytest.param(
             "code=12345&next=%2F",
             "code=***&next=%2F",
             id="code_first_in_bare_query_string",
+        ),
+        pytest.param(
+            "GET /v0/auth/confirmation/12345?x=1 HTTP/1.1",
+            "GET /v0/auth/confirmation/***?x=1 HTTP/1.1",
+            id="code_path_with_query_after",
+        ),
+        pytest.param(
+            '127.0.0.1 [t] "GET / HTTP/1.1" 200 0 "https://osparc.io/#reset-password?code=abc" "UA"',
+            '127.0.0.1 [t] "GET / HTTP/1.1" 200 0 "https://osparc.io/#reset-password?code=***" "UA"',
+            id="code_in_referer_fragment",
         ),
         pytest.param(
             '127.0.0.1 - [02/Dec/2026:12:00:00 +0000] "GET /v0/auth/confirmation/12345 HTTP/1.1" 302 0 "-" "curl/8.0"',

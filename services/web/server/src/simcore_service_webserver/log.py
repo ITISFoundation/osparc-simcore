@@ -43,7 +43,7 @@ _CODE_IN_PATH_PARAM: Final[
             "GET /v0/auth/confirmation/{code} and POST /v0/auth/reset-password/{code}"
         ),
     ]
-] = re.compile(r"(?P<route>/(?:confirmation|reset-password)/)[^/?#\s]+")
+] = re.compile(r"(?P<route>/(?:confirmation|reset-password)/)[^/?#\s\"]+")
 
 _CODE_IN_QUERY_PARAM: Final[
     Annotated[
@@ -53,7 +53,7 @@ _CODE_IN_QUERY_PARAM: Final[
             "including one starting a bare query string (gunicorn's 'q' atom)"
         ),
     ]
-] = re.compile(r"(?P<separator>^|[?&#])code=[^&#\s]*")
+] = re.compile(r"(?P<separator>^|[?&#])code=[^&#\s\"]*")
 
 _GUNICORN_CODE_ATOM_KEYS: Final[
     Annotated[
@@ -133,7 +133,7 @@ def setup_logging(app_settings: ApplicationSettings, tracing_config: TracingConf
     # Our changes in root do not affect this config because
     # they are not applied globally but only upon setup_logging ...
     #
-    gunicorn_access_log = logging.getLogger("gunicorn.access")
+    gunicorn_access_log = logging.getLogger(_GUNICORN_ACCESS_LOGGER_NAME)
     access_logger.setLevel(app_settings.log_level)
     gunicorn_access_log.setLevel(app_settings.log_level)
 
