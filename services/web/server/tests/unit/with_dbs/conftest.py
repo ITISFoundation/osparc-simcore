@@ -313,6 +313,12 @@ async def webserver_rpc_client(
 
 @pytest.fixture
 def create_webserver_log_text(caplog: pytest.LogCaptureFixture) -> Callable[[], str]:
+    """Joined messages of the captured simcore_service_webserver* records.
+
+    Records from other loggers (e.g. aiohttp.access) are excluded, so leak tests
+    built on it assert only on what the service code itself logs.
+    """
+
     def _get() -> str:
         return "\n".join(
             record.getMessage() for record in caplog.records if record.name.startswith("simcore_service_webserver")
