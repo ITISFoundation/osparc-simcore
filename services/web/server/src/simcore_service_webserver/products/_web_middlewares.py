@@ -37,10 +37,14 @@ def _discover_product_by_request_header(request: web.Request) -> str | None:
     return None
 
 
-def _get_debug_msg(request: web.Request):
+def _get_debug_msg(request: web.Request) -> str:
+    # the request path can carry one-time credentials (e.g. confirmation codes):
+    # log the matched route template, not the request URL
+    resource = getattr(request.match_info.route, "resource", None)
+    route_template = getattr(resource, "canonical", None)
     return "\n".join(
         [
-            f"{request.url=}",
+            f"{request.method} {route_template or '<unmatched-route>'}",
             f"{request.host=}",
             f"{request.remote=}",
             *[f"{k}:{request.headers[k][:20]}" for k in request.headers],
