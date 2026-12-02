@@ -76,18 +76,17 @@ async def _compose_cli_command(
         # 'docker compose config' echoes back the fully interpolated spec, which
         # can carry vendor secrets and session variables as env values; on failure
         # the output is diagnostics (variable names only) and is kept verbatim
-        result = CommandResult(
-            success=result.success,
-            message=mask_compose_spec_env(result.message),
-            command=result.command,
-            elapsed=result.elapsed,
-        )
+        result = result._replace(message=mask_compose_spec_env(result.message))
 
     _logger.debug("Finished executing docker compose command %s", result.as_log_message())
     return result
 
 
-async def docker_compose_config(compose_spec_yaml: str, *, timeout: int = 60) -> CommandResult:
+async def docker_compose_config(
+    compose_spec_yaml: str,
+    *,
+    timeout: int = 60,  # noqa: ASYNC109  # subprocess timeout, passed to asyncio.wait_for
+) -> CommandResult:
     """
     Validate and view the Compose file.
 
@@ -184,7 +183,8 @@ async def docker_compose_down(compose_spec_yaml: str, settings: ApplicationSetti
     """
     Stops containers and removes containers, networks and volumes declared in the Compose specs file
 
-    - Removes named volumes declared in the `volumes` section of the Compose specs file and anonymous volumes attached to containers.
+    - Removes named volumes declared in the `volumes` section of the Compose specs file
+      and anonymous volumes attached to containers.
     - Removes containers for services NOT defined in the Compose specs file
     - Does NOT remove images
 
