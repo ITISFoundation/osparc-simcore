@@ -52,6 +52,7 @@ from pytest_mock import MockerFixture, MockType
 from pytest_simcore.aioresponses_mocker import AioResponsesMock
 from pytest_simcore.helpers.faker_factories import random_product
 from pytest_simcore.helpers.monkeypatch_envs import setenvs_from_dict
+from pytest_simcore.helpers.postgres_tools import insert_and_get_row_lifespan
 from pytest_simcore.helpers.project_nodes_pricing import (
     DEFAULT_PRICING_PLAN_ID,
     DEFAULT_PRICING_UNIT_ID,
@@ -817,8 +818,45 @@ S4L_PRODUCT_NAME: Final[ProductName] = ProductName("s4l")
 
 @pytest.fixture
 async def s4l_products_db(new_product: Callable[..., Awaitable[ProductName]]) -> ProductName:
-    """A second product, distinct from the default one, for product-binding tests"""
+    """A second product, distinct from the default one, for product-binding tests
+
+    A product's name must be one of `FRONTEND_APPS_AVAILABLE` for the web-server to load it,
+    and its group id is stamped and cached on startup, so a test that needs `products_service`
+    to know this product has to pull it in through `pre_app_init`.
+    """
     return await new_product(S4L_PRODUCT_NAME)
+
+
+@pytest.fixture
+async def product_support_group_before_app_starts(
+    osparc_product_name: str,
+    sqlalchemy_async_engine: AsyncEngine,
+) -> AsyncIterator[dict[str, Any]]:
+    """An empty support group assigned to the default product before the app starts
+
+    `support_standard_group_id` enters the app through the product cache built on
+    startup, so a test that needs it must pull this in through `pre_app_init`.
+    """
+    # pylint: disable=contextmanager-generator-missing-cleanup
+    async with insert_and_get_row_lifespan(
+        sqlalchemy_async_engine,
+        table=groups,
+        values={
+            "name": f"{osparc_product_name}-support-under-test",
+            "description": "support group of the default product",
+            "type": GroupType.STANDARD,
+        },
+        pk_col=groups.c.gid,
+    ) as support_group:
+        # the row's lifespan deletes the group, and the product's reference follows it
+        # through the ON DELETE SET NULL foreign key
+        async with sqlalchemy_async_engine.begin() as conn:
+            await conn.execute(
+                sa.update(products)
+                .where(products.c.name == osparc_product_name)
+                .values(support_standard_group_id=support_group["gid"])
+            )
+        yield support_group
 
 
 @pytest.fixture
