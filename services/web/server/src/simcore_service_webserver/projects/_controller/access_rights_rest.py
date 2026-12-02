@@ -66,7 +66,7 @@ async def share_project(request: web.Request):
 
         _logger.debug(
             "Send email with confirmation link path %s to %s with %s",
-            URL(confirmation_link).path,
+            URL(confirmation_link).parent.path,
             body_params.sharee_email,
             (f"message {body_params.sharer_message}" if body_params.sharer_message else "no message"),
         )
