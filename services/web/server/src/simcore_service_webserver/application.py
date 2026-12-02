@@ -41,6 +41,7 @@ from .garbage_collector.plugin import setup_garbage_collector
 from .groups.plugin import setup_groups
 from .invitations.plugin import setup_invitations
 from .licenses.plugin import setup_licenses
+from .log import attach_access_log_confirmation_code_redaction
 from .login.plugin import setup_login
 from .login_auth.plugin import setup_login_auth
 from .long_running_tasks.plugin import setup_long_running_tasks
@@ -237,6 +238,8 @@ def create_application_auth() -> web.Application:
 
 
 def run_service(app: web.Application, config: dict[str, Any]):
+    # this path does not go through setup_logging, so attach the redaction here
+    attach_access_log_confirmation_code_redaction()
     web.run_app(
         app,
         host=config["main"]["host"],
