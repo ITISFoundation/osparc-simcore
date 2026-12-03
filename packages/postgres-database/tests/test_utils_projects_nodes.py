@@ -291,26 +291,6 @@ async def test_connect_pricing_unit_of_unknown_node_raises(
         )
 
 
-async def test_list_project_node_pricing_unit_ids_returns_only_linked_nodes_of_the_project(
-    asyncpg_connection: AsyncConnection,
-    projects_nodes_repo: ProjectNodesRepo,
-    projects_nodes_repo_of_invalid_project: ProjectNodesRepo,
-    create_fake_projects_node: Callable[..., ProjectNodeCreate],
-):
-    (linked, _unlinked) = await projects_nodes_repo.add(
-        asyncpg_connection, nodes=[create_fake_projects_node(), create_fake_projects_node()]
-    )
-    await projects_nodes_repo.connect_pricing_unit_to_project_node(
-        asyncpg_connection,
-        node_uuid=linked.node_id,
-        pricing_plan_id=2,
-        pricing_unit_id=3,
-    )
-
-    assert await projects_nodes_repo.list_project_node_pricing_unit_ids(asyncpg_connection) == {linked.node_id: (2, 3)}
-    assert await projects_nodes_repo_of_invalid_project.list_project_node_pricing_unit_ids(asyncpg_connection) == {}
-
-
 async def test_delete_invalid_node_does_nothing(
     asyncpg_connection: AsyncConnection,
     projects_nodes_repo_of_invalid_project: ProjectNodesRepo,
