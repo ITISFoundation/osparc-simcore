@@ -151,7 +151,7 @@ async def _generate_task_image(
     node: Node,
     node_extras: ServiceExtras | None,
     node_labels: SimcoreServiceLabels | None,
-    node_required_resources: ServiceResourcesDict,
+    node_resources: ServiceResourcesDict,
     service_resources_cache: dict[ServiceKeyVersion, ServiceResourcesDict],
 ) -> Image:
     # aggregates node_details and node_extras into Image
@@ -159,7 +159,6 @@ async def _generate_task_image(
         "name": node.key,
         "tag": node.version,
     }
-    node_resources = node_required_resources
     if not node_resources:
         # all the nodes of the same service ask the catalog for the very same resources
         key_version = ServiceKeyVersion(key=node.key, version=node.version)
@@ -327,7 +326,7 @@ async def generate_tasks_list_from_project(
             node=node,
             node_extras=node_extras,
             node_labels=node_labels,
-            node_required_resources=node_required_resources[NodeID(node_id)],
+            node_resources=node_required_resources[NodeID(node_id)],
             service_resources_cache=service_resources_cache,
         )
 
