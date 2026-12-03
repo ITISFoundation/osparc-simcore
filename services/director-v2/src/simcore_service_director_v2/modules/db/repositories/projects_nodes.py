@@ -1,4 +1,4 @@
-from typing import Final
+from typing import Final, NamedTuple
 
 import sqlalchemy as sa
 from models_library.projects import NodesDict, ProjectID
@@ -8,6 +8,7 @@ from models_library.resource_tracker import PricingPlanAndUnitIdsTuple
 from models_library.services_resources import ServiceResourcesDict
 from pydantic import TypeAdapter
 from simcore_postgres_database.utils_repos import pass_or_acquire_connection
+from sqlalchemy import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ....core.errors import ProjectNodeNotFoundError
@@ -29,6 +30,17 @@ _NODE_COLUMNS: Final = (
     projects_nodes.c.state,
     projects_nodes.c.boot_options,
 )
+
+
+class ProjectNodesWithPricing(NamedTuple):
+    nodes: NodesDict
+    required_resources: dict[NodeID, ServiceResourcesDict]
+    pricing_unit_ids: dict[NodeID, PricingPlanAndUnitIdsTuple]
+
+
+def _node_from_row(row: RowMapping) -> Node:
+    # NOTE: drop NULL columns so Pydantic applies model defaults (e.g. ``state``)
+    return Node.model_validate({column.key: row[column.key] for column in _NODE_COLUMNS if row[column.key] is not None})
 
 
 class ProjectsNodesRepository(BaseRepository):
@@ -78,13 +90,7 @@ class ProjectsNodesRepository(BaseRepository):
                 projects_nodes.c.project_uuid == f"{project_id}"
             )
             result = await conn.execute(stmt)
-            # NOTE: drop NULL columns so Pydantic applies model defaults (e.g. ``state``)
-            return {
-                f"{row['node_id']}": Node.model_validate(
-                    {k: v for k, v in row.items() if k != "node_id" and v is not None}
-                )
-                for row in result.mappings()
-            }
+            return {f"{row['node_id']}": _node_from_row(row) for row in result.mappings()}
 
     async def list_nodes_ids(
         self,
@@ -97,21 +103,23 @@ class ProjectsNodesRepository(BaseRepository):
             result = await conn.execute(stmt)
             return [NodeID(node_id) for node_id in result.scalars()]
 
-    async def list_required_resources_and_pricing_unit_ids(
+    async def get_all_with_resources_and_pricing_unit_ids(
         self,
         *,
         connection: AsyncConnection | None = None,
         project_id: ProjectID,
-    ) -> tuple[dict[NodeID, ServiceResourcesDict], dict[NodeID, PricingPlanAndUnitIdsTuple]]:
-        """Returns the `required_resources` of every node and the pricing unit linked to it
+    ) -> ProjectNodesWithPricing:
+        """Returns the nodes of the project with the `required_resources` and pricing-unit link of each
 
-        Both mappings are read in one query. A node that was never sized has empty resources,
-        and a node without a pricing-unit link is left out of the second mapping.
+        All three come from one query, so every node in `nodes` has an entry in `required_resources`.
+        A node that was never sized has empty resources, and a node without a pricing-unit link is
+        left out of `pricing_unit_ids`.
         """
         async with pass_or_acquire_connection(self.db_engine, connection) as conn:
             stmt = (
                 sa.select(
                     projects_nodes.c.node_id,
+                    *_NODE_COLUMNS,
                     projects_nodes.c.required_resources,
                     projects_node_to_pricing_unit.c.pricing_plan_id,
                     projects_node_to_pricing_unit.c.pricing_unit_id,
@@ -125,16 +133,20 @@ class ProjectsNodesRepository(BaseRepository):
                 .where(projects_nodes.c.project_uuid == f"{project_id}")
             )
             result = await conn.execute(stmt)
-            node_required_resources: dict[NodeID, ServiceResourcesDict] = {}
-            node_pricing_unit_ids: dict[NodeID, PricingPlanAndUnitIdsTuple] = {}
+            nodes: NodesDict = {}
+            required_resources: dict[NodeID, ServiceResourcesDict] = {}
+            pricing_unit_ids: dict[NodeID, PricingPlanAndUnitIdsTuple] = {}
             for row in result.mappings():
                 node_id = NodeID(row["node_id"])
-                node_required_resources[node_id] = TypeAdapter[ServiceResourcesDict](
-                    ServiceResourcesDict
-                ).validate_python(row["required_resources"] or {})
+                nodes[f"{node_id}"] = _node_from_row(row)
+                required_resources[node_id] = TypeAdapter[ServiceResourcesDict](ServiceResourcesDict).validate_python(
+                    row["required_resources"] or {}
+                )
                 if row["pricing_plan_id"] is not None:
-                    node_pricing_unit_ids[node_id] = PricingPlanAndUnitIdsTuple(
+                    pricing_unit_ids[node_id] = PricingPlanAndUnitIdsTuple(
                         pricing_plan_id=row["pricing_plan_id"],
                         pricing_unit_id=row["pricing_unit_id"],
                     )
-            return node_required_resources, node_pricing_unit_ids
+            return ProjectNodesWithPricing(
+                nodes=nodes, required_resources=required_resources, pricing_unit_ids=pricing_unit_ids
+            )

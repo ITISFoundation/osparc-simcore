@@ -431,7 +431,10 @@ async def create_or_update_or_start_computation(
     try:
         async with pass_or_acquire_connection(db_engine) as conn:
             project = await projects_repo.get(connection=conn, project_id=computation.project_id)
-            project_nodes = await projects_nodes_repo.get_all(connection=conn, project_id=computation.project_id)
+            project_nodes_with_pricing = await projects_nodes_repo.get_all_with_resources_and_pricing_unit_ids(
+                connection=conn, project_id=computation.project_id
+            )
+        project_nodes = project_nodes_with_pricing.nodes
 
         await _check_pipeline_not_running_or_raise_409(comp_runs_repo, computation)
 
@@ -459,6 +462,8 @@ async def create_or_update_or_start_computation(
         comp_tasks, insufficient_credits = await comp_tasks_repo.upsert_tasks_from_project(
             project=project,
             project_nodes=project_nodes,
+            node_required_resources=project_nodes_with_pricing.required_resources,
+            node_pricing_unit_ids=project_nodes_with_pricing.pricing_unit_ids,
             catalog_client=catalog_client,
             published_nodes=min_computation_nodes if computation.start_pipeline else [],
             user_id=computation.user_id,

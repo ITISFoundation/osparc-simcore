@@ -38,7 +38,7 @@ import sqlalchemy as sa
 from models_library.api_schemas_catalog.services import ServiceGet
 from models_library.api_schemas_directorv2.services import ServiceExtras
 from models_library.api_schemas_resource_usage_tracker.pricing_plans import RutPricingUnitGet
-from models_library.projects import NodesDict, ProjectAtDB, ProjectID
+from models_library.projects import ProjectAtDB, ProjectID
 from models_library.projects_nodes_io import NodeID
 from models_library.resource_tracker import HardwareInfo, UnitExtraInfoTier
 from models_library.service_settings_labels import SimcoreServiceLabels
@@ -65,7 +65,10 @@ from simcore_postgres_database.utils_projects_nodes import ProjectNode, ProjectN
 from simcore_service_director_v2.models.comp_tasks import CompTaskAtDB
 from simcore_service_director_v2.modules.catalog import CatalogClient
 from simcore_service_director_v2.modules.db.repositories.comp_tasks import CompTasksRepository
-from simcore_service_director_v2.modules.db.repositories.projects_nodes import ProjectsNodesRepository
+from simcore_service_director_v2.modules.db.repositories.projects_nodes import (
+    ProjectNodesWithPricing,
+    ProjectsNodesRepository,
+)
 from simcore_service_director_v2.modules.resource_usage_tracker_client import ResourceUsageTrackerClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -140,7 +143,7 @@ def _limits(required_resources: dict[str, Any]) -> tuple[float, int]:
 class _Project(NamedTuple):
     engine: AsyncEngine
     project_row: ProjectAtDB
-    project_nodes: NodesDict
+    project_nodes: ProjectNodesWithPricing
     node_ids: list[NodeID]
     user_id: UserID
     product_name: str
@@ -220,8 +223,8 @@ async def project(
     """a project of two computational nodes asking for less than the priced machine offers
 
     Each node carries its own `required_resources` and is linked to the pricing unit, exactly as the
-    web-server leaves a project it just created: the upsert only reads both, it writes nothing back
-    to `projects_nodes`.
+    web-server leaves a project it just created: director-v2 only reads both, the upsert writes
+    nothing back to `projects_nodes`.
     """
     user = create_registered_user()
     workbench = dict(sorted(fake_workbench_without_outputs.items())[:2])
@@ -246,14 +249,17 @@ async def project(
                 pricing_unit_id=_PRICING_UNIT_ID,
             )
 
-    project_nodes = await ProjectsNodesRepository(sqlalchemy_async_engine).get_all(project_id=created.uuid)
-    assert len(project_nodes) == 2
+    project_nodes = await ProjectsNodesRepository(sqlalchemy_async_engine).get_all_with_resources_and_pricing_unit_ids(
+        project_id=created.uuid
+    )
+    assert len(project_nodes.nodes) == 2
+    assert len(project_nodes.pricing_unit_ids) == 2
 
     return _Project(
         engine=sqlalchemy_async_engine,
         project_row=created,
         project_nodes=project_nodes,
-        node_ids=sorted(NodeID(node_id) for node_id in project_nodes),
+        node_ids=sorted(NodeID(node_id) for node_id in project_nodes.nodes),
         user_id=user["id"],
         product_name=f"{with_product['name']}",
     )
@@ -303,18 +309,7 @@ async def test_upsert_does_not_deadlock_with_a_concurrent_graph_mutation(
             return True
         return await count_lock_waiters(project.engine) > 0
 
-    upsert = asyncio.create_task(
-        CompTasksRepository(project.engine).upsert_tasks_from_project(
-            project=project.project_row,
-            project_nodes=project.project_nodes,
-            catalog_client=catalog_client,
-            published_nodes=[],
-            user_id=project.user_id,
-            product_name=project.product_name,
-            rut_client=rut_client,
-            wallet_info=wallet_info,
-        )
-    )
+    upsert = asyncio.create_task(_run_upsert(project, catalog_client, rut_client, wallet_info))
     mutation = asyncio.create_task(_graph_mutation())
 
     # the mutation either got the lock, or waits for director-v2 to release it: let the catalog
@@ -350,7 +345,9 @@ async def _run_upsert(
 ) -> tuple[list[CompTaskAtDB], bool]:
     return await CompTasksRepository(project.engine).upsert_tasks_from_project(
         project=project.project_row,
-        project_nodes=project.project_nodes,
+        project_nodes=project.project_nodes.nodes,
+        node_required_resources=project.project_nodes.required_resources,
+        node_pricing_unit_ids=project.project_nodes.pricing_unit_ids,
         catalog_client=catalog_client,
         published_nodes=[],
         user_id=project.user_id,
@@ -488,7 +485,7 @@ async def test_upsert_asks_each_backend_once_per_service(
     per service multiplies that wait -- and with it the time the `projects` row stays locked.
     """
     assert len(project.node_ids) == 2
-    keys = {node.key for node in project.project_nodes.values()}
+    keys = {node.key for node in project.project_nodes.nodes.values()}
     assert keys == {_SERVICE_KEY}, "the fixture must hold two nodes of the same service"
     catalog_gate.release.set()
 
