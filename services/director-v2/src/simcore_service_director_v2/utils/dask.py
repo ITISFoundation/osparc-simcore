@@ -433,14 +433,18 @@ def from_node_reqs_to_dask_resources(
     return dask_resources
 
 
-def check_scheduler_is_still_the_same(original_scheduler_id: str, client: distributed.Client):
-    _logger.debug("current %s", f"{client.scheduler_info()=}")
-    if "id" not in client.scheduler_info():
+def check_scheduler_is_still_the_same(original_scheduler_id: str, client: distributed.Client) -> None:
+    scheduler_info = client.scheduler_info()
+    _logger.debug("current %s", f"{scheduler_info=}")
+    if "id" not in scheduler_info:
+        # `Client._close` clears the cached scheduler id, so a missing one also means this client is
+        # closing. Raise the retryable error first: a scheduler change is terminal and fails running tasks.
+        check_scheduler_status(client)
         raise ComputationalSchedulerChangedError(
             original_scheduler_id=original_scheduler_id,
             current_scheduler_id="No scheduler identifier",
         )
-    current_scheduler_id = client.scheduler_info()["id"]
+    current_scheduler_id = scheduler_info["id"]
     if current_scheduler_id != original_scheduler_id:
         _logger.error("The computational backend changed!")
         raise ComputationalSchedulerChangedError(
@@ -455,8 +459,7 @@ def check_communication_with_scheduler_is_open(client: distributed.Client) -> No
 
 
 def check_scheduler_status(client: distributed.Client) -> None:
-    client_status = client.status
-    if client_status not in "running":
+    if client.status != "running":
         raise ComputationalBackendNotConnectedError
 
 
