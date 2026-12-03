@@ -186,10 +186,11 @@ async def _get_computational_pricing_and_hardware_infos(
     node_id: NodeID,
     product_name: str,
     node_key: ServiceKey,
+    node_class: NodeClass,
     node_pricing_unit_ids: dict[NodeID, PricingPlanAndUnitIdsTuple],
     pricing_unit_cache: dict[PricingPlanAndUnitIdsTuple, RutPricingUnitGet],
 ) -> tuple[PricingInfo | None, HardwareInfo]:
-    if not is_wallet or to_node_class(node_key) != NodeClass.COMPUTATIONAL:
+    if not is_wallet or node_class != NodeClass.COMPUTATIONAL:
         return None, HardwareInfo(aws_ec2_instances=[])
 
     try:
@@ -298,11 +299,12 @@ async def generate_tasks_list_from_project(
             continue
 
         assert node.state is not None  # nosec
+        node_class = to_node_class(node.key)
         task_state = node.state.current_status
         task_progress = None
         if task_state in COMPLETED_STATES:
             task_progress = node.state.progress
-        if NodeID(node_id) in published_nodes and to_node_class(node.key) == NodeClass.COMPUTATIONAL:
+        if NodeID(node_id) in published_nodes and node_class == NodeClass.COMPUTATIONAL:
             task_state = RunningState.PUBLISHED
 
         pricing_info, hardware_info = await _get_computational_pricing_and_hardware_infos(
@@ -312,6 +314,7 @@ async def generate_tasks_list_from_project(
             node_id=NodeID(node_id),
             product_name=product_name,
             node_key=node.key,
+            node_class=node_class,
             node_pricing_unit_ids=node_pricing_unit_ids,
             pricing_unit_cache=pricing_unit_cache,
         )
@@ -342,7 +345,7 @@ async def generate_tasks_list_from_project(
                 image=image,
                 state=task_state,
                 internal_id=internal_id,
-                node_class=to_node_class(node.key),
+                node_class=node_class,
                 progress=task_progress,
                 last_heartbeat=None,
                 created=arrow.utcnow().datetime,
