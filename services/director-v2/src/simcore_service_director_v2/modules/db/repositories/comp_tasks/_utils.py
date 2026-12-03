@@ -187,17 +187,21 @@ async def _get_computational_pricing_and_hardware_infos(
     product_name: str,
     node_key: ServiceKey,
     node_class: NodeClass,
+    is_published: bool,
     node_pricing_unit_ids: dict[NodeID, PricingPlanAndUnitIdsTuple],
     pricing_unit_cache: dict[PricingPlanAndUnitIdsTuple, RutPricingUnitGet],
 ) -> tuple[PricingInfo | None, HardwareInfo]:
     if not is_wallet or node_class != NodeClass.COMPUTATIONAL:
         return None, HardwareInfo(aws_ec2_instances=[])
 
-    try:
-        unit_ids = node_pricing_unit_ids[node_id]
-    except KeyError as exc:
+    unit_ids = node_pricing_unit_ids.get(node_id)
+    if unit_ids is None:
+        if not is_published:
+            # the web-server links every node of a billed project before it starts it
+            # (`repair_projects_nodes_pricing_and_resources`), the start prices it
+            return None, HardwareInfo(aws_ec2_instances=[])
         msg = f"node {node_id} of project {project_id} has no pricing unit linked, cannot price the service {node_key}"
-        raise PricingPlanUnitNotFoundError(msg=msg) from exc
+        raise PricingPlanUnitNotFoundError(msg=msg)
 
     # nodes sharing a pricing unit share its cost and hardware, so RUT is asked once per unit;
     # only the RUT response is cached, the derived infos are cheap to rebuild
@@ -300,11 +304,12 @@ async def generate_tasks_list_from_project(
 
         assert node.state is not None  # nosec
         node_class = to_node_class(node.key)
+        is_published = NodeID(node_id) in published_nodes and node_class == NodeClass.COMPUTATIONAL
         task_state = node.state.current_status
         task_progress = None
         if task_state in COMPLETED_STATES:
             task_progress = node.state.progress
-        if NodeID(node_id) in published_nodes and node_class == NodeClass.COMPUTATIONAL:
+        if is_published:
             task_state = RunningState.PUBLISHED
 
         pricing_info, hardware_info = await _get_computational_pricing_and_hardware_infos(
@@ -315,6 +320,7 @@ async def generate_tasks_list_from_project(
             product_name=product_name,
             node_key=node.key,
             node_class=node_class,
+            is_published=is_published,
             node_pricing_unit_ids=node_pricing_unit_ids,
             pricing_unit_cache=pricing_unit_cache,
         )

@@ -59,7 +59,7 @@ from pytest_simcore.helpers.project_nodes_pricing import (
     get_node_pricing_state,
     set_node_pricing_link,
 )
-from simcore_postgres_database.models.comp_pipeline import StateType
+from simcore_postgres_database.models.comp_pipeline import StateType, comp_pipeline
 from simcore_postgres_database.models.comp_runs import comp_runs
 from simcore_postgres_database.models.comp_tasks import NodeClass, comp_tasks
 from simcore_service_director_v2.models.comp_pipelines import CompPipelineAtDB
@@ -490,7 +490,7 @@ async def test_create_computation_with_wallet(
     "default_pricing_plan",
     [RutPricingPlanGet.model_validate(RutPricingPlanGet.model_json_schema()["examples"][0])],
 )
-async def test_create_computation_with_wallet_and_node_without_pricing_link_raises_404(
+async def test_start_computation_with_wallet_and_node_without_pricing_link_raises_404(
     minimal_configuration: None,
     mocked_director_service_fcts: respx.MockRouter,
     mocked_catalog_service_fcts: respx.MockRouter,
@@ -505,8 +505,9 @@ async def test_create_computation_with_wallet_and_node_without_pricing_link_rais
     sqlalchemy_async_engine: AsyncEngine,
     fake_collection_run_id: CollectionRunID,
 ):
-    # A billed computational node without a pricing unit cannot be priced, so the whole creation is
-    # refused and nothing is persisted.
+    # A billed computational node selected for the run cannot run without a pricing unit, so the
+    # start is refused: no task and no run are written. The pipeline itself is written before the
+    # tasks are generated and stays.
     user = create_registered_user()
     proj = await create_project(
         user,
@@ -519,8 +520,10 @@ async def test_create_computation_with_wallet_and_node_without_pricing_link_rais
             ComputationCreate(
                 user_id=user["id"],
                 project_id=proj.uuid,
+                start_pipeline=True,
                 product_name=product_name,
                 product_api_base_url=product_api_base_url,
+                collection_run_id=fake_collection_run_id,
                 wallet_info=wallet_info,
             )
         ),
@@ -538,7 +541,79 @@ async def test_create_computation_with_wallet_and_node_without_pricing_link_rais
                 sqlalchemy.select(comp_tasks.c.node_id).where(comp_tasks.c.project_id == f"{proj.uuid}")
             )
         ).all()
+        pipeline_states = (
+            await connection.execute(
+                sqlalchemy.select(comp_pipeline.c.state).where(comp_pipeline.c.project_id == f"{proj.uuid}")
+            )
+        ).all()
+        runs = (
+            await connection.execute(
+                sqlalchemy.select(comp_runs.c.run_id).where(comp_runs.c.project_uuid == f"{proj.uuid}")
+            )
+        ).all()
     assert not task_rows
+    assert [state for (state,) in pipeline_states] == [StateType.PUBLISHED]
+    assert not runs
+
+
+@pytest.mark.parametrize(
+    "default_pricing_plan",
+    [RutPricingPlanGet.model_validate(RutPricingPlanGet.model_json_schema()["examples"][0])],
+)
+async def test_update_computation_with_wallet_and_node_without_pricing_link_leaves_it_unpriced(
+    minimal_configuration: None,
+    mocked_director_service_fcts: respx.MockRouter,
+    mocked_catalog_service_fcts: respx.MockRouter,
+    mocked_resource_usage_tracker_service_fcts: respx.MockRouter,
+    product_name: str,
+    product_api_base_url: AnyHttpUrl,
+    fake_workbench_without_outputs: dict[str, Any],
+    create_registered_user: Callable[..., dict[str, Any]],
+    create_project: Callable[..., Awaitable[ProjectAtDB]],
+    async_client: httpx2.AsyncClient,
+    wallet_info: WalletInfo,
+    sqlalchemy_async_engine: AsyncEngine,
+):
+    # The web-server updates the pipeline after every graph change, with the project's wallet, and a
+    # node may not be linked yet (e.g. a project created before the web-server linked nodes). The
+    # update succeeds and leaves that node unpriced; the web-server links it before the next start.
+    user = create_registered_user()
+    proj = await create_project(
+        user,
+        workbench=fake_workbench_without_outputs,
+    )
+    response = await async_client.post(
+        httpx2.URL("/v2/computations"),
+        json=jsonable_encoder(
+            ComputationCreate(
+                user_id=user["id"],
+                project_id=proj.uuid,
+                product_name=product_name,
+                product_api_base_url=product_api_base_url,
+                wallet_info=wallet_info,
+            )
+        ),
+    )
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+    assert mocked_resource_usage_tracker_service_fcts["get_pricing_unit"].calls.call_count == 0
+
+    pricing_state = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
+    assert pricing_state
+    for node_state in pricing_state.values():
+        assert node_state.pricing_plan_id is None
+        assert node_state.pricing_unit_id is None
+    async with sqlalchemy_async_engine.connect() as connection:
+        task_rows = (
+            await connection.execute(
+                sqlalchemy.select(comp_tasks.c.pricing_info, comp_tasks.c.hardware_info).where(
+                    comp_tasks.c.project_id == f"{proj.uuid}"
+                )
+            )
+        ).all()
+    assert task_rows
+    for pricing_info, hardware_info in task_rows:
+        assert pricing_info is None
+        assert hardware_info["aws_ec2_instances"] == []
 
 
 @pytest.mark.parametrize(
