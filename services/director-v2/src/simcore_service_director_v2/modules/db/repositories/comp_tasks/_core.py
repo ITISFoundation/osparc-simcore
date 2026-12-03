@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime
-from typing import Any, cast
+from typing import Any, Final, cast
 
 import sqlalchemy as sa
 from models_library.basic_types import IDStr
@@ -34,6 +34,10 @@ from ..projects_nodes import ProjectsNodesRepository
 from . import _utils
 
 _logger = logging.getLogger(__name__)
+
+# how often the node state is read again under the project lock before the tasks are taken as they
+# are, see `upsert_tasks_from_project`
+_MAX_NODE_STATE_ATTEMPTS: Final[int] = 3
 
 
 class CompTasksRepository(BaseRepository):
@@ -155,79 +159,110 @@ class CompTasksRepository(BaseRepository):
         """Returns (comp_tasks, insufficient_credits).
 
         If insufficient_credits is True, affected published nodes were set to ABORTED.
+
+        The node state is read and the backends asked outside the transaction, so that neither the
+        `projects` row nor a pooled connection is held for the seconds those calls take
+        (https://github.com/ITISFoundation/osparc-simcore/issues/9819). The web-server can write
+        that state while the calls run, so the transaction reads it again under the project lock
+        and repeats the whole generation when it moved, at most `_MAX_NODE_STATE_ATTEMPTS` times.
         """
         nodes_repo = ProjectsNodesRepository(self.db_engine)
-        node_required_resources, node_pricing_unit_ids = await nodes_repo.list_required_resources_and_pricing_unit_ids(
-            project_id=project.uuid
-        )
+        inserted_comp_tasks_db: list[CompTaskAtDB] = []
+        attempts_left = _MAX_NODE_STATE_ATTEMPTS
+        while True:
+            attempts_left -= 1
+            (
+                node_required_resources,
+                node_pricing_unit_ids,
+            ) = await nodes_repo.list_required_resources_and_pricing_unit_ids(project_id=project.uuid)
 
-        list_of_comp_tasks_in_project, insufficient_credits = await _utils.generate_tasks_list_from_project(
-            project=project,
-            project_nodes=project_nodes,
-            catalog_client=catalog_client,
-            published_nodes=published_nodes,
-            user_id=user_id,
-            product_name=product_name,
-            rut_client=rut_client,
-            wallet_info=wallet_info,
-            node_required_resources=node_required_resources,
-            node_pricing_unit_ids=node_pricing_unit_ids,
-        )
+            list_of_comp_tasks_in_project, insufficient_credits = await _utils.generate_tasks_list_from_project(
+                project=project,
+                project_nodes=project_nodes,
+                catalog_client=catalog_client,
+                published_nodes=published_nodes,
+                user_id=user_id,
+                product_name=product_name,
+                rut_client=rut_client,
+                wallet_info=wallet_info,
+                node_required_resources=node_required_resources,
+                node_pricing_unit_ids=node_pricing_unit_ids,
+            )
 
-        # NOTE: really do an upsert here because of issue https://github.com/ITISFoundation/osparc-simcore/issues/2125
-        async with transaction_context(self.db_engine) as conn:
-            # FOR NO KEY UPDATE on the `projects` row, the lock the web-server also takes
-            # (`lock_project_for_write`) before it writes `projects_nodes`: both writers take it
-            # first, so they cannot deadlock by taking it in opposite orders, see
-            # https://github.com/ITISFoundation/private-issues/issues/669
-            await conn.execute(
-                sa.select(projects.c.uuid).where(projects.c.uuid == f"{project.uuid}").with_for_update(key_share=True)
-            )
-            # get current tasks
-            result = await conn.execute(
-                sa.select(comp_tasks.c.node_id).where(comp_tasks.c.project_id == str(project.uuid))
-            )
-            # remove the tasks that were removed from project workbench
-            if all_nodes := result.all():
-                node_ids_to_delete = [t.node_id for t in all_nodes if t.node_id not in project_nodes]
-                for node_id in node_ids_to_delete:
-                    await conn.execute(
-                        sa.delete(comp_tasks).where(
-                            (comp_tasks.c.project_id == str(project.uuid)) & (comp_tasks.c.node_id == node_id)
+            # NOTE: really do an upsert here because of issue https://github.com/ITISFoundation/osparc-simcore/issues/2125
+            async with transaction_context(self.db_engine) as conn:
+                # FOR NO KEY UPDATE on the `projects` row, the lock the web-server also takes
+                # (`lock_project_for_write`) before it writes `projects_nodes`: both writers take it
+                # first, so they cannot deadlock by taking it in opposite orders, see
+                # https://github.com/ITISFoundation/private-issues/issues/669
+                await conn.execute(
+                    sa.select(projects.c.uuid)
+                    .where(projects.c.uuid == f"{project.uuid}")
+                    .with_for_update(key_share=True)
+                )
+
+                # the web-server can size or link a node while the backends are being asked, and a
+                # pricing link sits on a table the `projects` lock does not cover, so the state is
+                # read again here, under the lock
+                if attempts_left > 0 and (
+                    await nodes_repo.list_required_resources_and_pricing_unit_ids(
+                        connection=conn, project_id=project.uuid
+                    )
+                    != (node_required_resources, node_pricing_unit_ids)
+                ):
+                    _logger.warning(
+                        "node resources or pricing links of project %s changed while generating its tasks,"
+                        " generating them again (%d attempts left)",
+                        project.uuid,
+                        attempts_left,
+                    )
+                    continue
+
+                # get current tasks
+                result = await conn.execute(
+                    sa.select(comp_tasks.c.node_id).where(comp_tasks.c.project_id == str(project.uuid))
+                )
+                # remove the tasks that were removed from project workbench
+                if all_nodes := result.all():
+                    node_ids_to_delete = [t.node_id for t in all_nodes if t.node_id not in project_nodes]
+                    for node_id in node_ids_to_delete:
+                        await conn.execute(
+                            sa.delete(comp_tasks).where(
+                                (comp_tasks.c.project_id == str(project.uuid)) & (comp_tasks.c.node_id == node_id)
+                            )
                         )
+
+                # insert or update the remaining tasks
+                # NOTE: comp_tasks DB only trigger a notification to the webserver if an UPDATE on comp_tasks.outputs or comp_tasks.state is done
+                # NOTE: an exception to this is when a frontend service changes its output since there is no node_ports, the UPDATE must be done here.
+
+                inserted_comp_tasks_db = []
+                for comp_task_db in list_of_comp_tasks_in_project:
+                    insert_stmt = insert(comp_tasks).values(**comp_task_db.to_db_model(exclude={"created", "modified"}))
+
+                    exclusion_rule = {"state", "progress"} if comp_task_db.node_id not in published_nodes else set()
+                    update_values = (
+                        {"progress": None, "job_id": None, "start": None, "end": None, "errors": None}
+                        if comp_task_db.node_id in published_nodes
+                        else {}
                     )
 
-            # insert or update the remaining tasks
-            # NOTE: comp_tasks DB only trigger a notification to the webserver if an UPDATE on comp_tasks.outputs or comp_tasks.state is done
-            # NOTE: an exception to this is when a frontend service changes its output since there is no node_ports, the UPDATE must be done here.
-
-            inserted_comp_tasks_db: list[CompTaskAtDB] = []
-            for comp_task_db in list_of_comp_tasks_in_project:
-                insert_stmt = insert(comp_tasks).values(**comp_task_db.to_db_model(exclude={"created", "modified"}))
-
-                exclusion_rule = {"state", "progress"} if comp_task_db.node_id not in published_nodes else set()
-                update_values = (
-                    {"progress": None, "job_id": None, "start": None, "end": None, "errors": None}
-                    if comp_task_db.node_id in published_nodes
-                    else {}
-                )
-
-                if to_node_class(comp_task_db.image.name) != NodeClass.FRONTEND:
-                    exclusion_rule.add("outputs")
-                else:
-                    update_values = {}
-                result = await conn.execute(
-                    insert_stmt.on_conflict_do_update(
-                        index_elements=[comp_tasks.c.project_id, comp_tasks.c.node_id],
-                        set_=comp_task_db.to_db_model(exclude=exclusion_rule) | update_values,
-                    ).returning(literal_column("*"))
-                )
-                row = result.one()
-                inserted_comp_tasks_db.append(CompTaskAtDB.model_validate(row))
-                _logger.debug(
-                    "inserted the following tasks in comp_tasks: %s",
-                    f"{inserted_comp_tasks_db=}",
-                )
+                    if to_node_class(comp_task_db.image.name) != NodeClass.FRONTEND:
+                        exclusion_rule.add("outputs")
+                    else:
+                        update_values = {}
+                    result = await conn.execute(
+                        insert_stmt.on_conflict_do_update(
+                            index_elements=[comp_tasks.c.project_id, comp_tasks.c.node_id],
+                            set_=comp_task_db.to_db_model(exclude=exclusion_rule) | update_values,
+                        ).returning(literal_column("*"))
+                    )
+                    row = result.one()
+                    inserted_comp_tasks_db.append(CompTaskAtDB.model_validate(row))
+                    _logger.debug(
+                        "inserted the following tasks in comp_tasks: %s",
+                        f"{inserted_comp_tasks_db=}",
+                    )
             return inserted_comp_tasks_db, insufficient_credits
 
     async def _update_task(
