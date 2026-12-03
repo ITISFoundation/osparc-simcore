@@ -1,27 +1,32 @@
 # pylint: disable=redefined-outer-name
 # pylint: disable=unused-argument
-"""Deadlock between `upsert_tasks_from_project` and a concurrent webserver graph mutation
+"""Who holds the `projects` row lock in `upsert_tasks_from_project`: which order, and for how long
 
-On 2026-10-09 production deadlocked (https://github.com/ITISFoundation/private-issues/issues/669):
+A single `projects` row is the choke point of a project: every node write reaches it, because the
+`projects_nodes_changed` trigger bumps it and `comp_tasks` references it through a foreign key:
 
     Process 29198 (director-v2): UPDATE projects_nodes SET required_resources=$1::JSONB ...
     Process 25497 (webserver):   UPDATE projects_nodes SET modified=now(), input_nodes=$1 ...
     CONTEXT:  while updating tuple (1480,1) in relation "projects"
         SQL statement "UPDATE projects SET last_change_date = NOW() WHERE uuid = project_uuid"
 
-Every write to `projects_nodes` updates the single parent `projects` row through the
-`projects_nodes_changed` trigger. The webserver locks that row before it touches any node, so
-director-v2 must take it first too, otherwise each waits for a lock the other holds.
+ORDER. The webserver locks the `projects` row before it touches any node, so director-v2 has to take
+it first as well, otherwise each waits for a lock the other holds. This deadlocked in production
+twice (https://github.com/ITISFoundation/private-issues/issues/669): on 2026-10-09 with a graph
+mutation, and on 2026-10-16 with the single-node `PATCH /projects/{id}/nodes/{node_id}`, which takes
+the node row first and cannot do otherwise without locking the whole project per dragged node.
 
-The graph mutation is not the only webserver writer though: on 2026-10-16 the single-node
-`PATCH /projects/{id}/nodes/{node_id}` deadlocked against the same upsert, because it takes the
-node row first and only then, through the same trigger, the project row. That order cannot be
-flipped without locking the whole project for every dragged node, so instead the upsert must not
-write node rows it does not have to, and must not hold the project row longer than necessary.
+DURATION. The row is only worth holding while rows are actually written. Asking the catalog or the
+resource-usage-tracker takes 500ms to 1.5s, so a transaction that holds that row for the whole of it
+makes every webserver request writing a node of the same project queue behind those calls
+(https://github.com/ITISFoundation/osparc-simcore/issues/9819). Keeping one connection of the
+service's pool checked out for the same duration does the same to every other request.
 """
 
 import asyncio
 import json
+import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -31,12 +36,11 @@ from unittest import mock
 import pytest
 import sqlalchemy as sa
 from models_library.api_schemas_catalog.services import ServiceGet
-from models_library.api_schemas_clusters_keeper.ec2_instances import EC2InstanceTypeGet
 from models_library.api_schemas_directorv2.services import ServiceExtras
 from models_library.api_schemas_resource_usage_tracker.pricing_plans import RutPricingUnitGet
 from models_library.projects import NodesDict, ProjectAtDB, ProjectID
 from models_library.projects_nodes_io import NodeID
-from models_library.resource_tracker import HardwareInfo, PricingAndHardwareInfoTuple, UnitExtraInfoTier
+from models_library.resource_tracker import HardwareInfo, UnitExtraInfoTier
 from models_library.service_settings_labels import SimcoreServiceLabels
 from models_library.services import ServiceKey, ServiceMetaDataPublished, ServiceVersion
 from models_library.services_resources import (
@@ -47,8 +51,7 @@ from models_library.services_resources import (
 from models_library.users import UserID
 from models_library.utils.fastapi_encoders import jsonable_encoder
 from models_library.wallets import WalletInfo
-from pydantic import ByteSize, PositiveInt, TypeAdapter
-from pytest_mock import MockerFixture
+from pydantic import ByteSize, TypeAdapter
 from pytest_simcore.helpers.postgres_locks import (
     DEADLOCK_SQLSTATE,
     TIMEOUT_S,
@@ -58,15 +61,10 @@ from pytest_simcore.helpers.postgres_locks import (
     sqlstate,
     wait_until,
 )
-from servicelib.rabbitmq import RabbitMQRPCClient
 from simcore_postgres_database.utils_projects_nodes import ProjectNode, ProjectNodesRepo
 from simcore_service_director_v2.models.comp_tasks import CompTaskAtDB
 from simcore_service_director_v2.modules.catalog import CatalogClient
 from simcore_service_director_v2.modules.db.repositories.comp_tasks import CompTasksRepository
-from simcore_service_director_v2.modules.db.repositories.comp_tasks._utils import (
-    _CPUS_SAFE_MARGIN,
-    _RAM_SAFE_MARGIN_RATIO,
-)
 from simcore_service_director_v2.modules.db.repositories.projects_nodes import ProjectsNodesRepository
 from simcore_service_director_v2.modules.resource_usage_tracker_client import ResourceUsageTrackerClient
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -78,12 +76,41 @@ _SERVICE_KEY: Final[ServiceKey] = TypeAdapter(ServiceKey).validate_python("simco
 _SERVICE_VERSION: Final[ServiceVersion] = TypeAdapter(ServiceVersion).validate_python("1.0.0")
 _EC2_INSTANCE_TYPE: Final[str] = "c5.xlarge"
 
+# the unit both nodes are linked to, whose machine is `_EC2_INSTANCE_TYPE`
+_PRICING_PLAN_ID: Final[int] = 1
+_PRICING_UNIT_ID: Final[int] = 2
+
 # what the nodes ask for, less than what the machine of the pricing unit offers
 _REQUESTED_CPUS: Final[float] = 1.0
 _REQUESTED_RAM: Final[int] = 1024 * 1024 * 1024
 
 # the lock the webserver takes before it mutates the graph (see projects._projects_repository)
 _LOCK_GRAPH_SQL: Final[str] = "SELECT uuid FROM projects WHERE uuid = :project_uuid FOR NO KEY UPDATE"
+
+_HOW_LONG_A_BACKEND_CALL_MAY_STALL_A_NODE_WRITE_S: Final[float] = 5.0
+
+_logger = logging.getLogger(__name__)
+
+
+async def _write_one_node_ui(
+    engine: AsyncEngine, project_uuid: ProjectID, node_id: NodeID, ui: dict[str, Any]
+) -> float:
+    """what `PATCH /projects/{pid}/nodes/{node_id}` does for e.g. a dragged node, and how long it took
+
+    The graph lock first, then the node row: the `projects_nodes_changed` trigger bumps the parent
+    `projects` row, so this writer needs it too, and blocks while another session holds it.
+    """
+    started = time.monotonic()
+    async with engine.connect() as conn, conn.begin():
+        await conn.execute(sa.text(_LOCK_GRAPH_SQL), {"project_uuid": f"{project_uuid}"})
+        await conn.execute(
+            sa.text(
+                "UPDATE projects_nodes SET modified = now(), ui = CAST(:ui AS JSONB) "
+                "WHERE project_uuid = :project_uuid AND node_id = :node_id"
+            ),
+            {"ui": json.dumps(ui), "project_uuid": f"{project_uuid}", "node_id": f"{node_id}"},
+        )
+    return time.monotonic() - started
 
 
 def _requested_resources() -> dict[str, Any]:
@@ -125,7 +152,7 @@ class _Project(NamedTuple):
 
 @dataclass
 class _CatalogGate:
-    """A barrier inside the catalog call, which director-v2 makes while it holds its transaction
+    """A barrier inside the catalog call, the slowest of the backend calls the upsert makes
 
     `release` lets the test decide when the task creation may continue, i.e. how much time
     another client gets to change the project in between.
@@ -168,14 +195,8 @@ def catalog_client(
 
 @pytest.fixture
 def rut_client() -> ResourceUsageTrackerClient:
-    """every node is priced on the same unit, whose machine is `_EC2_INSTANCE_TYPE`"""
+    """every node of the project is linked to the same unit, priced on `_EC2_INSTANCE_TYPE`"""
     client = cast("mock.MagicMock", mock.create_autospec(ResourceUsageTrackerClient, instance=True))
-    client.get_default_pricing_and_hardware_info.return_value = PricingAndHardwareInfoTuple(
-        pricing_plan_id=1,
-        pricing_unit_id=2,
-        current_cost_per_unit_id=3,
-        aws_ec2_instances=[_EC2_INSTANCE_TYPE],
-    )
     client.get_pricing_unit.return_value = RutPricingUnitGet(
         pricing_unit_id=2,
         unit_name="SMALL",
@@ -189,22 +210,6 @@ def rut_client() -> ResourceUsageTrackerClient:
 
 
 @pytest.fixture
-def mocked_rpc_client() -> RabbitMQRPCClient:
-    client: RabbitMQRPCClient = mock.create_autospec(RabbitMQRPCClient, instance=True)
-    return client
-
-
-@pytest.fixture
-def mocked_clusters_keeper_get_instance_type_details(
-    mocker: MockerFixture, fake_ec2_cpus: PositiveInt, fake_ec2_ram: ByteSize
-) -> mock.Mock:
-    return mocker.patch(
-        "simcore_service_director_v2.modules.db.repositories.comp_tasks._utils.get_instance_type_details",
-        return_value=[EC2InstanceTypeGet(name=_EC2_INSTANCE_TYPE, cpus=fake_ec2_cpus, ram=fake_ec2_ram)],
-    )
-
-
-@pytest.fixture
 async def project(
     sqlalchemy_async_engine: AsyncEngine,
     create_registered_user: Callable[..., dict[str, Any]],
@@ -214,8 +219,9 @@ async def project(
 ) -> _Project:
     """a project of two computational nodes asking for less than the priced machine offers
 
-    The task creation rewrites their `required_resources` from the size of that machine, i.e. it
-    writes to `projects_nodes`.
+    Each node carries its own `required_resources` and is linked to the pricing unit, exactly as the
+    web-server leaves a project it just created: the upsert only reads both, it writes nothing back
+    to `projects_nodes`.
     """
     user = create_registered_user()
     workbench = dict(sorted(fake_workbench_without_outputs.items())[:2])
@@ -230,6 +236,16 @@ async def project(
             "required_resources": _requested_resources(),
         },
     )
+    async with sqlalchemy_async_engine.connect() as conn, conn.begin():
+        project_nodes_repo = ProjectNodesRepo(project_uuid=created.uuid)
+        for node_id in workbench:
+            await project_nodes_repo.connect_pricing_unit_to_project_node(
+                conn,
+                node_uuid=NodeID(node_id),
+                pricing_plan_id=_PRICING_PLAN_ID,
+                pricing_unit_id=_PRICING_UNIT_ID,
+            )
+
     project_nodes = await ProjectsNodesRepository(sqlalchemy_async_engine).get_all(project_id=created.uuid)
     assert len(project_nodes) == 2
 
@@ -253,11 +269,7 @@ async def test_upsert_does_not_deadlock_with_a_concurrent_graph_mutation(
     catalog_gate: _CatalogGate,
     catalog_client: CatalogClient,
     rut_client: ResourceUsageTrackerClient,
-    mocked_rpc_client: RabbitMQRPCClient,
-    mocked_clusters_keeper_get_instance_type_details: mock.Mock,
     wallet_info: WalletInfo,
-    fake_ec2_cpus: PositiveInt,
-    fake_ec2_ram: ByteSize,
 ):
     graph_locked = asyncio.Event()
 
@@ -271,7 +283,7 @@ async def test_upsert_does_not_deadlock_with_a_concurrent_graph_mutation(
             graph_locked.set()
 
             # Hold the lock until director-v2 either finished, i.e. it had to wait for this lock
-            # before doing anything, or is stuck behind it halfway through its writes.
+            # before writing anything, or is stuck behind it inside its own transaction.
             holder = await get_backend_pid(conn)
 
             async def _director_v2_is_done_or_blocked() -> bool:
@@ -281,7 +293,8 @@ async def test_upsert_does_not_deadlock_with_a_concurrent_graph_mutation(
 
             await wait_until(_director_v2_is_done_or_blocked, "director-v2 neither finished nor waited")
 
-            # the nodes are written in the opposite order of director-v2's, as webserver did
+            # the web-server writes the node rows while holding the project row, which is the row
+            # director-v2 takes first when it writes the task rows
             for node_id in reversed(project.node_ids):
                 await projects_nodes_repo.update(conn, node_id=node_id, inputs={"changed_by": "webserver"})
 
@@ -300,7 +313,6 @@ async def test_upsert_does_not_deadlock_with_a_concurrent_graph_mutation(
             product_name=project.product_name,
             rut_client=rut_client,
             wallet_info=wallet_info,
-            rabbitmq_rpc_client=mocked_rpc_client,
         )
     )
     mutation = asyncio.create_task(_graph_mutation())
@@ -323,20 +335,17 @@ async def test_upsert_does_not_deadlock_with_a_concurrent_graph_mutation(
     assert not insufficient_credits
     assert len(tasks) == len(project.node_ids)
 
-    # both writers got their write in
-    adjusted_cpus = fake_ec2_cpus - _CPUS_SAFE_MARGIN
-    adjusted_ram = int(fake_ec2_ram - _RAM_SAFE_MARGIN_RATIO * fake_ec2_ram)
+    # both writers got their write in, and director-v2 left the node's own columns to the webserver
     for node_id in project.node_ids:
         node = await _get_node(project.engine, project.uuid, node_id)
         assert node.inputs == {"changed_by": "webserver"}
-        assert _limits(node.required_resources) == pytest.approx((adjusted_cpus, adjusted_ram), rel=1e-6)
+        assert _limits(node.required_resources) == pytest.approx((_REQUESTED_CPUS, _REQUESTED_RAM), rel=1e-6)
 
 
 async def _run_upsert(
     project: _Project,
     catalog_client: CatalogClient,
     rut_client: ResourceUsageTrackerClient,
-    mocked_rpc_client: RabbitMQRPCClient,
     wallet_info: WalletInfo,
 ) -> tuple[list[CompTaskAtDB], bool]:
     return await CompTasksRepository(project.engine).upsert_tasks_from_project(
@@ -348,7 +357,6 @@ async def _run_upsert(
         product_name=project.product_name,
         rut_client=rut_client,
         wallet_info=wallet_info,
-        rabbitmq_rpc_client=mocked_rpc_client,
     )
 
 
@@ -364,46 +372,30 @@ async def _change_stamps(project: _Project) -> tuple[Any, dict[NodeID, Any]]:
     return last_change_date, nodes
 
 
-async def test_upsert_skips_writing_unchanged_required_resources(
+async def test_upsert_writes_no_projects_nodes_rows(
     project: _Project,
     catalog_gate: _CatalogGate,
     catalog_client: CatalogClient,
     rut_client: ResourceUsageTrackerClient,
-    mocked_rpc_client: RabbitMQRPCClient,
-    mocked_clusters_keeper_get_instance_type_details: mock.Mock,
     wallet_info: WalletInfo,
-    fake_ec2_cpus: PositiveInt,
-    fake_ec2_ram: ByteSize,
 ):
-    """the second upsert of an unchanged project must leave `projects_nodes` alone
+    """the upsert must leave the node rows to the web-server
 
-    On 2026-10-16 production deadlocked again, with the webserver losing against a director-v2
-    that was rewriting `required_resources` to the very value that was already stored. Each of
-    those writes also updates the parent `projects` row through a trigger, which the upsert's own
-    transaction has locked for the whole time it talks to the backends.
+    On 2026-10-16 production deadlocked again, with the web-server losing against a director-v2 that
+    was rewriting `required_resources` to the very value that was already stored. Each of those
+    writes also updates the parent `projects` row through the `projects_nodes_changed` trigger, the
+    row the web-server locks first, so not writing nodes at all removes that second writer.
     """
     catalog_gate.release.set()
 
-    tasks, insufficient_credits = await _run_upsert(project, catalog_client, rut_client, mocked_rpc_client, wallet_info)
-    assert not insufficient_credits
-    assert len(tasks) == len(project.node_ids)
-
-    # the first run sizes the nodes to the machine of their pricing unit, so it has to write
-    adjusted_cpus = fake_ec2_cpus - _CPUS_SAFE_MARGIN
-    adjusted_ram = int(fake_ec2_ram - _RAM_SAFE_MARGIN_RATIO * fake_ec2_ram)
-    for node_id in project.node_ids:
-        node = await _get_node(project.engine, project.uuid, node_id)
-        assert _limits(node.required_resources) == pytest.approx((adjusted_cpus, adjusted_ram), rel=1e-6)
-
     before = await _change_stamps(project)
+    tasks, insufficient_credits = await _run_upsert(project, catalog_client, rut_client, wallet_info)
+    after = await _change_stamps(project)
 
-    # nothing changed in between, so the second run computes the same resources it just wrote
-    tasks, insufficient_credits = await _run_upsert(project, catalog_client, rut_client, mocked_rpc_client, wallet_info)
     assert not insufficient_credits
     assert len(tasks) == len(project.node_ids)
 
-    after = await _change_stamps(project)
-    assert after[0] == before[0], "the upsert updated the `projects` row through the node trigger"
+    assert after[0] == before[0], "the upsert bumped the `projects` row through a write to a node"
     for node_id in project.node_ids:
         assert after[1][node_id] == before[1][node_id], f"the upsert rewrote node {node_id}"
 
@@ -413,21 +405,14 @@ async def test_upsert_does_not_deadlock_with_a_concurrent_single_node_update(
     catalog_gate: _CatalogGate,
     catalog_client: CatalogClient,
     rut_client: ResourceUsageTrackerClient,
-    mocked_rpc_client: RabbitMQRPCClient,
-    mocked_clusters_keeper_get_instance_type_details: mock.Mock,
     wallet_info: WalletInfo,
 ):
     """a single-node update the way the webserver does it must not deadlock with the upsert
 
     `PATCH /projects/{id}/nodes/{node_id}` for e.g. `ui.position` takes no project lock: it locks
     the node row and then bumps the parent `projects` row through the trigger, i.e. the opposite
-    order of director-v2's. Once the resources are up to date, the upsert must not write node
-    rows at all, then it can never wait behind such an update.
+    order of director-v2's, which takes the project row before it writes any task.
     """
-    catalog_gate.release.set()
-    # bring the nodes to the state of a project that runs: resources already sized to the machine
-    await _run_upsert(project, catalog_client, rut_client, mocked_rpc_client, wallet_info)
-
     node_id = project.node_ids[0]
     ui_payload = {"position": [1.0, 2.0]}
     update_pid: dict[str, int] = {}
@@ -447,19 +432,23 @@ async def test_upsert_does_not_deadlock_with_a_concurrent_single_node_update(
                 {"ui": json.dumps(ui_payload), "project_uuid": f"{project.uuid}", "node_id": f"{node_id}"},
             )
 
-    # start the upsert anew and hold it inside its transaction, on the project row
+    # start the upsert anew and hold it in the catalog call, i.e. before it opens its transaction
     catalog_gate.called.clear()
     catalog_gate.release.clear()
     upsert: asyncio.Task[tuple[list[CompTaskAtDB], bool]] = asyncio.create_task(
-        _run_upsert(project, catalog_client, rut_client, mocked_rpc_client, wallet_info)
+        _run_upsert(project, catalog_client, rut_client, wallet_info)
     )
     await asyncio.wait_for(catalog_gate.called.wait(), timeout=TIMEOUT_S)
 
     update = asyncio.create_task(_single_node_update())
     await asyncio.wait_for(update_started.wait(), timeout=TIMEOUT_S)
 
-    # the update holds the node row and queues on the project row that the upsert holds
-    async def _update_is_queued_on_the_project_row() -> bool:
+    # the update takes the node row, then bumps the parent `projects` row through the trigger: that
+    # is the one row director-v2 holds while it writes the tasks, and the only one the two can fight
+    # over. Whether it got through or had to wait, neither may end up waiting on the backend calls
+    async def _update_is_done_or_queued() -> bool:
+        if update.done():
+            return True
         async with project.engine.connect() as probe:
             waiting = await probe.scalar(
                 sa.text(
@@ -470,7 +459,7 @@ async def test_upsert_does_not_deadlock_with_a_concurrent_single_node_update(
             )
             return bool(waiting)
 
-    await wait_until(_update_is_queued_on_the_project_row, "the single node update never queued on the project row")
+    await wait_until(_update_is_done_or_queued, "the single node update neither finished nor waited")
     catalog_gate.release.set()
 
     results = await asyncio.wait_for(asyncio.gather(upsert, update, return_exceptions=True), timeout=TIMEOUT_S)
@@ -491,22 +480,19 @@ async def test_upsert_asks_each_backend_once_per_service(
     catalog_gate: _CatalogGate,
     catalog_client: CatalogClient,
     rut_client: ResourceUsageTrackerClient,
-    mocked_rpc_client: RabbitMQRPCClient,
-    mocked_clusters_keeper_get_instance_type_details: mock.Mock,
     wallet_info: WalletInfo,
 ):
     """both nodes of the project run the same service, so every backend is asked once for it
 
-    Every remote call happens while the upsert holds the project row, so asking per node instead
-    of per service multiplies the time for which that lock — the one the whole webserver queues
-    behind — is held.
+    Every remote call adds to how long starting a computation takes, so asking per node instead of
+    per service multiplies that wait -- and with it the time the `projects` row stays locked.
     """
     assert len(project.node_ids) == 2
     keys = {node.key for node in project.project_nodes.values()}
     assert keys == {_SERVICE_KEY}, "the fixture must hold two nodes of the same service"
     catalog_gate.release.set()
 
-    tasks, insufficient_credits = await _run_upsert(project, catalog_client, rut_client, mocked_rpc_client, wallet_info)
+    tasks, insufficient_credits = await _run_upsert(project, catalog_client, rut_client, wallet_info)
     assert not insufficient_credits
     assert len(tasks) == len(project.node_ids)
 
@@ -517,9 +503,92 @@ async def test_upsert_asks_each_backend_once_per_service(
     mocked_catalog.get_service_resources.assert_not_called()  # the nodes carry their resources
 
     mocked_rut = cast("mock.MagicMock", rut_client)
-    mocked_rut.get_default_pricing_and_hardware_info.assert_called_once()
+    # the unit each node is priced on is read from the database, only its cost and machine come from
+    # RUT, and both nodes share that one unit
+    mocked_rut.get_default_pricing_and_hardware_info.assert_not_called()
     mocked_rut.get_pricing_unit.assert_called_once()
 
-    mocked_clusters_keeper_get_instance_type_details.assert_called_once()
-    _, rpc_kwargs = mocked_clusters_keeper_get_instance_type_details.call_args
-    assert rpc_kwargs["instance_type_names"] == {_EC2_INSTANCE_TYPE}
+
+async def test_upsert_does_not_lock_the_project_row_while_calling_the_backends(
+    project: _Project,
+    catalog_gate: _CatalogGate,
+    catalog_client: CatalogClient,
+    rut_client: ResourceUsageTrackerClient,
+    wallet_info: WalletInfo,
+):
+    """another session writing one node must not wait for director-v2's backend calls
+
+    The calls to the catalog and the resource-usage-tracker take 500ms to 1.5s (issue
+    https://github.com/ITISFoundation/osparc-simcore/issues/9819). Dragging a node while a
+    computation starts is exactly the write above, and a user feels that wait as the editor freezing.
+    """
+    node_id = project.node_ids[0]
+    upsert = asyncio.create_task(_run_upsert(project, catalog_client, rut_client, wallet_info))
+    await asyncio.wait_for(catalog_gate.called.wait(), timeout=TIMEOUT_S)
+
+    probe = asyncio.create_task(_write_one_node_ui(project.engine, project.uuid, node_id, {"probe": True}))
+    done, _ = await asyncio.wait({probe}, timeout=_HOW_LONG_A_BACKEND_CALL_MAY_STALL_A_NODE_WRITE_S)
+
+    if not done:
+        # let the upsert finish to measure what the write waited for, and let both end on their own
+        # so that a deadlock shows up as a failure of this test instead of cancelling a writer
+        catalog_gate.release.set()
+        results = await asyncio.wait_for(asyncio.gather(probe, upsert, return_exceptions=True), timeout=TIMEOUT_S)
+        outcome = f"waited {results[0]:.3f}s" if isinstance(results[0], float) else f"failed with {results[0]!r}"
+        pytest.fail(
+            f"the node write {outcome}: director-v2 holds the `projects` row for as long as it asks "
+            "the backends, so that row -- and with it every node write of the project -- is unavailable"
+        )
+
+    catalog_gate.release.set()
+    tasks, insufficient_credits = await asyncio.wait_for(upsert, timeout=TIMEOUT_S)
+    assert not insufficient_credits
+    assert len(tasks) == len(project.node_ids)
+
+    node = await _get_node(project.engine, project.uuid, node_id)
+    assert node.ui == {"probe": True}, "the node write did not land"
+
+    _logger.info(
+        "a node write from another session took %.3fs while director-v2 was still stalled inside its "
+        "catalog call, i.e. the `projects` row stayed free across the backend calls",
+        probe.result(),
+    )
+
+
+async def test_upsert_does_not_keep_a_pooled_connection_while_calling_the_backends(
+    project: _Project,
+    catalog_gate: _CatalogGate,
+    catalog_client: CatalogClient,
+    rut_client: ResourceUsageTrackerClient,
+    wallet_info: WalletInfo,
+):
+    """the backend calls must not occupy a connection of the service's pool
+
+    Every request director-v2 serves takes its connection from the same pool, so a task that keeps one
+    checked out for the whole of a backend call takes it away from all the others; a handful of
+    concurrent starts then drains the pool and the service stops answering anything at all.
+    """
+    pool = project.engine.pool
+
+    def _checked_out() -> int:
+        # `Pool.checkedout()` is documented by SQLAlchemy but missing from its type stubs
+        return pool.checkedout()  # type: ignore # connections in use
+
+    baseline = _checked_out()
+
+    async def _no_connection_left_checked_out() -> bool:
+        return _checked_out() == baseline
+
+    upsert = asyncio.create_task(_run_upsert(project, catalog_client, rut_client, wallet_info))
+    await asyncio.wait_for(catalog_gate.called.wait(), timeout=TIMEOUT_S)
+    try:
+        await wait_until(
+            _no_connection_left_checked_out,
+            f"the upsert keeps a pooled connection checked out while it waits on the catalog: {pool.status()}",
+            timeout_s=1.0,
+        )
+    finally:
+        catalog_gate.release.set()
+        tasks, insufficient_credits = await asyncio.wait_for(upsert, timeout=TIMEOUT_S)
+        assert not insufficient_credits
+        assert len(tasks) == len(project.node_ids)
