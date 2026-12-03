@@ -68,6 +68,11 @@ def validate_user_access(*, user_status: str, user_role: str, support_email: str
     assert user_status == ACTIVE  # nosec
 
 
+def is_second_factor_exempt(*, user_role: str) -> bool:
+    """True for roles that authenticate with the password alone on 2FA-required products"""
+    return user_role == TESTER
+
+
 async def notify_user_confirmation(
     app: web.Application,
     user_id: UserID,

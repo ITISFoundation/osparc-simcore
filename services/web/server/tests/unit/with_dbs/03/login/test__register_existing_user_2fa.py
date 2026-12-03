@@ -14,6 +14,7 @@ from unittest import mock
 
 import pytest
 import sqlalchemy as sa
+from aiohttp import ClientResponse
 from aiohttp.test_utils import TestClient
 from models_library.authentication import TwoFactorAuthenticationMethod
 from models_library.products import ProductName
@@ -133,7 +134,7 @@ async def _create_invitation_code(
     return confirmation.code.get_secret_value()
 
 
-async def _register_victim(client: TestClient, victim: UserInfoDict, invitation: str):
+async def _register_victim(client: TestClient, victim: UserInfoDict, invitation: str) -> ClientResponse:
     assert client.app
     url = client.app.router["auth_register"].url_for()
     return await client.post(
@@ -146,7 +147,7 @@ async def _register_victim(client: TestClient, victim: UserInfoDict, invitation:
     )
 
 
-async def _register(client: TestClient, *, email: str, password: str, invitation: str):
+async def _register(client: TestClient, *, email: str, password: str, invitation: str) -> ClientResponse:
     assert client.app
     url = client.app.router["auth_register"].url_for()
     return await client.post(
@@ -165,7 +166,7 @@ async def test_register_existing_sms_account_continues_over_registered_phone(
     victim_outside_product: UserInfoDict,
     user_phone_number: str,
     mocked_twilio_service: dict[str, MockType],
-    mocked_notifications_service_send_message_from_template,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     """An existing account with a confirmed phone gets 202 SMS_CODE_REQUIRED:
     the code goes to that phone, no identity is granted before verification,
@@ -219,7 +220,7 @@ async def test_register_existing_sms_account_continues_over_registered_phone(
 async def test_register_existing_email_2fa_account_resends_and_completes(
     client: TestClient,
     victim_outside_product: UserInfoDict,
-    mocked_notifications_service_send_message_from_template,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     """An existing account with the EMAIL preference gets 202 EMAIL_CODE_REQUIRED
     and completes through auth_resend_2fa_code + auth_login_2fa
@@ -340,7 +341,7 @@ async def test_register_existing_user_password_alone_gets_no_session(
 async def test_register_existing_account_keeps_its_expiry_with_trial_invitation(
     client: TestClient,
     victim_outside_product: UserInfoDict,
-    mocked_notifications_service_send_message_from_template,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     """A trial invitation cannot impose an expiry on an account that already exists"""
     assert client.app
@@ -362,7 +363,7 @@ async def test_register_existing_account_keeps_its_expiry_with_trial_invitation(
 async def test_register_existing_user_granted_when_product_has_no_2fa(
     client: TestClient,
     victim_outside_product: UserInfoDict,
-    mocked_notifications_service_send_message_from_template,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     """An existing account on a product without LOGIN_2FA_REQUIRED gets its
     session from the password check alone, as in auth_login
@@ -385,7 +386,7 @@ async def test_register_existing_user_granted_when_product_has_no_2fa(
 async def test_register_existing_tester_is_granted_without_second_factor(
     client: TestClient,
     victim_outside_product: UserInfoDict,
-    mocked_notifications_service_send_message_from_template,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     """TESTER accounts skip the second factor, also entering through /auth/register"""
     assert client.app
@@ -401,7 +402,7 @@ async def test_register_existing_tester_is_granted_without_second_factor(
 async def test_register_granted_session_caps_code_resends(
     client: TestClient,
     victim_outside_product: UserInfoDict,
-    mocked_notifications_service_send_message_from_template,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
     mocker: MockerFixture,
 ):
     """The half-open session granted by /auth/register opens auth_resend_2fa_code
@@ -440,7 +441,7 @@ async def test_register_existing_user_continues_with_second_factor(
     user_phone_number: str,
     victim_outside_product: UserInfoDict,
     mocked_twilio_service: dict[str, MockType],
-    mocked_notifications_service_send_message_from_template,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     assert client.app
     assert victim_outside_product["raw_password"] == DEFAULT_TEST_PASSWORD
@@ -509,7 +510,7 @@ async def test_register_existing_user_continues_with_second_factor(
 async def test_register_new_user_still_granted_on_2fa_product(
     client: TestClient,
     guest_bound: bool,
-    mocked_notifications_service_send_message_from_template,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
     cleanup_db_tables: None,
     user_email: str,
     user_password: str,

@@ -10,14 +10,13 @@ from aiohttp import web
 from models_library.authentication import TwoFactorAuthenticationMethod
 from pydantic import TypeAdapter
 from servicelib.aiohttp import status
-from simcore_postgres_database.models.users import UserRole
 
 from ....locale import get_locale_or_none, translate_message
 from ....products.models import Product
 from ....user_preferences import user_preferences_service
 from ....user_preferences.models import TwoFAFrontendUserPreference
 from ....web_utils import envelope_response
-from ... import _security_service, _twofa_service
+from ... import _login_service, _security_service, _twofa_service
 from ..._auth_service import UserInfoDict
 from ...constants import (
     CODE_2FA_EMAIL_CODE_REQUIRED,
@@ -45,7 +44,7 @@ async def password_login_continuation(
     a 202 LoginNextPage after sending the second-factor code and storing the
     pending identity in the session.
     """
-    skip_2fa = UserRole(user["role"]) == UserRole.TESTER
+    skip_2fa = _login_service.is_second_factor_exempt(user_role=user["role"])
     if skip_2fa or not settings.LOGIN_2FA_REQUIRED:
         # an abandoned earlier login may have left a pending email: drop it so
         # that it cannot shadow this authenticated account
