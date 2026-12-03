@@ -2427,6 +2427,79 @@ async def test_running_task_is_failed_when_dask_scheduler_changes(
     )
 
 
+@pytest.mark.acceptance_test("for https://github.com/ITISFoundation/private-issues/issues/710")
+async def test_run_survives_a_backend_client_being_closed_and_resumes(
+    with_started_project: RunningProject,
+    mocked_dask_client: mock.MagicMock,
+    scheduler_api: BaseCompScheduler,
+    mocked_safe_release_resources: mock.AsyncMock,
+    sqlalchemy_async_engine: AsyncEngine,
+):
+    """The run of a pipeline must stay alive when the computational backend becomes
+    unreachable, and must be picked up again when it comes back. A dask client that is
+    closing is such an unreachable backend: director-v2 closes its clients on shutdown, and
+    a run whose tasks were still being tracked was declared lost instead of waiting.
+    """
+    run_in_db = with_started_project.runs
+    started_tasks = [t for t in with_started_project.tasks if t.state is RunningState.STARTED]
+    assert started_tasks, "fixture must provide at least one STARTED task"
+
+    mocked_dask_client.get_tasks_status.side_effect = ComputationalBackendNotConnectedError(
+        msg="faked dask client closing during director-v2 shutdown"
+    )
+
+    await scheduler_api.apply(
+        user_id=run_in_db.user_id,
+        project_id=run_in_db.project_uuid,
+        iteration=run_in_db.iteration,
+    )
+
+    # the tasks wait for the backend, they are not lost
+    await assert_comp_tasks_and_comp_run_snapshot_tasks(
+        sqlalchemy_async_engine,
+        project_uuid=with_started_project.project.uuid,
+        task_ids=[t.node_id for t in started_tasks],
+        expected_state=RunningState.WAITING_FOR_CLUSTER,
+        expected_progress=0,
+        run_id=run_in_db.run_id,
+    )
+    # the run waits as well, so it stays schedulable and its resources stay allocated
+    await assert_comp_runs(
+        sqlalchemy_async_engine,
+        expected_total=1,
+        expected_state=RunningState.WAITING_FOR_CLUSTER,
+        where_statement=and_(
+            comp_runs.c.user_id == run_in_db.user_id,
+            comp_runs.c.project_uuid == f"{run_in_db.project_uuid}",
+        ),
+    )
+    mocked_safe_release_resources.assert_not_called()
+    mocked_dask_client.send_computation_tasks.assert_not_called()
+
+    # the backend comes back, e.g. the next director-v2 instance reconnects to the same scheduler
+    async def _return_tasks_started(job_ids: list[str]) -> list[RunningState]:
+        return [RunningState.STARTED for _ in job_ids]
+
+    mocked_dask_client.get_tasks_status.side_effect = _return_tasks_started
+    await scheduler_api.apply(
+        user_id=run_in_db.user_id,
+        project_id=run_in_db.project_uuid,
+        iteration=run_in_db.iteration,
+    )
+
+    await assert_comp_tasks_and_comp_run_snapshot_tasks(
+        sqlalchemy_async_engine,
+        project_uuid=with_started_project.project.uuid,
+        task_ids=[t.node_id for t in started_tasks],
+        expected_state=RunningState.STARTED,
+        expected_progress=0,
+        run_id=run_in_db.run_id,
+    )
+    # the run is still running, never resubmitted, and its results are still pending
+    mocked_dask_client.send_computation_tasks.assert_not_called()
+    mocked_safe_release_resources.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "get_or_create_exception",
     [ClustersKeeperNotAvailableError],
