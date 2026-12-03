@@ -377,11 +377,7 @@ async def _link_non_frontend_nodes(
     pricing_plan_id: int = DEFAULT_PRICING_PLAN_ID,
     pricing_unit_id: int = DEFAULT_PRICING_UNIT_ID,
 ) -> set[NodeID]:
-    """Creates the pricing links that the web server creates for a billed project.
-
-    director-v2 stopped creating them (pricing/resources ownership rework), so a billed
-    scenario has to set them up before asking director-v2 to price the nodes.
-    """
+    """Creates the pricing links of a billed project, which the web server owns since #9950."""
     linked: set[NodeID] = set()
     for node_id, node in project.workbench.items():
         if to_node_class(node.key) == NodeClass.FRONTEND:

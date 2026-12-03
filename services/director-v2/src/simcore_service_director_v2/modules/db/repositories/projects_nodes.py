@@ -95,44 +95,27 @@ class ProjectsNodesRepository(BaseRepository):
             result = await conn.execute(stmt)
             return [NodeID(node_id) for node_id in result.scalars()]
 
-    async def list_required_resources(
+    async def list_required_resources_and_pricing_unit_ids(
         self,
         *,
         connection: AsyncConnection | None = None,
         project_id: ProjectID,
-    ) -> dict[NodeID, dict[str, Any]]:
-        """the `required_resources` of every node of the project, in one query
+    ) -> tuple[dict[NodeID, dict[str, Any]], dict[NodeID, PricingPlanAndUnitIdsTuple]]:
+        """Returns the `required_resources` of every node and the pricing unit linked to it
 
-        The web-server owns these values: it links the pricing unit and sizes the node through
-        `director_v2.rpc.resources` when the project is created, copied or a node is added.
-        """
-        async with pass_or_acquire_connection(self.db_engine, connection) as conn:
-            stmt = sa.select(projects_nodes.c.node_id, projects_nodes.c.required_resources).where(
-                projects_nodes.c.project_uuid == f"{project_id}"
-            )
-            result = await conn.execute(stmt)
-            return {NodeID(row["node_id"]): row["required_resources"] or {} for row in result.mappings()}
-
-    async def list_pricing_unit_ids(
-        self,
-        *,
-        connection: AsyncConnection | None = None,
-        project_id: ProjectID,
-    ) -> dict[NodeID, PricingPlanAndUnitIdsTuple]:
-        """the pricing unit linked to each node, nodes without a link left out
-
-        A billed project must answer for every one of its computational nodes, so a node missing
-        here means the web-server never linked it.
+        A node that was never sized has empty resources, and a node without a pricing-unit
+        link is left out of the second mapping.
         """
         async with pass_or_acquire_connection(self.db_engine, connection) as conn:
             stmt = (
                 sa.select(
                     projects_nodes.c.node_id,
+                    projects_nodes.c.required_resources,
                     projects_node_to_pricing_unit.c.pricing_plan_id,
                     projects_node_to_pricing_unit.c.pricing_unit_id,
                 )
                 .select_from(
-                    projects_nodes.join(
+                    projects_nodes.outerjoin(
                         projects_node_to_pricing_unit,
                         projects_nodes.c.project_node_id == projects_node_to_pricing_unit.c.project_node_id,
                     )
@@ -140,10 +123,14 @@ class ProjectsNodesRepository(BaseRepository):
                 .where(projects_nodes.c.project_uuid == f"{project_id}")
             )
             result = await conn.execute(stmt)
-            return {
-                NodeID(row["node_id"]): PricingPlanAndUnitIdsTuple(
-                    pricing_plan_id=row["pricing_plan_id"],
-                    pricing_unit_id=row["pricing_unit_id"],
-                )
-                for row in result.mappings()
-            }
+            node_required_resources: dict[NodeID, dict[str, Any]] = {}
+            node_pricing_unit_ids: dict[NodeID, PricingPlanAndUnitIdsTuple] = {}
+            for row in result.mappings():
+                node_id = NodeID(row["node_id"])
+                node_required_resources[node_id] = row["required_resources"] or {}
+                if row["pricing_plan_id"] is not None:
+                    node_pricing_unit_ids[node_id] = PricingPlanAndUnitIdsTuple(
+                        pricing_plan_id=row["pricing_plan_id"],
+                        pricing_unit_id=row["pricing_unit_id"],
+                    )
+            return node_required_resources, node_pricing_unit_ids

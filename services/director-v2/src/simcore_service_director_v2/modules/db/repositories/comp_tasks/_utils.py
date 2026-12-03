@@ -180,7 +180,7 @@ async def _generate_task_image(
     return Image(**data)
 
 
-async def _get_pricing_and_hardware_infos(
+async def _get_computational_pricing_and_hardware_infos(
     rut_client: ResourceUsageTrackerClient,
     *,
     is_wallet: bool,
@@ -192,15 +192,11 @@ async def _get_pricing_and_hardware_infos(
     pricing_unit_cache: dict[PricingPlanAndUnitIdsTuple, RutPricingUnitGet],
 ) -> tuple[PricingInfo | None, HardwareInfo]:
     if not is_wallet or to_node_class(node_key) != NodeClass.COMPUTATIONAL:
-        # frontend services have no pricing plans, and dynamic services are priced by the web-server
-        # when they start: neither needs anything from RUT here
         return None, HardwareInfo(aws_ec2_instances=[])
 
     try:
         unit_ids = node_pricing_unit_ids[node_id]
     except KeyError as exc:
-        # the web-server links every node of a billed project at creation and repairs the links
-        # before it forwards a start, so a node without one means unscheduled billing
         msg = f"node {node_id} of project {project_id} has no pricing unit linked, cannot price the service {node_key}"
         raise PricingPlanUnitNotFoundError(msg=msg) from exc
 
@@ -259,10 +255,6 @@ async def generate_tasks_list_from_project(
     """Returns (tasks_list, insufficient_credits).
 
     If insufficient_credits is True, affected published nodes were set to ABORTED.
-
-    This reads no table and writes none: the caller fetches the `projects_nodes` columns it needs
-    beforehand and upserts the tasks in one short transaction afterwards, so that neither a row lock
-    nor a pooled connection is held while the calls below run.
     """
     list_comp_tasks = []
     insufficient_credits = False
@@ -317,7 +309,7 @@ async def generate_tasks_list_from_project(
         if NodeID(node_id) in published_nodes and to_node_class(node.key) == NodeClass.COMPUTATIONAL:
             task_state = RunningState.PUBLISHED
 
-        pricing_info, hardware_info = await _get_pricing_and_hardware_infos(
+        pricing_info, hardware_info = await _get_computational_pricing_and_hardware_infos(
             rut_client,
             is_wallet=is_wallet,
             project_id=project.uuid,

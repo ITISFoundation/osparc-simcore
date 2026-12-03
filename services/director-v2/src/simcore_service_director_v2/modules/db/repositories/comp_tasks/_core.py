@@ -156,36 +156,29 @@ class CompTasksRepository(BaseRepository):
 
         If insufficient_credits is True, affected published nodes were set to ABORTED.
         """
-        # everything that depends on another backend (catalog, RUT) must be asked before the
-        # transaction below: a transaction pins one pooled connection and holds the `projects` row
-        # until it commits, so a slow backend would otherwise block every writer of the project,
-        # see https://github.com/ITISFoundation/osparc-simcore/issues/9819
         nodes_repo = ProjectsNodesRepository(self.db_engine)
-        node_required_resources = await nodes_repo.list_required_resources(project_id=project.uuid)
-        node_pricing_unit_ids = await nodes_repo.list_pricing_unit_ids(project_id=project.uuid)
+        node_required_resources, node_pricing_unit_ids = await nodes_repo.list_required_resources_and_pricing_unit_ids(
+            project_id=project.uuid
+        )
 
-        list_of_comp_tasks_in_project, insufficient_credits = (
-            # WARNING: this is NOT a real repository method, it is a utility function
-            # that calls backend services to generate the tasks list!! Refactoring needed!!
-            await _utils.generate_tasks_list_from_project(
-                project=project,
-                project_nodes=project_nodes,
-                catalog_client=catalog_client,
-                published_nodes=published_nodes,
-                user_id=user_id,
-                product_name=product_name,
-                rut_client=rut_client,
-                wallet_info=wallet_info,
-                node_required_resources=node_required_resources,
-                node_pricing_unit_ids=node_pricing_unit_ids,
-            )
+        list_of_comp_tasks_in_project, insufficient_credits = await _utils.generate_tasks_list_from_project(
+            project=project,
+            project_nodes=project_nodes,
+            catalog_client=catalog_client,
+            published_nodes=published_nodes,
+            user_id=user_id,
+            product_name=product_name,
+            rut_client=rut_client,
+            wallet_info=wallet_info,
+            node_required_resources=node_required_resources,
+            node_pricing_unit_ids=node_pricing_unit_ids,
         )
 
         # NOTE: really do an upsert here because of issue https://github.com/ITISFoundation/osparc-simcore/issues/2125
         async with transaction_context(self.db_engine) as conn:
-            # Inserting into `comp_tasks` takes a `FOR KEY SHARE` lock on the parent `projects` row
-            # through its foreign key. The web-server locks that row before it mutates the graph, so
-            # take it first and in the same direction: the reverse order deadlocks, see
+            # FOR NO KEY UPDATE on the `projects` row, the lock the web-server also takes
+            # (`lock_project_for_write`) before it writes `projects_nodes`: both writers take it
+            # first, so they cannot deadlock by taking it in opposite orders, see
             # https://github.com/ITISFoundation/private-issues/issues/669
             await conn.execute(
                 sa.select(projects.c.uuid).where(projects.c.uuid == f"{project.uuid}").with_for_update(key_share=True)
