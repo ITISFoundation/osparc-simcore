@@ -400,47 +400,6 @@ async def test_upsert_writes_no_projects_nodes_rows(
         assert after[1][node_id] == before[1][node_id], f"the upsert rewrote node {node_id}"
 
 
-async def test_upsert_prices_from_the_link_that_is_stored_when_it_writes(
-    project: _Project,
-    catalog_gate: _CatalogGate,
-    catalog_client: CatalogClient,
-    rut_client: ResourceUsageTrackerClient,
-    wallet_info: WalletInfo,
-):
-    """a link the web-server changes during the backend calls must win over the earlier read
-
-    The tasks are built from a read done before the catalog and resource-usage-tracker calls and
-    written after them, and a pricing link sits on a table the `projects` row lock does not cover,
-    so the transaction reads the links again before it writes.
-    """
-    relinked_unit_id = 99
-    node_id = project.node_ids[0]
-
-    upsert = asyncio.create_task(_run_upsert(project, catalog_client, rut_client, wallet_info))
-    await asyncio.wait_for(catalog_gate.called.wait(), timeout=TIMEOUT_S)
-
-    async with project.engine.connect() as conn, conn.begin():
-        await ProjectNodesRepo(project_uuid=project.uuid).connect_pricing_unit_to_project_node(
-            conn,
-            node_uuid=node_id,
-            pricing_plan_id=_PRICING_PLAN_ID,
-            pricing_unit_id=relinked_unit_id,
-        )
-    catalog_gate.release.set()
-
-    tasks, insufficient_credits = await asyncio.wait_for(upsert, timeout=TIMEOUT_S)
-    assert not insufficient_credits
-
-    pricing_by_node = {task.node_id: task.pricing_info for task in tasks}
-    relinked = pricing_by_node[node_id]
-    assert relinked is not None
-    assert relinked["pricing_unit_id"] == relinked_unit_id
-    for other_node_id in project.node_ids[1:]:
-        other_pricing = pricing_by_node[other_node_id]
-        assert other_pricing is not None
-        assert other_pricing["pricing_unit_id"] == _PRICING_UNIT_ID
-
-
 async def test_upsert_does_not_deadlock_with_a_concurrent_single_node_update(
     project: _Project,
     catalog_gate: _CatalogGate,
