@@ -64,17 +64,6 @@ def postgres_db(postgres_db_with_2fa_enabled_for_osparc: sa.engine.Engine) -> sa
 
 
 @pytest.fixture
-def mocked_twilio_service(mocker: MockerFixture) -> dict[str, MockType]:
-    """Mocks SMS delivery in the login and registration flows
-
-    Every call site resolves send_sms_code on the shared _twofa_service module
-    object at call time, so patching it there covers all of them
-    """
-    mock = mocker.patch("simcore_service_webserver.login._twofa_service.send_sms_code", autospec=True)
-    return {"send_sms_code": mock}
-
-
-@pytest.fixture
 async def victim_outside_product(
     client: TestClient,
     user_email: str,
@@ -125,12 +114,13 @@ async def _create_invitation_code(
     *,
     guest_email: str | None = None,
     product: ProductName | None = None,
+    trial_days: int | None = None,
 ) -> str:
     assert client.app
     data = _invitations_service.ConfirmedInvitationData(
         issuer="ops@example.com",
         guest=guest_email,
-        trial_account_days=None,
+        trial_account_days=trial_days,
         product=product,
     )
     confirmation = await get_confirmation_service(client.app).create_confirmation(
@@ -302,6 +292,28 @@ async def test_register_existing_user_password_alone_gets_no_session(
 
     # the code survives the failed authentication: the retry can still use it
     assert await get_confirmation_service(client.app).get_confirmation(filter_dict={"code": code})
+
+
+async def test_register_existing_account_keeps_its_expiry_with_trial_invitation(
+    client: TestClient,
+    victim_outside_product: UserInfoDict,
+    mocked_notifications_service_send_message_from_template,
+):
+    """A trial invitation cannot impose an expiry on an account that already exists"""
+    assert client.app
+    victim = victim_outside_product
+
+    async def _expires_at() -> object:
+        async with get_asyncpg_engine(client.app).connect() as conn:
+            return (await conn.execute(sa.select(users.c.expires_at).where(users.c.id == victim["id"]))).scalar()
+
+    assert await _expires_at() is None
+
+    code = await _create_invitation_code(client, victim, trial_days=30)
+    response = await _register_victim(client, victim, code)
+    await assert_status(response, status.HTTP_202_ACCEPTED)
+
+    assert await _expires_at() is None
 
 
 async def test_register_existing_user_granted_when_product_has_no_2fa(
