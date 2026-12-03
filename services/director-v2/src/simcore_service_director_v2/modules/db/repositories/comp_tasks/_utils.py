@@ -34,7 +34,6 @@ from models_library.services import (
 from models_library.services_resources import BootMode, ServiceResourcesDict
 from models_library.users import UserID
 from models_library.wallets import ZERO_CREDITS, WalletInfo
-from pydantic import TypeAdapter
 from servicelib.utils import limited_gather
 
 from .....core.errors import PricingPlanUnitNotFoundError
@@ -152,7 +151,7 @@ async def _generate_task_image(
     node: Node,
     node_extras: ServiceExtras | None,
     node_labels: SimcoreServiceLabels | None,
-    node_required_resources: dict[str, Any],
+    node_required_resources: ServiceResourcesDict,
     service_resources_cache: dict[ServiceKeyVersion, ServiceResourcesDict],
 ) -> Image:
     # aggregates node_details and node_extras into Image
@@ -160,7 +159,7 @@ async def _generate_task_image(
         "name": node.key,
         "tag": node.version,
     }
-    node_resources = TypeAdapter[ServiceResourcesDict](ServiceResourcesDict).validate_python(node_required_resources)
+    node_resources = node_required_resources
     if not node_resources:
         # all the nodes of the same service ask the catalog for the very same resources
         key_version = ServiceKeyVersion(key=node.key, version=node.version)
@@ -249,7 +248,7 @@ async def generate_tasks_list_from_project(
     product_name: str,
     rut_client: ResourceUsageTrackerClient,
     wallet_info: WalletInfo | None,
-    node_required_resources: dict[NodeID, dict[str, Any]],
+    node_required_resources: dict[NodeID, ServiceResourcesDict],
     node_pricing_unit_ids: dict[NodeID, PricingPlanAndUnitIdsTuple],
 ) -> tuple[list[CompTaskAtDB], bool]:
     """Returns (tasks_list, insufficient_credits).
@@ -265,8 +264,6 @@ async def generate_tasks_list_from_project(
         for node in project_nodes.values()
     }
 
-    # ask the catalog once per distinct service of the project, not once per node, and run those
-    # calls concurrently but bounded
     sorted_key_versions = sorted(unique_service_key_versions, key=lambda kv: (f"{kv.key}", f"{kv.version}"))
     list_node_infos = await limited_gather(
         *(_get_node_infos(catalog_client, user_id, product_name, key_version) for key_version in sorted_key_versions),

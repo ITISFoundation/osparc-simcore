@@ -370,17 +370,17 @@ async def test_create_computation(
         assert node_state.pricing_unit_id is None
 
 
-async def _link_non_frontend_nodes(
+async def _link_computational_nodes(
     engine: AsyncEngine,
     project: ProjectAtDB,
     *,
     pricing_plan_id: int = DEFAULT_PRICING_PLAN_ID,
     pricing_unit_id: int = DEFAULT_PRICING_UNIT_ID,
 ) -> set[NodeID]:
-    """Creates the pricing links of a billed project, which the web server owns since #9950."""
+    """Creates the pricing links the web server creates with a billed project since #9950."""
     linked: set[NodeID] = set()
     for node_id, node in project.workbench.items():
-        if to_node_class(node.key) == NodeClass.FRONTEND:
+        if to_node_class(node.key) != NodeClass.COMPUTATIONAL:
             continue
         await set_node_pricing_link(
             engine,
@@ -416,7 +416,7 @@ async def test_create_computation_with_wallet(
     sqlalchemy_async_engine: AsyncEngine,
     fake_collection_run_id: CollectionRunID,
 ):
-    # In a billable product the web server linked every non-frontend node to a pricing unit when it
+    # In a billable product the web server linked every computational node to a pricing unit when it
     # created the project. director-v2 reads those links to price the computational nodes and leaves
     # both the links and the node resources untouched, whatever the service resources are.
     user = create_registered_user()
@@ -426,7 +426,7 @@ async def test_create_computation_with_wallet(
         project_nodes_overrides={"required_resources": project_nodes_overrides},
         workbench=fake_workbench_without_outputs,
     )
-    linked_node_ids = await _link_non_frontend_nodes(sqlalchemy_async_engine, proj)
+    linked_node_ids = await _link_computational_nodes(sqlalchemy_async_engine, proj)
     pricing_state_before = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
 
     create_computation_url = httpx2.URL("/v2/computations")
@@ -570,10 +570,10 @@ async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit(
         workbench=fake_workbench_without_outputs,
     )
 
-    # link every non-frontend node to a unit that is NOT the mocked default
+    # link every computational node to a unit that is NOT the mocked default
     # (the ids have no FKs, so arbitrary values are fine here)
     pre_linked_plan_id, pre_linked_unit_id = 1, 99
-    linked_node_ids = await _link_non_frontend_nodes(
+    linked_node_ids = await _link_computational_nodes(
         sqlalchemy_async_engine,
         proj,
         pricing_plan_id=pre_linked_plan_id,
@@ -618,7 +618,7 @@ async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit(
             )
         ).all()
     for node_id, pricing_info in task_rows:
-        # a dynamic node may carry a link, but the web server prices it when it starts
+        # a dynamic node is not linked here, the web server links and prices it when it starts
         if to_node_class(proj.workbench[f"{node_id}"].key) != NodeClass.COMPUTATIONAL:
             assert pricing_info is None
         else:
@@ -1214,7 +1214,7 @@ async def test_start_computation_with_zero_credit_wallet_aborts_published_tasks(
 
     user = create_registered_user()
     proj = await create_project(user, workbench=fake_workbench_without_outputs)
-    await _link_non_frontend_nodes(sqlalchemy_async_engine, proj)
+    await _link_computational_nodes(sqlalchemy_async_engine, proj)
 
     response = await async_client.post(
         httpx2.URL("/v2/computations"),
@@ -1288,7 +1288,7 @@ async def test_run_metadata_keeps_the_wallet_of_the_start(
     user = create_registered_user()
     proj = await create_project(user, workbench=fake_workbench_without_outputs)
     # billed nodes need a pricing unit, which the web server creates with the project
-    await _link_non_frontend_nodes(sqlalchemy_async_engine, proj)
+    await _link_computational_nodes(sqlalchemy_async_engine, proj)
     await create_pipeline(project_id=f"{proj.uuid}", dag_adjacency_list=fake_workbench_adjacency)
 
     response = await async_client.post(

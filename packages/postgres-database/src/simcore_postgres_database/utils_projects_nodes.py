@@ -281,6 +281,31 @@ class ProjectNodesRepo:
             return (row["pricing_plan_id"], row["pricing_unit_id"])
         return None
 
+    async def list_project_node_pricing_unit_ids(self, connection: AsyncConnection) -> dict[uuid.UUID, tuple[int, int]]:
+        """list the ``(pricing_plan_id, pricing_unit_id)`` linked to each node of the project
+
+        Nodes without a linked pricing unit are absent from the result.
+
+        NOTE: Do not use this in an asyncio.gather call as this will fail!
+        """
+        result = await connection.execute(
+            sqlalchemy.select(
+                projects_nodes.c.node_id,
+                projects_node_to_pricing_unit.c.pricing_plan_id,
+                projects_node_to_pricing_unit.c.pricing_unit_id,
+            )
+            .select_from(
+                projects_nodes.join(
+                    projects_node_to_pricing_unit,
+                    projects_nodes.c.project_node_id == projects_node_to_pricing_unit.c.project_node_id,
+                )
+            )
+            .where(projects_nodes.c.project_uuid == f"{self.project_uuid}")
+        )
+        return {
+            uuid.UUID(row["node_id"]): (row["pricing_plan_id"], row["pricing_unit_id"]) for row in result.mappings()
+        }
+
     async def connect_pricing_unit_to_project_node(
         self,
         connection: AsyncConnection,
