@@ -723,8 +723,7 @@ async def test_create_computation_with_wallet_leaves_a_linked_dynamic_node_unpri
     sqlalchemy_async_engine: AsyncEngine,
 ):
     # The web-server links a dynamic node when it starts it, so a billed project can carry such a
-    # link. A dynamic node is billed by the dynamic sidecar, not by a computational task: director-v2
-    # leaves its link alone and does not price its task.
+    # link. A dynamic node is priced when the dynamic service starts, not through `comp_tasks`.
     user = create_registered_user()
     proj = await create_project(user, workbench=fake_workbench_without_outputs)
     await _link_computational_nodes(sqlalchemy_async_engine, proj)

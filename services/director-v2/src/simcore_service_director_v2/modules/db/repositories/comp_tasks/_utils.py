@@ -197,8 +197,8 @@ async def _get_computational_pricing_and_hardware_infos(
     unit_ids = node_pricing_unit_ids.get(node_id)
     if unit_ids is None:
         if not is_published:
-            # the web-server links every node of a billed project before it starts it
-            # (`repair_projects_nodes_pricing_and_resources`), the start prices it
+            # the web-server links every node of a billed project before a start
+            # (`repair_projects_nodes_pricing_and_resources`)
             return None, HardwareInfo(aws_ec2_instances=[])
         msg = f"node {node_id} of project {project_id} has no pricing unit linked, cannot price the service {node_key}"
         raise PricingPlanUnitNotFoundError(msg=msg)
