@@ -21,7 +21,6 @@ pytest_simcore_ops_services_selection = []
 
 @pytest.fixture
 def _base_configuration(
-    docker_swarm: None,
     enabled_rabbitmq: None,
     mocked_redis_server: None,
     mocked_ec2_server_envs: EnvVarsDict,

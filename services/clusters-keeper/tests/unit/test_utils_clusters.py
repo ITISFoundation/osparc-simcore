@@ -202,7 +202,6 @@ def rabbitmq_settings_fixture(
 
 
 def test_rabbitmq_settings_are_passed_with_password_clear(
-    docker_swarm: None,
     rabbitmq_settings_fixture: RabbitSettings | None,
     mocked_ec2_server_envs: EnvVarsDict,
     mocked_ssm_server_envs: EnvVarsDict,
