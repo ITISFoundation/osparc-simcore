@@ -14,7 +14,8 @@ include $(REPO_BASE_DIR)/scripts/makefiles/utils.mk
 
 # VARIABLES ----------------------------------------------
 
-KIND_CLUSTER_NAME := simcore
+# k8s-cluster.env holds the cluster name, since the k8s test fixtures read it there as well
+KIND_CLUSTER_NAME := $(shell sed -n 's/^K8S_CLUSTER_NAME=//p' $(CURDIR)/k8s-cluster.env)
 
 # TARGETS ------------------------------------------------
 
@@ -31,17 +32,17 @@ kind-config.yaml: kind-config.yaml.template k8s-cluster.env
 	envsubst < $< > $@
 
 .PHONY: create-cluster
-create-cluster: kind-config.yaml .init-swarm ## Creates Kubernetes cluster unless it exists
+create-cluster: kind-config.yaml .init-swarm guard-KIND_CLUSTER_NAME ## Creates Kubernetes cluster unless it exists
 	@if ! $(MAKE) --no-print-directory cluster-exists; then \
 		cd $(CURDIR) && kind create cluster --name $(KIND_CLUSTER_NAME) --config $<; \
 	fi
 
 .PHONY: delete-cluster
-delete-cluster: ## Deletes Kubernetes cluster
+delete-cluster: guard-KIND_CLUSTER_NAME ## Deletes Kubernetes cluster
 	kind delete cluster --name $(KIND_CLUSTER_NAME)
 
 .PHONY: cluster-exists
-cluster-exists:
+cluster-exists: guard-KIND_CLUSTER_NAME
 	@kind get clusters | grep --quiet --line-regexp '$(KIND_CLUSTER_NAME)'
 
 .PHONY: recreate-cluster

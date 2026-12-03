@@ -12,6 +12,10 @@ from contextlib import AbstractAsyncContextManager
 import aiodocker
 import pytest
 
+from .helpers.k8s_paused_container import paused_k8s_container
+from .helpers.simcore_cluster_orchestrator import SimcoreClusterOrchestrator
+from .helpers.typing_env import FrozenEnvVarsDict
+
 
 @pytest.fixture
 async def async_docker_client() -> AsyncIterator[aiodocker.Docker]:
@@ -41,10 +45,28 @@ async def _pause_docker_container(async_docker_client: aiodocker.Docker, contain
 
 
 @pytest.fixture
-async def paused_container() -> Callable[[str], AbstractAsyncContextManager[None]]:
+async def paused_container(
+    request: pytest.FixtureRequest,
+    simcore_cluster_orchestrator: SimcoreClusterOrchestrator,
+) -> Callable[[str], AbstractAsyncContextManager[None]]:
+    """Pauses the container of `container_name` for the duration of the returned context manager
+
+    The k8s flavor freezes the pod's container inside the kind node, which is the same cgroup
+    freeze `docker pause` performs, so a test sees an unresponsive peer either way.
+    """
+
     @contextlib.asynccontextmanager
-    async def _(container_name: str) -> AsyncIterator[None]:
+    async def _docker_swarm(container_name: str) -> AsyncIterator[None]:
         async with aiodocker.Docker() as docker_client, _pause_docker_container(docker_client, container_name):
             yield None
 
-    return _
+    @contextlib.asynccontextmanager
+    async def _k8s(container_name: str) -> AsyncIterator[None]:
+        k8s_cluster_env: FrozenEnvVarsDict = request.getfixturevalue("k8s_cluster_env")
+        async with paused_k8s_container(k8s_cluster_env["K8S_CLUSTER_NAME"], container_name):
+            yield None
+
+    if simcore_cluster_orchestrator == SimcoreClusterOrchestrator.K8S:
+        return _k8s
+
+    return _docker_swarm
