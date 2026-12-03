@@ -396,6 +396,13 @@ async def test_upsert_writes_no_projects_nodes_rows(
     for node_id in project.node_ids:
         assert after[1][node_id] == before[1][node_id], f"the upsert rewrote node {node_id}"
 
+    # the resources read from the nodes reach the tasks: each container asks for its reservation,
+    # the smaller of the two values stored in `_requested_resources`
+    for task in tasks:
+        assert task.image.node_requirements is not None
+        assert task.image.node_requirements.cpu == pytest.approx(0.1)
+        assert task.image.node_requirements.ram == 268435456
+
 
 async def test_upsert_does_not_deadlock_with_a_concurrent_single_node_update(
     project: _Project,

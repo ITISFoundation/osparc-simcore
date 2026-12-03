@@ -704,6 +704,85 @@ async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit(
             assert pricing_info["pricing_unit_cost_id"] == 1
 
 
+@pytest.mark.parametrize(
+    "default_pricing_plan",
+    [RutPricingPlanGet.model_validate(RutPricingPlanGet.model_json_schema()["examples"][0])],
+)
+async def test_create_computation_with_wallet_leaves_a_linked_dynamic_node_unpriced(
+    minimal_configuration: None,
+    mocked_director_service_fcts: respx.MockRouter,
+    mocked_catalog_service_fcts: respx.MockRouter,
+    mocked_resource_usage_tracker_service_fcts: respx.MockRouter,
+    product_name: str,
+    product_api_base_url: AnyHttpUrl,
+    fake_workbench_without_outputs: dict[str, Any],
+    create_registered_user: Callable[..., dict[str, Any]],
+    create_project: Callable[..., Awaitable[ProjectAtDB]],
+    async_client: httpx2.AsyncClient,
+    wallet_info: WalletInfo,
+    sqlalchemy_async_engine: AsyncEngine,
+):
+    # The web-server links a dynamic node when it starts it, so a billed project can carry such a
+    # link. A dynamic node is billed by the dynamic sidecar, not by a computational task: director-v2
+    # leaves its link alone and does not price its task.
+    user = create_registered_user()
+    proj = await create_project(user, workbench=fake_workbench_without_outputs)
+    await _link_computational_nodes(sqlalchemy_async_engine, proj)
+
+    dynamic_node_ids = [
+        NodeID(node_id) for node_id, node in proj.workbench.items() if to_node_class(node.key) == NodeClass.INTERACTIVE
+    ]
+    assert dynamic_node_ids, "the workbench must hold a dynamic node"
+    dynamic_plan_id, dynamic_unit_id = DEFAULT_PRICING_PLAN_ID + 1000, DEFAULT_PRICING_UNIT_ID + 1000
+    for node_id in dynamic_node_ids:
+        await set_node_pricing_link(
+            sqlalchemy_async_engine,
+            proj.uuid,
+            node_id,
+            pricing_plan_id=dynamic_plan_id,
+            pricing_unit_id=dynamic_unit_id,
+        )
+
+    response = await async_client.post(
+        httpx2.URL("/v2/computations"),
+        json=jsonable_encoder(
+            ComputationCreate(
+                user_id=user["id"],
+                project_id=proj.uuid,
+                product_name=product_name,
+                product_api_base_url=product_api_base_url,
+                wallet_info=wallet_info,
+            )
+        ),
+    )
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+
+    requested_units = [
+        f"{call.request.url.path}" for call in mocked_resource_usage_tracker_service_fcts["get_pricing_unit"].calls
+    ]
+    assert requested_units
+    assert not [path for path in requested_units if f"/pricing-plans/{dynamic_plan_id}/" in path]
+
+    pricing_state = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
+    for node_id in dynamic_node_ids:
+        assert pricing_state[node_id].pricing_plan_id == dynamic_plan_id
+        assert pricing_state[node_id].pricing_unit_id == dynamic_unit_id
+
+    async with sqlalchemy_async_engine.connect() as connection:
+        task_rows = (
+            await connection.execute(
+                sqlalchemy.select(comp_tasks.c.node_id, comp_tasks.c.pricing_info, comp_tasks.c.hardware_info).where(
+                    comp_tasks.c.project_id == f"{proj.uuid}"
+                )
+            )
+        ).all()
+    dynamic_tasks = [row for row in task_rows if NodeID(row.node_id) in dynamic_node_ids]
+    assert len(dynamic_tasks) == len(dynamic_node_ids)
+    for _, pricing_info, hardware_info in dynamic_tasks:
+        assert pricing_info is None
+        assert hardware_info["aws_ec2_instances"] == []
+
+
 async def test_start_computation_without_product_fails(
     minimal_configuration: None,
     mocked_director_service_fcts: respx.MockRouter,
