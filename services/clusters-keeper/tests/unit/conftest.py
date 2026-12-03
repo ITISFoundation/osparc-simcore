@@ -25,6 +25,7 @@ from models_library.wallets import WalletID
 from pydantic import SecretStr
 from pytest_mock.plugin import MockerFixture
 from pytest_simcore.helpers.monkeypatch_envs import EnvVarsDict, setenvs_from_dict
+from pytest_simcore.k8s_cluster import deployed_ops_workloads
 from servicelib.rabbitmq import RabbitMQRPCClient
 from servicelib.tracing import TracingConfig
 from settings_library.ec2 import EC2Settings
@@ -51,6 +52,7 @@ pytest_plugins = [
     "pytest_simcore.environment_configs",
     "pytest_simcore.faker_users_data",
     "pytest_simcore.faker_products_data",
+    "pytest_simcore.k8s_cluster",
     "pytest_simcore.logging",
     "pytest_simcore.rabbit_service",
     "pytest_simcore.repository_paths",
@@ -72,6 +74,17 @@ def installed_package_dir() -> Path:
     dirpath = Path(simcore_service_clusters_keeper.__file__).resolve().parent
     assert dirpath.exists()
     return dirpath
+
+
+@pytest.fixture(scope="session")
+def k8s_ops_workloads(k8s_cluster: None, osparc_simcore_k8s_dir: Path, keep_docker_up: bool) -> Iterator[list[str]]:
+    """Rabbit for the whole session, since the k8s flavor's rabbit fixtures require it deployed
+
+    Session-scoped on purpose: every module of this suite needs the same broker, and the
+    per-module default of `pytest_simcore.k8s_cluster` would deploy and destroy it once per module.
+    """
+    with deployed_ops_workloads(osparc_simcore_k8s_dir, ["rabbit"], keep_docker_up) as releases:
+        yield releases
 
 
 @pytest.fixture(scope="session")
