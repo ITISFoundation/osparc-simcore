@@ -1184,6 +1184,31 @@ async def test_changed_scheduler_raises_exception(
     mocked_user_completed_cb.assert_not_called()
 
 
+@pytest.mark.acceptance_test("for https://github.com/ITISFoundation/private-issues/issues/710")
+async def test_querying_tasks_through_a_closed_client_is_not_mistaken_for_a_scheduler_change(
+    dask_spec_local_cluster: SpecCluster,
+    dask_client: DaskClient,
+):
+    """A closed dask client has an empty `scheduler_info()` cache, which the scheduler identity
+    check used to report as `ComputationalSchedulerChangedError`. That error is terminal in the
+    computational scheduler: it fails every running task. Since director-v2 closes its dask
+    clients on shutdown while a scheduling iteration may still be running, a rolling update
+    failed runs whose dask-scheduler was alive and untouched.
+    """
+    async with distributed.Client(dask_spec_local_cluster.scheduler_address, asynchronous=True) as reference_client:
+        scheduler_id = reference_client.scheduler_info()["id"]
+
+        await dask_client.delete()
+
+        # the iteration that is mid-flight when director-v2 shuts down queries the backend
+        # through the client that is being closed
+        with pytest.raises(ComputationalBackendNotConnectedError):
+            await dask_client.get_tasks_status(["job-id-of-a-running-task"])
+
+        # the scheduler itself never went away, so nothing was lost
+        assert reference_client.scheduler_info()["id"] == scheduler_id
+
+
 @pytest.mark.parametrize("fail_remote_fct", [False, True])
 async def test_get_tasks_status(
     dask_client: DaskClient,
