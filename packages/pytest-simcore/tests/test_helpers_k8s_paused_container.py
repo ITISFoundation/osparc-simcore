@@ -5,6 +5,8 @@ to verify the freeze instead of trusting the `ctr` exit code, and it has to thaw
 test body raises.
 """
 
+# pylint: disable=redefined-outer-name
+
 import re
 from collections.abc import Callable, Sequence
 
