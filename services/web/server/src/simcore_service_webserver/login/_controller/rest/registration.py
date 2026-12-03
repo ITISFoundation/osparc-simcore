@@ -46,11 +46,13 @@ from ...constants import (
     MAX_2FA_CODE_RESEND,
     MAX_2FA_CODE_TRIALS,
     MSG_2FA_CODE_SENT,
+    MSG_2FA_UNAVAILABLE_AFTER_REGISTRATION,
     MSG_PHONE_REGISTER_2FA_REQUIRED,
     MSG_REGISTRATION_SUCCESS,
     MSG_UNAUTHORIZED_REGISTER_PHONE,
     MSG_WEAK_PASSWORD,
 )
+from ...errors import SendingVerificationEmailError, SendingVerificationSmsError
 from ...settings import (
     LoginSettingsForProduct,
     get_plugin_settings,
@@ -271,7 +273,22 @@ async def register(request: web.Request):
     if not new_account:
         # existing account: continue with the second factor when required
         # (same flow as auth_login)
-        return await password_login_continuation(request, user=user, product=product, settings=settings)
+        try:
+            return await password_login_continuation(request, user=user, product=product, settings=settings)
+        except (SendingVerificationSmsError, SendingVerificationEmailError) as exc:
+            # the invitation is consumed and the account enrolled, so a retry of
+            # this route fails with 409: point the user to auth_login instead
+            _logger.exception(
+                **create_troubleshooting_log_kwargs(
+                    f"Failed to send the 2FA code to {registration.email} after enrolling it in {product.name}",
+                    error=exc,
+                    error_context={"user_id": user["id"], "product_name": product.name},
+                )
+            )
+            raise web.HTTPServiceUnavailable(
+                text=translate_message(MSG_2FA_UNAVAILABLE_AFTER_REGISTRATION, request),
+                content_type=MIMETYPE_APPLICATION_JSON,
+            ) from exc
 
     # NOTE: Account is created directly (no confirmation step): user does not need to type its password.
     # an abandoned earlier login may have left a pending email: drop it so

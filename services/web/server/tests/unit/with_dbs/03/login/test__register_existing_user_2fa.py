@@ -43,8 +43,10 @@ from simcore_service_webserver.login.constants import (
     CODE_2FA_SMS_CODE_REQUIRED,
     CODE_PHONE_NUMBER_REQUIRED,
     MAX_2FA_CODE_RESEND,
+    MSG_2FA_UNAVAILABLE_AFTER_REGISTRATION,
     MSG_LOGGED_IN,
 )
+from simcore_service_webserver.login.errors import SendingVerificationSmsError
 from simcore_service_webserver.login.settings import LOGIN_SETTINGS_PER_PRODUCT_APPKEY
 from simcore_service_webserver.user_preferences import user_preferences_service
 from simcore_service_webserver.user_preferences.models import (
@@ -266,6 +268,47 @@ async def test_register_existing_email_2fa_account_resends_and_completes(
 
     response = await client.post(f"{logout_url}", json={})
     assert response.status == status.HTTP_200_OK
+
+
+async def test_register_existing_account_delivery_failure_falls_back_to_login(
+    client: TestClient,
+    victim_outside_product: UserInfoDict,
+    user_phone_number: str,
+    mocked_twilio_service: dict[str, MockType],
+):
+    """The code delivery failing after the account is enrolled answers 503 with
+    a sign-in hint; registering again is a 409, and auth_login delivers the code
+    """
+    assert client.app
+    victim = victim_outside_product
+    async with get_asyncpg_engine(client.app).begin() as conn:
+        await conn.execute(users.update().values(phone=user_phone_number).where(users.c.id == victim["id"]))
+    await user_preferences_service.set_frontend_user_preference(
+        client.app,
+        user_id=UserID(victim["id"]),
+        product_name="osparc",
+        frontend_preference_identifier=TwoFAFrontendUserPreference().preference_identifier,
+        value=TwoFactorAuthenticationMethod.SMS,
+    )
+
+    mocked_twilio_service["send_sms_code"].side_effect = SendingVerificationSmsError(
+        details="twilio down", user_id=victim["id"], twilio_error=Exception()
+    )
+    invitation = await _create_invitation_code(client, victim)
+    response = await _register_victim(client, victim, invitation)
+    _, error = await assert_status(response, status.HTTP_503_SERVICE_UNAVAILABLE)
+    assert MSG_2FA_UNAVAILABLE_AFTER_REGISTRATION in error["message"]
+
+    # the account is enrolled: registering again is no way forward
+    response = await _register_victim(client, victim, await _create_invitation_code(client, victim))
+    await assert_status(response, status.HTTP_409_CONFLICT)
+
+    # signing in is
+    mocked_twilio_service["send_sms_code"].side_effect = None
+    url = client.app.router["auth_login"].url_for()
+    response = await client.post(f"{url}", json={"email": victim["email"], "password": DEFAULT_TEST_PASSWORD})
+    data, _ = await assert_status(response, status.HTTP_202_ACCEPTED)
+    assert data["name"] == CODE_2FA_SMS_CODE_REQUIRED
 
 
 async def test_register_existing_user_password_alone_gets_no_session(
