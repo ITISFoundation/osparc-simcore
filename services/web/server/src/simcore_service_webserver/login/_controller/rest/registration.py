@@ -218,9 +218,6 @@ async def register(request: web.Request):
         )
 
     assert user is not None  # nosec
-    assert (  # nosec
-        product.name == invitation.product if invitation and invitation.product else True
-    )
 
     # an existing account is enrolled here, after the password check and before
     # the second factor below: the session, and with it any use of the product's
