@@ -257,19 +257,10 @@ async def extract_email_from_invitation(
 
 
 def _ensure_guest_email_matches(guest: str | None, *, guest_email: str) -> None:
-    """Rejects DB-type invitations whose guest tag is the wrong email
+    """Rejects DB-type invitations whose guest tag is another email
 
-    `guest` is a free-text field (e.g. 'invitation-20260102-3' from the CLI);
-    the check applies only when it is email-shaped, which is what the
-    invitations flows store. The parser also accepts the pretty form
-    'Name <addr@domain>' and binds it to addr@domain.
-
-    This is the email-binding for DB-type codes; with the product-binding in
-    check_and_consume_invitation it brings that path to the contract
-    validate_invitation_url already enforces for service-type codes. It reads
-    ConfirmedInvitationData.guest, which is marked deprecated; if that field is
-    removed, retire this check and its 403 together rather than letting it pass
-    on a None default.
+    `guest` is free text and only email-shaped values bind; the pretty form
+    'Name <addr@domain>' binds to addr@domain.
 
     Raises:
         web.HTTPForbidden: if the invitation was issued for a different email
