@@ -18,6 +18,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any, Final, NamedTuple, cast
 from unittest import mock
@@ -66,12 +67,15 @@ _PRICING_UNIT_ID: Final[int] = 2
 
 # what the nodes ask for, less than what the machine of the pricing unit offers
 _REQUESTED_CPUS: Final[float] = 1.0
-_REQUESTED_RAM: Final[int] = 1024 * 1024 * 1024
+_REQUESTED_RAM: Final[ByteSize] = TypeAdapter(ByteSize).validate_python("1GiB")
+# the RAM reservation stored in `_requested_resources`, which every task must end up asking for
+_RESERVED_RAM: Final[ByteSize] = TypeAdapter(ByteSize).validate_python("256MiB")
 
 # the lock the webserver takes before it mutates the graph (see projects._projects_repository)
 _LOCK_GRAPH_SQL: Final[str] = "SELECT uuid FROM projects WHERE uuid = :project_uuid FOR NO KEY UPDATE"
 
-_HOW_LONG_A_BACKEND_CALL_MAY_STALL_A_NODE_WRITE_S: Final[float] = 5.0
+# how long the node write may take before it is counted as stalled by the backend calls
+_HOW_LONG_A_BACKEND_CALL_MAY_STALL_A_NODE_WRITE: Final[timedelta] = timedelta(seconds=5)
 
 _logger = logging.getLogger(__name__)
 
@@ -105,7 +109,7 @@ def _requested_resources() -> dict[str, Any]:
                 "image": f"{_SERVICE_KEY}:{_SERVICE_VERSION}",
                 "resources": {
                     "CPU": {"limit": _REQUESTED_CPUS, "reservation": 0.1},
-                    "RAM": {"limit": _REQUESTED_RAM, "reservation": 268435456},
+                    "RAM": {"limit": _REQUESTED_RAM, "reservation": _RESERVED_RAM},
                 },
                 "boot_modes": [BootMode.CPU],
             }
@@ -299,12 +303,12 @@ async def test_upsert_writes_no_projects_nodes_rows(
     for node_id in project.node_ids:
         assert after[1][node_id] == before[1][node_id], f"the upsert rewrote node {node_id}"
 
-    # the resources read from the nodes reach the tasks: each container asks for its reservation,
-    # the smaller of the two values stored in `_requested_resources`
+    # the resources read from the nodes reach the tasks: each container asks for the reservation
+    # stored in `_requested_resources`, not for the larger limit next to it
     for task in tasks:
         assert task.image.node_requirements is not None
         assert task.image.node_requirements.cpu == pytest.approx(0.1)
-        assert task.image.node_requirements.ram == TypeAdapter(ByteSize).validate_python("256 MiB")
+        assert task.image.node_requirements.ram == _RESERVED_RAM
 
 
 async def test_upsert_asks_each_backend_once_per_service(
@@ -356,7 +360,7 @@ async def test_upsert_does_not_lock_the_project_row_while_calling_the_backends(
     await asyncio.wait_for(catalog_gate.called.wait(), timeout=TIMEOUT_S)
 
     probe = asyncio.create_task(_write_one_node_ui(project.engine, project.uuid, node_id, {"probe": True}))
-    done, _ = await asyncio.wait({probe}, timeout=_HOW_LONG_A_BACKEND_CALL_MAY_STALL_A_NODE_WRITE_S)
+    done, _ = await asyncio.wait({probe}, timeout=_HOW_LONG_A_BACKEND_CALL_MAY_STALL_A_NODE_WRITE.total_seconds())
 
     if not done:
         # let the upsert finish to measure what the write waited for, and let both end on their own
