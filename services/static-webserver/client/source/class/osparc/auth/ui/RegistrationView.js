@@ -23,6 +23,10 @@
 qx.Class.define("osparc.auth.ui.RegistrationView", {
   extend: osparc.auth.core.BaseAuthPage,
 
+  events: {
+    "toVerifyPhone": "qx.event.type.Data",
+    "to2FAValidationCode": "qx.event.type.Data"
+  },
 
   /*
   *****************************************************************************
@@ -130,9 +134,28 @@ qx.Class.define("osparc.auth.ui.RegistrationView", {
     __submit: function(userData, submitButton) {
       submitButton.setFetching(true);
       osparc.auth.Manager.getInstance().register(userData)
-        .then(log => {
-          this.fireDataEvent("done", log.message);
-          osparc.FlashMessenger.getInstance().log(log);
+        .then(resp => {
+          if (resp.status === 202) {
+            if (resp.nextStep === "PHONE_NUMBER_REQUIRED") {
+              this.fireDataEvent("toVerifyPhone", userData.email);
+            } else if (["SMS_CODE_REQUIRED", "EMAIL_CODE_REQUIRED"].includes(resp.nextStep)) {
+              this.fireDataEvent("to2FAValidationCode", {
+                userEmail: userData.email,
+                nextStep: resp.nextStep,
+                message: resp.message,
+                retryAfter: resp.retryAfter
+              });
+            } else {
+              throw new Error(this.tr("Unexpected registration step"));
+            }
+            // we don't need the form any more, so remove it and mock-navigate-away
+            // and thus tell the password manager to save the content
+            this._form.dispose();
+            window.history.replaceState(null, window.document.title, window.location.pathname);
+            return;
+          }
+          this.fireDataEvent("done", resp.message);
+          osparc.FlashMessenger.getInstance().log(resp);
         })
         .catch(err => osparc.FlashMessenger.logError(err, this.tr("Cannot register user")))
         .finally(() => submitButton.setFetching(false));

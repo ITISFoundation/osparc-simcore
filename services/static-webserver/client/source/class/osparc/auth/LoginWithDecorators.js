@@ -245,16 +245,14 @@ qx.Class.define("osparc.auth.LoginWithDecorators", {
         login.resetValues();
       }, this);
 
-      login.addListener("toVerifyPhone", e => {
+      const moveToAddPhoneNumber = userEmail => {
         verifyPhoneNumber.set({
-          userEmail: e.getData()
+          userEmail
         });
         pages.setSelection([verifyPhoneNumber]);
-        login.resetValues();
-      }, this);
+      };
 
-      login.addListener("to2FAValidationCode", e => {
-        const data = e.getData();
+      const moveTo2FAValidationCode = data => {
         login2FAValidationCode.set({
           userEmail: data.userEmail,
           smsEnabled: true,
@@ -266,7 +264,24 @@ qx.Class.define("osparc.auth.LoginWithDecorators", {
           login2FAValidationCode.restartEmailButton(data.retryAfter);
         }
         pages.setSelection([login2FAValidationCode]);
+      };
+
+      login.addListener("toVerifyPhone", e => {
+        moveToAddPhoneNumber(e.getData());
         login.resetValues();
+      }, this);
+
+      login.addListener("to2FAValidationCode", e => {
+        moveTo2FAValidationCode(e.getData());
+        login.resetValues();
+      }, this);
+
+      registration.addListener("toVerifyPhone", e => {
+        moveToAddPhoneNumber(e.getData());
+      }, this);
+
+      registration.addListener("to2FAValidationCode", e => {
+        moveTo2FAValidationCode(e.getData());
       }, this);
 
       verifyPhoneNumber.addListener("skipPhoneRegistration", e => {
