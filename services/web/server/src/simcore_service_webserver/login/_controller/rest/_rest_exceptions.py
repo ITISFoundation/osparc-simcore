@@ -32,6 +32,7 @@ from ...constants import (
     MSG_WRONG_PASSWORD_MERGED_ACCOUNTS,
 )
 from ...errors import (
+    InvitationCodeUnreadableError,
     InvitationNotIssuedForThisProductError,
     LoginThrottledError,
     LoginThrottleUnavailableError,
@@ -52,11 +53,18 @@ _TO_HTTP_ERROR_MAP: ExceptionToHttpErrorMap = {
             _version=2,
         ),
     ),
+    InvitationCodeUnreadableError: HttpErrorInfo(
+        status.HTTP_403_FORBIDDEN,
+        user_message(
+            "Invalid invitation code. This invitation code could not be read. "
+            "Please contact our support team to request a new invitation.",
+            _version=1,
+        ),
+    ),
     InvitationNotIssuedForThisProductError: HttpErrorInfo(
         status.HTTP_403_FORBIDDEN,
         user_message(
-            "Invalid invitation code. This invitation was not issued for this product, "
-            "please contact our support.",
+            "Invalid invitation code. This invitation was not issued for this product, please contact our support.",
             _version=1,
         ),
     ),

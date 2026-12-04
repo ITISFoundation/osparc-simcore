@@ -32,6 +32,7 @@ from simcore_service_webserver.login.constants import (
     MSG_USER_EXPIRED,
     MSG_WEAK_PASSWORD,
 )
+from simcore_service_webserver.login.errors import InvitationCodeUnreadableError
 from simcore_service_webserver.login.settings import LoginOptions, get_plugin_settings
 from simcore_service_webserver.products import products_service
 from simcore_service_webserver.users import users_service
@@ -145,7 +146,7 @@ async def test_invalid_invitation_code_never_logged(
         code = confirmation.code.get_secret_value()
         products = {p.name: p for p in products_service.list_products(client.app)}
 
-        with pytest.raises(web.HTTPForbidden):
+        with pytest.raises(InvitationCodeUnreadableError):
             await _invitations_service.check_and_consume_invitation(
                 invitation_code=code,
                 guest_email="guest@example.com",

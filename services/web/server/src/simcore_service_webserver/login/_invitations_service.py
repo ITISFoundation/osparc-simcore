@@ -50,7 +50,7 @@ from .constants import (
     MSG_INVITATIONS_CONTACT_SUFFIX,
     MSG_USER_DISABLED,
 )
-from .errors import InvitationNotIssuedForThisProductError
+from .errors import InvitationCodeUnreadableError, InvitationNotIssuedForThisProductError
 
 _logger = logging.getLogger(__name__)
 
@@ -266,9 +266,11 @@ async def check_and_consume_invitation(
     """Consumes invitation: the code is validated, the invitation retrieives and then deleted
        since it only has one use
 
-    If valid, it returns InvitationData, otherwise it raises web.HTTPForbidden
+    If valid, it returns InvitationData, otherwise it raises web.HTTPForbidden or a
+    login domain error mapped by the REST exception handling
 
     :raises web.HTTPForbidden
+    :raises LoginError
     """
 
     # service-type invitations
@@ -315,11 +317,7 @@ async def check_and_consume_invitation(
                 f"{err=}",
             )
             await confirmation_service.delete_confirmation(confirmation)
-            raise web.HTTPForbidden(
-                text="Invalid invitation code. This invitation code could not be read."
-                + MSG_INVITATIONS_CONTACT_SUFFIX,
-                content_type=MIMETYPE_APPLICATION_JSON,
-            ) from err
+            raise InvitationCodeUnreadableError from err
 
         if invitation_data.product is not None and invitation_data.product != product.name:
             error = InvitationNotIssuedForThisProductError(product_name=invitation_data.product)
