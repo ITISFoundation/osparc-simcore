@@ -50,7 +50,11 @@ from .constants import (
     MSG_INVITATIONS_CONTACT_SUFFIX,
     MSG_USER_DISABLED,
 )
-from .errors import InvitationCodeUnreadableError, InvitationNotIssuedForThisProductError
+from .errors import (
+    InvalidInvitationCodeError,
+    InvitationCodeUnreadableError,
+    InvitationNotIssuedForThisProductError,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -339,13 +343,7 @@ async def check_and_consume_invitation(
         _logger.info("Invitation with %s was consumed", f"{confirmation=}")
         return invitation_data
 
-    raise web.HTTPForbidden(
-        text=(
-            "Invalid invitation code."
-            "Your invitation was already used or might have expired." + MSG_INVITATIONS_CONTACT_SUFFIX
-        ),
-        content_type=MIMETYPE_APPLICATION_JSON,
-    )
+    raise InvalidInvitationCodeError
 
 
 def get_invitation_url(confirmation: BaseConfirmationTokenDict, origin: URL | None = None) -> URL:

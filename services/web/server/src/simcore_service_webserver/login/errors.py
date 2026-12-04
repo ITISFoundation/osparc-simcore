@@ -34,3 +34,7 @@ class InvitationCodeUnreadableError(LoginError):
 
 class InvitationNotIssuedForThisProductError(LoginError):
     msg_template = "Invitation code was issued for product {product_name}, not the requested one"
+
+
+class InvalidInvitationCodeError(LoginError):
+    msg_template = "The provided code does not match any valid invitation"

@@ -8,7 +8,6 @@ import logging
 from collections.abc import Callable
 
 import pytest
-from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from models_library.products import ProductName
 from models_library.users import UserID
@@ -32,7 +31,10 @@ from simcore_service_webserver.login.constants import (
     MSG_USER_EXPIRED,
     MSG_WEAK_PASSWORD,
 )
-from simcore_service_webserver.login.errors import InvitationCodeUnreadableError
+from simcore_service_webserver.login.errors import (
+    InvalidInvitationCodeError,
+    InvitationCodeUnreadableError,
+)
 from simcore_service_webserver.login.settings import LoginOptions, get_plugin_settings
 from simcore_service_webserver.products import products_service
 from simcore_service_webserver.users import users_service
@@ -120,7 +122,7 @@ async def test_reset_password_code_is_not_an_invitation_code(
         )
         products = {p.name: p for p in products_service.list_products(client.app)}
 
-        with pytest.raises(web.HTTPForbidden):
+        with pytest.raises(InvalidInvitationCodeError):
             await _invitations_service.check_and_consume_invitation(
                 invitation_code=confirmation.code.get_secret_value(),
                 guest_email="guest@example.com",
