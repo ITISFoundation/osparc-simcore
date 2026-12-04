@@ -5,6 +5,7 @@ from aiohttp.web import RouteTableDef
 from common_library.logging.logging_errors import create_troubleshooting_log_kwargs
 from models_library.notifications import Channel
 from servicelib.aiohttp.request_keys import RQT_USERID_KEY
+from yarl import URL
 
 from ...._meta import API_VTAG
 from ....locale import get_locale_or_none, translate_message
@@ -200,7 +201,8 @@ async def initiate_reset_password(request: web.Request):
                     "first_name": user.get("first_name"),
                     "user_name": user["name"],
                 },
-                "host": request.host,
+                # canonical host, same origin as the confirmation link (SEC-WS-65)
+                "host": URL(f"{product.base_url}").host,
                 "success": ok,
                 "link": link,
                 "reason": failure_reason,
