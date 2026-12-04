@@ -31,7 +31,7 @@ _CONTAINERD_NAMESPACE: Final[Annotated[str, doc("where the CRI plugin registers 
 _CLUSTER_LABEL: Final[Annotated[str, doc("docker label kind sets on every node container")]] = "io.x-k8s.kind.cluster"
 _CONTAINER_NAME_LABEL: Final[str] = "io.kubernetes.container.name"
 
-_STOPPED_PROCESS_STATE: Final[Annotated[str, doc("the /proc/<pid>/status State of a frozen process")]] = "T (stopped)"
+_FROZEN_CGROUP_EVENT: Final[Annotated[str, doc("cgroup v2 reports a completed freeze in cgroup.events")]] = "frozen 1"
 
 _FREEZE_TIMEOUT_S: Final[
     Annotated[float, doc("freezing is near-instant, this only absorbs the docker exec latency")]
@@ -93,17 +93,21 @@ def _get_container_pid(node: str, container_id: str) -> int:
     return int(pid)
 
 
-def _get_process_state(node: str, pid: int) -> str:
-    status = _run_in_node(node, f"cat /proc/{pid}/status")
-    state_lines = [line for line in status.splitlines() if line.startswith("State:")]
-    if len(state_lines) != 1:
-        msg = f"expected one State line in /proc/{pid}/status, found {state_lines}"
+def _get_cgroup_freeze_state(node: str, pid: int) -> str:
+    """The `frozen` line of the cgroup.events of the cgroup holding `pid`
+
+    A frozen process keeps reporting `S (sleeping)` in /proc/<pid>/status, only its cgroup tells.
+    """
+    events = _run_in_node(node, f'cat "/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/{pid}/cgroup)/cgroup.events"')
+    frozen_lines = [line for line in events.splitlines() if line.startswith("frozen ")]
+    if len(frozen_lines) != 1:
+        msg = f"expected one 'frozen' line in the cgroup.events of process {pid}, found {frozen_lines}"
         raise RuntimeError(msg)
-    return state_lines[0].removeprefix("State:").strip()
+    return frozen_lines[0]
 
 
-async def _wait_for_process_state(node: str, pid: int, *, frozen: bool) -> None:
-    """Retries until the process reaches the requested state, then raises if it never did"""
+async def _wait_for_freeze_state(node: str, pid: int, *, frozen: bool) -> None:
+    """Retries until the cgroup of the process reaches the requested state, then raises if it never did"""
     async for attempt in AsyncRetrying(
         wait=wait_fixed(0.1),
         stop=stop_after_delay(_FREEZE_TIMEOUT_S),
@@ -111,8 +115,8 @@ async def _wait_for_process_state(node: str, pid: int, *, frozen: bool) -> None:
         reraise=True,
     ):
         with attempt:
-            state = await asyncio.to_thread(_get_process_state, node, pid)
-            assert (state == _STOPPED_PROCESS_STATE) is frozen, f"process {pid} state is '{state}'"
+            state = await asyncio.to_thread(_get_cgroup_freeze_state, node, pid)
+            assert (state == _FROZEN_CGROUP_EVENT) is frozen, f"process {pid} cgroup state is '{state}'"
 
 
 async def _set_frozen(node: str, container_id: str, *, frozen: bool) -> None:
@@ -124,7 +128,7 @@ async def _set_frozen(node: str, container_id: str, *, frozen: bool) -> None:
         f"ctr -a {_CONTAINERD_ADDRESS} -n {_CONTAINERD_NAMESPACE} tasks {action} {container_id}",
     )
     pid = await asyncio.to_thread(_get_container_pid, node, container_id)
-    await _wait_for_process_state(node, pid, frozen=frozen)
+    await _wait_for_freeze_state(node, pid, frozen=frozen)
 
 
 @asynccontextmanager
@@ -132,13 +136,13 @@ async def paused_k8s_container(cluster_name: str, container_name: str) -> AsyncI
     """Freezes the pod container named `container_name` of the kind cluster until the block exits
 
     Raises RuntimeError if the container cannot be found, frozen or thawed, so a test never runs
-    against a broker it believes to be paused.
+    against a broker it believes to be paused. The container is thawed whenever a freeze was attempted.
     """
     node = await asyncio.to_thread(_find_kind_node, cluster_name)
     container_id = await asyncio.to_thread(_resolve_container_id, node, container_name)
 
-    await _set_frozen(node, container_id, frozen=True)
     try:
+        await _set_frozen(node, container_id, frozen=True)
         yield
     finally:
         await _set_frozen(node, container_id, frozen=False)
