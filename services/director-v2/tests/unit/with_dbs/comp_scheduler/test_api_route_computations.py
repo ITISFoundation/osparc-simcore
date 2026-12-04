@@ -1351,6 +1351,7 @@ async def test_start_computation_with_zero_credit_wallet_aborts_published_tasks(
     create_project: Callable[..., Awaitable[ProjectAtDB]],
     async_client: httpx2.AsyncClient,
     faker: Faker,
+    wallet_id: WalletID,
     fake_collection_run_id: CollectionRunID,
     sqlalchemy_async_engine: AsyncEngine,
 ):
@@ -1359,7 +1360,7 @@ async def test_start_computation_with_zero_credit_wallet_aborts_published_tasks(
     # task that would have been published as ABORTED and (c) never create a run.
     # The pricing/resources ownership rework (PRs 1-3) must keep this behavior.
     zero_credit_wallet = WalletInfo(
-        wallet_id=WalletID(faker.pyint()),
+        wallet_id=wallet_id,
         wallet_name=faker.name(),
         wallet_credit_amount=Decimal(0),
     )

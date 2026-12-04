@@ -71,9 +71,15 @@ def fake_service_labels() -> dict[str, Any]:
 
 
 @pytest.fixture
-def wallet_info(faker: Faker) -> WalletInfo:
+def wallet_id(faker: Faker) -> WalletID:
+    # WalletID does not check positivity at runtime, so the positive id is this fixture's job
+    return WalletID(faker.pyint(min_value=1))
+
+
+@pytest.fixture
+def wallet_info(faker: Faker, wallet_id: WalletID) -> WalletInfo:
     return WalletInfo(
-        wallet_id=WalletID(faker.pyint()),
+        wallet_id=wallet_id,
         wallet_name=faker.name(),
         wallet_credit_amount=Decimal(faker.pyint(min_value=12, max_value=129312)),
     )
@@ -182,6 +188,7 @@ def run_metadata(
     simcore_user_agent: str,
     project_metadata: ProjectMetadataDict,
     faker: Faker,
+    wallet_id: WalletID,
 ) -> RunMetadataDict:
     return RunMetadataDict(
         node_id_names_map={},
@@ -189,7 +196,7 @@ def run_metadata(
         product_name=osparc_product_name,
         simcore_user_agent=simcore_user_agent,
         user_email=faker.email(),
-        wallet_id=WalletID(faker.pyint(min_value=1)),
+        wallet_id=wallet_id,
         wallet_name=faker.name(),
         project_metadata=project_metadata,
     )
