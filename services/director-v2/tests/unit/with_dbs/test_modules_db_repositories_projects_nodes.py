@@ -11,13 +11,16 @@ from fastapi import FastAPI
 from models_library.projects import ProjectAtDB
 from models_library.projects_nodes import Node
 from models_library.projects_nodes_io import NodeID
+from models_library.resource_tracker import PricingPlanAndUnitIdsTuple
 from pytest_simcore.helpers.monkeypatch_envs import setenvs_from_dict
+from pytest_simcore.helpers.project_nodes_pricing import set_node_pricing_link
 from pytest_simcore.helpers.typing_env import EnvVarsDict
 from simcore_service_director_v2.core.errors import ProjectNodeNotFoundError
 from simcore_service_director_v2.modules.db.repositories.projects_nodes import (
     ProjectsNodesRepository,
 )
 from simcore_service_director_v2.utils.db import get_repository
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 pytest_simcore_core_services_selection = [
     "postgres",
@@ -134,3 +137,22 @@ async def test_get_all(initialized_app: FastAPI, with_project: ProjectAtDB):
         assert isinstance(node, Node)
         assert node.key == with_project.workbench[node_uuid].key
         assert node.version == with_project.workbench[node_uuid].version
+
+
+async def test_list_all_with_resources_and_pricing_unit_ids(
+    initialized_app: FastAPI, with_project: ProjectAtDB, sqlalchemy_async_engine: AsyncEngine
+):
+    repository = get_repository(initialized_app, ProjectsNodesRepository)
+    linked_node_id = NodeID("38a0d401-af4b-4ea7-ab4c-5005c712a546")
+    await set_node_pricing_link(
+        sqlalchemy_async_engine, with_project.uuid, linked_node_id, pricing_plan_id=1, pricing_unit_id=2
+    )
+
+    project_nodes = await repository.list_all_with_resources_and_pricing_unit_ids(project_id=with_project.uuid)
+
+    assert project_nodes.nodes == await repository.get_all(project_id=with_project.uuid)
+    # the outer join keeps the node without a link
+    assert set(project_nodes.required_resources) == {NodeID(node_uuid) for node_uuid in with_project.workbench}
+    assert project_nodes.pricing_unit_ids == {
+        linked_node_id: PricingPlanAndUnitIdsTuple(pricing_plan_id=1, pricing_unit_id=2)
+    }

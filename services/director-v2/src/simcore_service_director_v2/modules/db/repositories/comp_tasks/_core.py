@@ -5,7 +5,7 @@ from typing import Any, cast
 import sqlalchemy as sa
 from models_library.basic_types import IDStr
 from models_library.errors import ErrorDict
-from models_library.projects import NodesDict, ProjectAtDB, ProjectID
+from models_library.projects import ProjectAtDB, ProjectID
 from models_library.projects_nodes_io import NodeID
 from models_library.projects_state import RunningState
 from models_library.rest_ordering import OrderBy, OrderDirection
@@ -13,7 +13,6 @@ from models_library.users import UserID
 from models_library.wallets import WalletInfo
 from pydantic import TypeAdapter
 from servicelib.logging_utils import log_context
-from servicelib.rabbitmq import RabbitMQRPCClient
 from simcore_postgres_database.utils_repos import pass_or_acquire_connection, transaction_context
 from sqlalchemy import CursorResult, literal_column
 from sqlalchemy.dialects.postgresql import insert
@@ -29,8 +28,9 @@ from .....modules.resource_usage_tracker_client import ResourceUsageTrackerClien
 from .....utils.computations import to_node_class
 from .....utils.db import RUNNING_STATE_TO_DB
 from ....catalog import CatalogClient
-from ...tables import NodeClass, comp_run_snapshot_tasks, comp_tasks, projects
+from ...tables import NodeClass, comp_run_snapshot_tasks, comp_tasks
 from .._base import BaseRepository
+from ..projects_nodes import ProjectNodesWithPricing
 from . import _utils
 
 _logger = logging.getLogger(__name__)
@@ -144,44 +144,32 @@ class CompTasksRepository(BaseRepository):
         self,
         *,
         project: ProjectAtDB,
-        project_nodes: NodesDict,
+        project_nodes_with_pricing: ProjectNodesWithPricing,
         catalog_client: CatalogClient,
         published_nodes: list[NodeID],
         user_id: UserID,
         product_name: str,
         rut_client: ResourceUsageTrackerClient,
         wallet_info: WalletInfo | None,
-        rabbitmq_rpc_client: RabbitMQRPCClient,
     ) -> tuple[list[CompTaskAtDB], bool]:
         """Returns (comp_tasks, insufficient_credits).
 
         If insufficient_credits is True, affected published nodes were set to ABORTED.
         """
+        project_nodes = project_nodes_with_pricing.nodes
+        list_of_comp_tasks_in_project, insufficient_credits = await _utils.generate_tasks_list_from_project(
+            project=project,
+            project_nodes_with_pricing=project_nodes_with_pricing,
+            catalog_client=catalog_client,
+            published_nodes=published_nodes,
+            user_id=user_id,
+            product_name=product_name,
+            rut_client=rut_client,
+            wallet_info=wallet_info,
+        )
+
         # NOTE: really do an upsert here because of issue https://github.com/ITISFoundation/osparc-simcore/issues/2125
         async with transaction_context(self.db_engine) as conn:
-            # Every write to `projects_nodes` updates the parent `projects` row through the
-            # `projects_nodes_changed` trigger. The webserver locks that row before it mutates the
-            # graph, so take it first as well: the reverse order deadlocks, see
-            # https://github.com/ITISFoundation/private-issues/issues/669
-            await conn.execute(
-                sa.select(projects.c.uuid).where(projects.c.uuid == f"{project.uuid}").with_for_update(key_share=True)
-            )
-            list_of_comp_tasks_in_project, insufficient_credits = (
-                # WARNING: this is NOT a real repository method, it is a utility function
-                # that calls backend services to generate the tasks list!! Refactoring needed!!
-                await _utils.generate_tasks_list_from_project(
-                    project=project,
-                    project_nodes=project_nodes,
-                    catalog_client=catalog_client,
-                    published_nodes=published_nodes,
-                    user_id=user_id,
-                    product_name=product_name,
-                    connection=conn,
-                    rut_client=rut_client,
-                    wallet_info=wallet_info,
-                    rabbitmq_rpc_client=rabbitmq_rpc_client,
-                )
-            )
             # get current tasks
             result = await conn.execute(
                 sa.select(comp_tasks.c.node_id).where(comp_tasks.c.project_id == str(project.uuid))

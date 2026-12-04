@@ -26,8 +26,8 @@ from models_library.projects import ProjectAtDB, ProjectID
 from models_library.projects_nodes_io import NodeID
 from models_library.service_settings_labels import SimcoreServiceLabels
 from models_library.services import ServiceMetaDataPublished
-from models_library.wallets import WalletInfo
-from pydantic import ByteSize, PositiveInt, TypeAdapter
+from models_library.wallets import WalletID, WalletInfo
+from pydantic import PositiveInt
 from pydantic.main import BaseModel
 from simcore_postgres_database.models.comp_pipeline import StateType
 from simcore_postgres_database.models.comp_run_snapshot_tasks import (
@@ -71,22 +71,17 @@ def fake_service_labels() -> dict[str, Any]:
 
 
 @pytest.fixture
-def wallet_info(faker: Faker) -> WalletInfo:
+def wallet_id(faker: Faker) -> WalletID:
+    return WalletID(faker.pyint(min_value=1))
+
+
+@pytest.fixture
+def wallet_info(faker: Faker, wallet_id: WalletID) -> WalletInfo:
     return WalletInfo(
-        wallet_id=faker.pyint(),
+        wallet_id=wallet_id,
         wallet_name=faker.name(),
         wallet_credit_amount=Decimal(faker.pyint(min_value=12, max_value=129312)),
     )
-
-
-@pytest.fixture
-def fake_ec2_cpus() -> PositiveInt:
-    return 4
-
-
-@pytest.fixture
-def fake_ec2_ram() -> ByteSize:
-    return TypeAdapter(ByteSize).validate_python("4GiB")
 
 
 @pytest.fixture
@@ -192,6 +187,7 @@ def run_metadata(
     simcore_user_agent: str,
     project_metadata: ProjectMetadataDict,
     faker: Faker,
+    wallet_id: WalletID,
 ) -> RunMetadataDict:
     return RunMetadataDict(
         node_id_names_map={},
@@ -199,7 +195,7 @@ def run_metadata(
         product_name=osparc_product_name,
         simcore_user_agent=simcore_user_agent,
         user_email=faker.email(),
-        wallet_id=faker.pyint(min_value=1),
+        wallet_id=wallet_id,
         wallet_name=faker.name(),
         project_metadata=project_metadata,
     )

@@ -13,7 +13,6 @@ import urllib.parse
 from collections.abc import Awaitable, Callable, Iterator
 from decimal import Decimal
 from typing import Any
-from unittest import mock
 
 # NOTE: respx only accepts plain httpx.Response values (it repacks them for httpx2
 # clients) — see https://github.com/ITISFoundation/osparc-simcore/issues/9927
@@ -25,7 +24,6 @@ import sqlalchemy
 from faker import Faker
 from fastapi import FastAPI, status
 from models_library.api_schemas_catalog.services import ServiceGet
-from models_library.api_schemas_clusters_keeper.ec2_instances import EC2InstanceTypeGet
 from models_library.api_schemas_directorv2.computations import (
     ComputationCreate,
     ComputationDelete,
@@ -48,29 +46,25 @@ from models_library.projects_pipeline import PipelineDetails
 from models_library.projects_state import RunningState
 from models_library.services import ServiceMetaDataPublished
 from models_library.services_resources import (
-    DEFAULT_SINGLE_SERVICE_NAME,
     SERVICE_RESOURCES_DICT_EXAMPLES,
     ServiceResourcesDict,
 )
 from models_library.utils.fastapi_encoders import jsonable_encoder
 from models_library.wallets import WalletID, WalletInfo
-from pydantic import AnyHttpUrl, ByteSize, PositiveInt, TypeAdapter
+from pydantic import AnyHttpUrl, TypeAdapter
 from pytest_mock.plugin import MockerFixture
 from pytest_simcore.helpers.project_nodes_pricing import (
+    DEFAULT_PRICING_PLAN_ID,
+    DEFAULT_PRICING_UNIT_ID,
     get_node_pricing_state,
     set_node_pricing_link,
 )
-from simcore_postgres_database.models.comp_pipeline import StateType
+from simcore_postgres_database.models.comp_pipeline import StateType, comp_pipeline
 from simcore_postgres_database.models.comp_runs import comp_runs
 from simcore_postgres_database.models.comp_tasks import NodeClass, comp_tasks
-from simcore_postgres_database.utils_projects_nodes import ProjectNodesRepo
 from simcore_service_director_v2.models.comp_pipelines import CompPipelineAtDB
 from simcore_service_director_v2.models.comp_runs import CompRunsAtDB
 from simcore_service_director_v2.models.comp_tasks import CompTaskAtDB
-from simcore_service_director_v2.modules.db.repositories.comp_tasks._utils import (
-    _CPUS_SAFE_MARGIN,
-    _RAM_SAFE_MARGIN_RATIO,
-)
 from simcore_service_director_v2.utils.computations import to_node_class
 from simcore_service_director_v2.utils.db import RUNNING_STATE_TO_DB
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -366,9 +360,7 @@ async def test_create_computation(
     )
     assert response.status_code == status.HTTP_201_CREATED, response.text
 
-    # CHARACTERIZATION (D6): without a wallet the computation is NOT billed, so
-    # director-v2 must leave the projects pricing state completely untouched:
-    # no pricing links are created for any node.
+    # without a wallet the computation is not billed, so no pricing link is created for any node
     pricing_state = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
     assert pricing_state
     for node_state in pricing_state.values():
@@ -376,42 +368,28 @@ async def test_create_computation(
         assert node_state.pricing_unit_id is None
 
 
-@pytest.fixture
-def mocked_clusters_keeper_service_get_instance_type_details(
-    mocker: MockerFixture,
-    default_pricing_plan_aws_ec2_type: str,
-    fake_ec2_cpus: PositiveInt,
-    fake_ec2_ram: ByteSize,
-) -> mock.Mock:
-    return mocker.patch(
-        "simcore_service_director_v2.modules.db.repositories.comp_tasks._utils.get_instance_type_details",
-        return_value=[
-            EC2InstanceTypeGet(
-                name=default_pricing_plan_aws_ec2_type,
-                cpus=fake_ec2_cpus,
-                ram=fake_ec2_ram,
-            )
-        ],
-    )
-
-
-@pytest.fixture
-def mocked_clusters_keeper_service_get_instance_type_details_with_invalid_name(
-    mocker: MockerFixture,
-    faker: Faker,
-    fake_ec2_cpus: PositiveInt,
-    fake_ec2_ram: ByteSize,
-) -> mock.Mock:
-    return mocker.patch(
-        "simcore_service_director_v2.modules.db.repositories.comp_tasks._utils.get_instance_type_details",
-        return_value=[
-            EC2InstanceTypeGet(
-                name=faker.pystr(),
-                cpus=fake_ec2_cpus,
-                ram=fake_ec2_ram,
-            )
-        ],
-    )
+async def _link_computational_nodes(
+    engine: AsyncEngine,
+    project: ProjectAtDB,
+    *,
+    pricing_plan_id: int = DEFAULT_PRICING_PLAN_ID,
+    pricing_unit_id: int = DEFAULT_PRICING_UNIT_ID,
+) -> set[NodeID]:
+    """Creates the pricing links the web-server creates with a billed project (#9950)."""
+    linked: set[NodeID] = set()
+    for node_id, node in project.workbench.items():
+        if to_node_class(node.key) != NodeClass.COMPUTATIONAL:
+            continue
+        await set_node_pricing_link(
+            engine,
+            project.uuid,
+            NodeID(node_id),
+            pricing_plan_id=pricing_plan_id,
+            pricing_unit_id=pricing_unit_id,
+        )
+        linked.add(NodeID(node_id))
+    assert linked
+    return linked
 
 
 @pytest.fixture(params=SERVICE_RESOURCES_DICT_EXAMPLES)
@@ -419,13 +397,11 @@ def project_nodes_overrides(request: pytest.FixtureRequest) -> dict[str, Any]:
     return request.param
 
 
-@pytest.mark.epic("sanderegg/9851", flips_in="PR3")
 async def test_create_computation_with_wallet(
     minimal_configuration: None,
     mocked_director_service_fcts: respx.MockRouter,
     mocked_catalog_service_fcts: respx.MockRouter,
     mocked_resource_usage_tracker_service_fcts: respx.MockRouter,
-    mocked_clusters_keeper_service_get_instance_type_details: mock.Mock,
     product_name: str,
     product_api_base_url: AnyHttpUrl,
     fake_workbench_without_outputs: dict[str, Any],
@@ -436,13 +412,10 @@ async def test_create_computation_with_wallet(
     project_nodes_overrides: dict[str, Any],
     default_pricing_plan_aws_ec2_type: str | None,
     sqlalchemy_async_engine: AsyncEngine,
-    fake_ec2_cpus: PositiveInt,
-    fake_ec2_ram: ByteSize,
     fake_collection_run_id: CollectionRunID,
 ):
-    # In billable product a wallet is passed, with a selected pricing plan
-    # the pricing plan contains information about the hardware that should be used
-    # this will then override the original service resources
+    # the pricing links and `required_resources` belong to the web-server: director-v2 reads them and
+    # writes neither, whatever the service resources are
     user = create_registered_user()
 
     proj = await create_project(
@@ -450,6 +423,9 @@ async def test_create_computation_with_wallet(
         project_nodes_overrides={"required_resources": project_nodes_overrides},
         workbench=fake_workbench_without_outputs,
     )
+    linked_node_ids = await _link_computational_nodes(sqlalchemy_async_engine, proj)
+    pricing_state_before = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
+
     create_computation_url = httpx2.URL("/v2/computations")
     response = await async_client.post(
         create_computation_url,
@@ -463,148 +439,58 @@ async def test_create_computation_with_wallet(
             )
         ),
     )
-    # a computational node is sized as a dask worker on the pricing unit's machine:
-    # sizing a multi-container service per sub-service is not implemented, so with
-    # EC2 hardware the whole creation is refused (and the transaction rolled back)
-    if default_pricing_plan_aws_ec2_type and DEFAULT_SINGLE_SERVICE_NAME not in project_nodes_overrides:
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, response.text
-        assert "multi-container" in response.text
-        # nothing was persisted: the lazy pricing links and the tasks are rolled back
-        pricing_state = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
-        assert pricing_state
-        for node_state in pricing_state.values():
-            assert node_state.pricing_plan_id is None
-            assert node_state.pricing_unit_id is None
-        async with sqlalchemy_async_engine.connect() as connection:
-            task_rows = (
-                await connection.execute(
-                    sqlalchemy.select(comp_tasks.c.node_id).where(comp_tasks.c.project_id == f"{proj.uuid}")
-                )
-            ).all()
-        assert not task_rows
-        return
-
     assert response.status_code == status.HTTP_201_CREATED, response.text
-    if default_pricing_plan_aws_ec2_type:
-        # clusters-keeper is asked once for all the nodes together
-        mocked_clusters_keeper_service_get_instance_type_details.assert_called_once()
-        # RUT is asked once per distinct non-frontend service (its default pricing) and once for
-        # the pricing unit those services all share
-        non_frontend_service_key_versions = {
-            (v.key, v.version) for v in proj.workbench.values() if to_node_class(v.key) != NodeClass.FRONTEND
-        }
-        assert mocked_resource_usage_tracker_service_fcts.calls.call_count == len(non_frontend_service_key_versions) + 1
-        # check the project nodes were really overridden now
-        async with sqlalchemy_async_engine.connect() as connection:
-            project_nodes_repo = ProjectNodesRepo(project_uuid=proj.uuid)
-            for node in await project_nodes_repo.list(connection):
-                if to_node_class(proj.workbench[f"{node.node_id}"].key) != NodeClass.FRONTEND:
-                    assert node.required_resources
-                    # here the override is always the single-container example: the
-                    # multi-container ones are rejected above when EC2 hardware is set
-                    assert node.required_resources[DEFAULT_SINGLE_SERVICE_NAME]["resources"] == {
-                        "CPU": {
-                            "limit": fake_ec2_cpus - _CPUS_SAFE_MARGIN,
-                            "reservation": fake_ec2_cpus - _CPUS_SAFE_MARGIN,
-                        },
-                        "RAM": {
-                            "limit": int(fake_ec2_ram - _RAM_SAFE_MARGIN_RATIO * fake_ec2_ram),
-                            "reservation": int(fake_ec2_ram - _RAM_SAFE_MARGIN_RATIO * fake_ec2_ram),
-                        },
-                    }
 
-    else:
-        mocked_clusters_keeper_service_get_instance_type_details.assert_not_called()
+    # RUT is asked for the linked units only, never for a per-service default; all nodes share one
+    # unit here, so a single call answers for the project
+    assert mocked_resource_usage_tracker_service_fcts["get_service_default_pricing_plan"].calls.call_count == 0
+    assert mocked_resource_usage_tracker_service_fcts["get_pricing_unit"].calls.call_count == 1
 
-    # CHARACTERIZATION (D1/D3/D4/D5): the upsert *lazily linked* the default
-    # pricing unit onto EVERY non-frontend node (comp AND dynamic, including the
-    # multi-container ones) and stamped its pricing info onto comp_tasks.
-    # Frontend (file-picker) nodes are never priced.
-    # ⚠️ PR 3 of the pricing/resources ownership rework makes director-v2 stop
-    #    creating these links (the web server owns them); dynamic nodes are then
-    #    neither linked nor sized here — update these expectations then.
-    # ⚠️ D3: note the dynamic node above was sized with the dask-worker-style
-    #    margins (same as computational), not the dynamic sidecar ones.
+    # the links and `required_resources` are untouched for a multi-container service too
     pricing_state = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
     assert pricing_state
     for node_id, node_state in pricing_state.items():
-        if to_node_class(proj.workbench[f"{node_id}"].key) == NodeClass.FRONTEND:
+        if node_id in linked_node_ids:
+            assert node_state.pricing_plan_id == DEFAULT_PRICING_PLAN_ID
+            assert node_state.pricing_unit_id == DEFAULT_PRICING_UNIT_ID
+        else:
             assert node_state.pricing_plan_id is None
             assert node_state.pricing_unit_id is None
-        else:
-            assert node_state.pricing_plan_id == 1  # from the mocked default plan
-            assert node_state.pricing_unit_id == 1  # from the mocked default unit
+        assert node_state.required_resources == pricing_state_before[node_id].required_resources
 
     async with sqlalchemy_async_engine.connect() as connection:
         task_rows = (
             await connection.execute(
-                sqlalchemy.select(comp_tasks.c.node_id, comp_tasks.c.pricing_info).where(
+                sqlalchemy.select(comp_tasks.c.node_id, comp_tasks.c.pricing_info, comp_tasks.c.hardware_info).where(
                     comp_tasks.c.project_id == f"{proj.uuid}"
                 )
             )
         ).all()
     assert task_rows
-    for node_id, pricing_info in task_rows:
-        if to_node_class(proj.workbench[f"{node_id}"].key) == NodeClass.FRONTEND:
+    expected_ec2_types = [] if default_pricing_plan_aws_ec2_type is None else [default_pricing_plan_aws_ec2_type]
+    for node_id, pricing_info, hardware_info in task_rows:
+        # only computational nodes are priced here: dynamic nodes are priced by the web-server when
+        # they start, and frontend nodes have no pricing at all
+        if to_node_class(proj.workbench[f"{node_id}"].key) != NodeClass.COMPUTATIONAL:
             assert pricing_info is None
+            assert hardware_info["aws_ec2_instances"] == []
         else:
             assert pricing_info is not None
-            assert pricing_info["pricing_plan_id"] == 1
-            assert pricing_info["pricing_unit_id"] == 1
+            assert pricing_info["pricing_plan_id"] == DEFAULT_PRICING_PLAN_ID
+            assert pricing_info["pricing_unit_id"] == DEFAULT_PRICING_UNIT_ID
             assert pricing_info["pricing_unit_cost_id"] == 1
+            assert hardware_info["aws_ec2_instances"] == expected_ec2_types
 
 
 @pytest.mark.parametrize(
     "default_pricing_plan",
     [RutPricingPlanGet.model_validate(RutPricingPlanGet.model_json_schema()["examples"][0])],
 )
-async def test_create_computation_with_wallet_with_invalid_pricing_unit_name_raises_404(
+async def test_start_computation_with_wallet_and_node_without_pricing_link_raises_404(
     minimal_configuration: None,
     mocked_director_service_fcts: respx.MockRouter,
     mocked_catalog_service_fcts: respx.MockRouter,
     mocked_resource_usage_tracker_service_fcts: respx.MockRouter,
-    mocked_clusters_keeper_service_get_instance_type_details_with_invalid_name: mock.Mock,
-    product_name: str,
-    product_api_base_url: AnyHttpUrl,
-    fake_workbench_without_outputs: dict[str, Any],
-    create_registered_user: Callable[..., dict[str, Any]],
-    create_project: Callable[..., Awaitable[ProjectAtDB]],
-    async_client: httpx2.AsyncClient,
-    wallet_info: WalletInfo,
-    fake_collection_run_id: CollectionRunID,
-):
-    user = create_registered_user()
-    proj = await create_project(
-        user,
-        workbench=fake_workbench_without_outputs,
-    )
-    create_computation_url = httpx2.URL("/v2/computations")
-    response = await async_client.post(
-        create_computation_url,
-        json=jsonable_encoder(
-            ComputationCreate(
-                user_id=user["id"],
-                project_id=proj.uuid,
-                product_name=product_name,
-                product_api_base_url=product_api_base_url,
-                wallet_info=wallet_info,
-            )
-        ),
-    )
-    assert response.status_code == status.HTTP_404_NOT_FOUND, response.text
-    mocked_clusters_keeper_service_get_instance_type_details_with_invalid_name.assert_called_once()
-
-
-@pytest.mark.parametrize(
-    "default_pricing_plan",
-    [RutPricingPlanGet.model_validate(RutPricingPlanGet.model_json_schema()["examples"][0])],
-)
-async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit_and_sizes_from_it(
-    minimal_configuration: None,
-    mocked_director_service_fcts: respx.MockRouter,
-    mocked_catalog_service_fcts: respx.MockRouter,
-    mocked_resource_usage_tracker_service_fcts: respx.MockRouter,
-    mocked_clusters_keeper_service_get_instance_type_details: mock.Mock,
     product_name: str,
     product_api_base_url: AnyHttpUrl,
     fake_workbench_without_outputs: dict[str, Any],
@@ -613,16 +499,138 @@ async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit_and_
     async_client: httpx2.AsyncClient,
     wallet_info: WalletInfo,
     sqlalchemy_async_engine: AsyncEngine,
-    fake_ec2_cpus: PositiveInt,
-    fake_ec2_ram: ByteSize,
     fake_collection_run_id: CollectionRunID,
 ):
-    # CHARACTERIZATION (D2): a node that ALREADY has a pricing-unit link keeps it:
-    # director-v2 does not re-link it to the product default (RUT is never asked
-    # for a service default) and still sizes the node from the LINKED unit's
-    # hardware. This is exactly what the pricing/resources ownership rework
-    # (PR 3) relies on: the web server pre-creates the links and director-v2
-    # only reads them.
+    # a published computational node of a billed project cannot start without a pricing unit: no task
+    # and no run are written, the pipeline row written before them stays
+    user = create_registered_user()
+    proj = await create_project(
+        user,
+        workbench=fake_workbench_without_outputs,
+    )
+    create_computation_url = httpx2.URL("/v2/computations")
+    response = await async_client.post(
+        create_computation_url,
+        json=jsonable_encoder(
+            ComputationCreate(
+                user_id=user["id"],
+                project_id=proj.uuid,
+                start_pipeline=True,
+                product_name=product_name,
+                product_api_base_url=product_api_base_url,
+                collection_run_id=fake_collection_run_id,
+                wallet_info=wallet_info,
+            )
+        ),
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND, response.text
+
+    pricing_state = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
+    assert pricing_state
+    for node_state in pricing_state.values():
+        assert node_state.pricing_plan_id is None
+        assert node_state.pricing_unit_id is None
+    async with sqlalchemy_async_engine.connect() as connection:
+        task_rows = (
+            await connection.execute(
+                sqlalchemy.select(comp_tasks.c.node_id).where(comp_tasks.c.project_id == f"{proj.uuid}")
+            )
+        ).all()
+        pipeline_states = (
+            await connection.execute(
+                sqlalchemy.select(comp_pipeline.c.state).where(comp_pipeline.c.project_id == f"{proj.uuid}")
+            )
+        ).all()
+        runs = (
+            await connection.execute(
+                sqlalchemy.select(comp_runs.c.run_id).where(comp_runs.c.project_uuid == f"{proj.uuid}")
+            )
+        ).all()
+    assert not task_rows
+    assert [state for (state,) in pipeline_states] == [StateType.PUBLISHED]
+    assert not runs
+
+
+@pytest.mark.parametrize(
+    "default_pricing_plan",
+    [RutPricingPlanGet.model_validate(RutPricingPlanGet.model_json_schema()["examples"][0])],
+)
+async def test_update_computation_with_wallet_and_node_without_pricing_link_leaves_it_unpriced(
+    minimal_configuration: None,
+    mocked_director_service_fcts: respx.MockRouter,
+    mocked_catalog_service_fcts: respx.MockRouter,
+    mocked_resource_usage_tracker_service_fcts: respx.MockRouter,
+    product_name: str,
+    product_api_base_url: AnyHttpUrl,
+    fake_workbench_without_outputs: dict[str, Any],
+    create_registered_user: Callable[..., dict[str, Any]],
+    create_project: Callable[..., Awaitable[ProjectAtDB]],
+    async_client: httpx2.AsyncClient,
+    wallet_info: WalletInfo,
+    sqlalchemy_async_engine: AsyncEngine,
+):
+    # creating a computation is what the web-server does after every graph change, and a node may
+    # still be unlinked: the call succeeds and leaves that node unpriced
+    user = create_registered_user()
+    proj = await create_project(
+        user,
+        workbench=fake_workbench_without_outputs,
+    )
+    response = await async_client.post(
+        httpx2.URL("/v2/computations"),
+        json=jsonable_encoder(
+            ComputationCreate(
+                user_id=user["id"],
+                project_id=proj.uuid,
+                product_name=product_name,
+                product_api_base_url=product_api_base_url,
+                wallet_info=wallet_info,
+            )
+        ),
+    )
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+    assert mocked_resource_usage_tracker_service_fcts["get_pricing_unit"].calls.call_count == 0
+
+    pricing_state = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
+    assert pricing_state
+    for node_state in pricing_state.values():
+        assert node_state.pricing_plan_id is None
+        assert node_state.pricing_unit_id is None
+    async with sqlalchemy_async_engine.connect() as connection:
+        task_rows = (
+            await connection.execute(
+                sqlalchemy.select(comp_tasks.c.pricing_info, comp_tasks.c.hardware_info).where(
+                    comp_tasks.c.project_id == f"{proj.uuid}"
+                )
+            )
+        ).all()
+    assert task_rows
+    for pricing_info, hardware_info in task_rows:
+        assert pricing_info is None
+        assert hardware_info["aws_ec2_instances"] == []
+
+
+@pytest.mark.parametrize(
+    "default_pricing_plan",
+    [RutPricingPlanGet.model_validate(RutPricingPlanGet.model_json_schema()["examples"][0])],
+)
+async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit(
+    minimal_configuration: None,
+    mocked_director_service_fcts: respx.MockRouter,
+    mocked_catalog_service_fcts: respx.MockRouter,
+    mocked_resource_usage_tracker_service_fcts: respx.MockRouter,
+    product_name: str,
+    product_api_base_url: AnyHttpUrl,
+    fake_workbench_without_outputs: dict[str, Any],
+    create_registered_user: Callable[..., dict[str, Any]],
+    create_project: Callable[..., Awaitable[ProjectAtDB]],
+    async_client: httpx2.AsyncClient,
+    wallet_info: WalletInfo,
+    sqlalchemy_async_engine: AsyncEngine,
+    fake_collection_run_id: CollectionRunID,
+):
+    # a node that already has a link keeps it: director-v2 neither re-links it to the product default
+    # nor re-sizes it
     user = create_registered_user()
     proj = await create_project(
         user,
@@ -630,21 +638,16 @@ async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit_and_
         workbench=fake_workbench_without_outputs,
     )
 
-    # link every non-frontend node to a unit that is NOT the mocked default
+    # link every computational node to a unit that is NOT the mocked default
     # (the ids have no FKs, so arbitrary values are fine here)
     pre_linked_plan_id, pre_linked_unit_id = 1, 99
-    non_frontend_node_ids = [
-        NodeID(node_id) for node_id, node in proj.workbench.items() if to_node_class(node.key) != NodeClass.FRONTEND
-    ]
-    assert non_frontend_node_ids
-    for node_id in non_frontend_node_ids:
-        await set_node_pricing_link(
-            sqlalchemy_async_engine,
-            proj.uuid,
-            node_id,
-            pricing_plan_id=pre_linked_plan_id,
-            pricing_unit_id=pre_linked_unit_id,
-        )
+    linked_node_ids = await _link_computational_nodes(
+        sqlalchemy_async_engine,
+        proj,
+        pricing_plan_id=pre_linked_plan_id,
+        pricing_unit_id=pre_linked_unit_id,
+    )
+    pricing_state_before = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
 
     create_computation_url = httpx2.URL("/v2/computations")
     response = await async_client.post(
@@ -661,28 +664,18 @@ async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit_and_
     )
     assert response.status_code == status.HTTP_201_CREATED, response.text
 
-    # no node needed a default: they all had a link already
+    # no node needed a default, and all of them share the one linked unit
     assert mocked_resource_usage_tracker_service_fcts["get_service_default_pricing_plan"].calls.call_count == 0
+    assert mocked_resource_usage_tracker_service_fcts["get_pricing_unit"].calls.call_count == 1
 
     pricing_state = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
     for node_id, node_state in pricing_state.items():
-        if to_node_class(proj.workbench[f"{node_id}"].key) == NodeClass.FRONTEND:
+        if node_id not in linked_node_ids:
             assert node_state.pricing_unit_id is None
             continue
         assert node_state.pricing_plan_id == pre_linked_plan_id
         assert node_state.pricing_unit_id == pre_linked_unit_id
-        # the linked unit's hardware (the mocked default unit's EC2 type) sized the node
-        assert node_state.required_resources is not None
-        assert node_state.required_resources[DEFAULT_SINGLE_SERVICE_NAME]["resources"] == {
-            "CPU": {
-                "limit": fake_ec2_cpus - _CPUS_SAFE_MARGIN,
-                "reservation": fake_ec2_cpus - _CPUS_SAFE_MARGIN,
-            },
-            "RAM": {
-                "limit": int(fake_ec2_ram - _RAM_SAFE_MARGIN_RATIO * fake_ec2_ram),
-                "reservation": int(fake_ec2_ram - _RAM_SAFE_MARGIN_RATIO * fake_ec2_ram),
-            },
-        }
+        assert node_state.required_resources == pricing_state_before[node_id].required_resources
 
     async with sqlalchemy_async_engine.connect() as connection:
         task_rows = (
@@ -693,7 +686,8 @@ async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit_and_
             )
         ).all()
     for node_id, pricing_info in task_rows:
-        if f"{node_id}" not in {f"{n}" for n in non_frontend_node_ids}:
+        # a dynamic node carries no link of its own here, the web-server links it when it starts
+        if to_node_class(proj.workbench[f"{node_id}"].key) != NodeClass.COMPUTATIONAL:
             assert pricing_info is None
         else:
             assert pricing_info is not None
@@ -705,13 +699,9 @@ async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit_and_
 
 @pytest.mark.parametrize(
     "default_pricing_plan",
-    [
-        RutPricingPlanGet(
-            **RutPricingPlanGet.model_json_schema()["examples"][0]  # type: ignore
-        )
-    ],
+    [RutPricingPlanGet.model_validate(RutPricingPlanGet.model_json_schema()["examples"][0])],
 )
-async def test_create_computation_with_wallet_with_no_clusters_keeper_raises_503(
+async def test_create_computation_with_wallet_leaves_a_linked_dynamic_node_unpriced(
     minimal_configuration: None,
     mocked_director_service_fcts: respx.MockRouter,
     mocked_catalog_service_fcts: respx.MockRouter,
@@ -723,13 +713,30 @@ async def test_create_computation_with_wallet_with_no_clusters_keeper_raises_503
     create_project: Callable[..., Awaitable[ProjectAtDB]],
     async_client: httpx2.AsyncClient,
     wallet_info: WalletInfo,
-    fake_collection_run_id: CollectionRunID,
+    sqlalchemy_async_engine: AsyncEngine,
 ):
+    # a billed project can carry a link on a dynamic node, because the web-server links it when it
+    # starts the node; starting a computation must leave that link alone and must not price the node
     user = create_registered_user()
     proj = await create_project(user, workbench=fake_workbench_without_outputs)
-    create_computation_url = httpx2.URL("/v2/computations")
+    await _link_computational_nodes(sqlalchemy_async_engine, proj)
+
+    dynamic_node_ids = [
+        NodeID(node_id) for node_id, node in proj.workbench.items() if to_node_class(node.key) == NodeClass.INTERACTIVE
+    ]
+    assert dynamic_node_ids, "the workbench must hold a dynamic node"
+    dynamic_plan_id, dynamic_unit_id = DEFAULT_PRICING_PLAN_ID + 1000, DEFAULT_PRICING_UNIT_ID + 1000
+    for node_id in dynamic_node_ids:
+        await set_node_pricing_link(
+            sqlalchemy_async_engine,
+            proj.uuid,
+            node_id,
+            pricing_plan_id=dynamic_plan_id,
+            pricing_unit_id=dynamic_unit_id,
+        )
+
     response = await async_client.post(
-        create_computation_url,
+        httpx2.URL("/v2/computations"),
         json=jsonable_encoder(
             ComputationCreate(
                 user_id=user["id"],
@@ -740,7 +747,32 @@ async def test_create_computation_with_wallet_with_no_clusters_keeper_raises_503
             )
         ),
     )
-    assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE, response.text
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+
+    requested_units = [
+        f"{call.request.url.path}" for call in mocked_resource_usage_tracker_service_fcts["get_pricing_unit"].calls
+    ]
+    assert requested_units
+    assert not [path for path in requested_units if f"/pricing-plans/{dynamic_plan_id}/" in path]
+
+    pricing_state = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
+    for node_id in dynamic_node_ids:
+        assert pricing_state[node_id].pricing_plan_id == dynamic_plan_id
+        assert pricing_state[node_id].pricing_unit_id == dynamic_unit_id
+
+    async with sqlalchemy_async_engine.connect() as connection:
+        task_rows = (
+            await connection.execute(
+                sqlalchemy.select(comp_tasks.c.node_id, comp_tasks.c.pricing_info, comp_tasks.c.hardware_info).where(
+                    comp_tasks.c.project_id == f"{proj.uuid}"
+                )
+            )
+        ).all()
+    dynamic_tasks = [row for row in task_rows if NodeID(row.node_id) in dynamic_node_ids]
+    assert len(dynamic_tasks) == len(dynamic_node_ids)
+    for _, pricing_info, hardware_info in dynamic_tasks:
+        assert pricing_info is None
+        assert hardware_info["aws_ec2_instances"] == []
 
 
 async def test_start_computation_without_product_fails(
@@ -1291,11 +1323,6 @@ async def test_stop_computation_that_was_never_run_does_not_fail(
     assert returned_computation.submitted is None
 
 
-#
-# CHARACTERIZATION TESTS (pin the state of the DB, not the code that produces it)
-#
-
-
 @pytest.mark.parametrize(
     "default_pricing_plan",
     [RutPricingPlanGet.model_validate(RutPricingPlanGet.model_json_schema()["examples"][0])],
@@ -1305,7 +1332,6 @@ async def test_start_computation_with_zero_credit_wallet_aborts_published_tasks(
     mocked_director_service_fcts: respx.MockRouter,
     mocked_catalog_service_fcts: respx.MockRouter,
     mocked_resource_usage_tracker_service_fcts: respx.MockRouter,
-    mocked_clusters_keeper_service_get_instance_type_details: mock.Mock,
     product_name: str,
     product_api_base_url: AnyHttpUrl,
     fake_workbench_without_outputs: dict[str, Any],
@@ -1313,15 +1339,15 @@ async def test_start_computation_with_zero_credit_wallet_aborts_published_tasks(
     create_project: Callable[..., Awaitable[ProjectAtDB]],
     async_client: httpx2.AsyncClient,
     faker: Faker,
+    wallet_id: WalletID,
     fake_collection_run_id: CollectionRunID,
     sqlalchemy_async_engine: AsyncEngine,
 ):
-    # CHARACTERIZATION (D7): starting a pipeline in a billed product with a wallet that has
-    # zero credits and a non-zero-cost pricing unit must (a) return 402, (b) persist every
-    # task that would have been published as ABORTED and (c) never create a run.
-    # The pricing/resources ownership rework (PRs 1-3) must keep this behavior.
+    # a billed product starts nothing when the wallet has zero credits and the pricing unit costs
+    # something: the call answers 402, every task that would have been published is stored as ABORTED,
+    # and no run is created
     zero_credit_wallet = WalletInfo(
-        wallet_id=WalletID(faker.pyint()),
+        wallet_id=wallet_id,
         wallet_name=faker.name(),
         wallet_credit_amount=Decimal(0),
     )
@@ -1329,6 +1355,7 @@ async def test_start_computation_with_zero_credit_wallet_aborts_published_tasks(
 
     user = create_registered_user()
     proj = await create_project(user, workbench=fake_workbench_without_outputs)
+    await _link_computational_nodes(sqlalchemy_async_engine, proj)
 
     response = await async_client.post(
         httpx2.URL("/v2/computations"),
@@ -1381,7 +1408,6 @@ async def test_run_metadata_keeps_the_wallet_of_the_start(
     mocked_director_service_fcts: respx.MockRouter,
     mocked_catalog_service_fcts: respx.MockRouter,
     mocked_resource_usage_tracker_service_fcts: respx.MockRouter,
-    mocked_clusters_keeper_service_get_instance_type_details: mock.Mock,
     product_name: str,
     product_api_base_url: AnyHttpUrl,
     fake_workbench_without_outputs: dict[str, Any],
@@ -1395,13 +1421,12 @@ async def test_run_metadata_keeps_the_wallet_of_the_start(
     fake_collection_run_id: CollectionRunID,
     sqlalchemy_async_engine: AsyncEngine,
 ):
-    # CHARACTERIZATION (D8): the wallet a run is billed to is a SNAPSHOT taken at start time and
-    # persisted in `comp_runs.metadata`. A later computation that carries a DIFFERENT wallet must
-    # not be able to change it: while the pipeline is running, it is rejected (409) and the
-    # metadata of the started run stays the same. The pricing/resources ownership rework
-    # (PRs 1-3) must keep this behavior.
+    # the wallet a run is billed to is stored in `comp_runs.metadata` when the pipeline starts: a
+    # later computation with a different wallet is rejected with 409 and cannot change it
     user = create_registered_user()
     proj = await create_project(user, workbench=fake_workbench_without_outputs)
+    # billed nodes need a pricing unit, which the web-server links with the project
+    await _link_computational_nodes(sqlalchemy_async_engine, proj)
     await create_pipeline(project_id=f"{proj.uuid}", dag_adjacency_list=fake_workbench_adjacency)
 
     response = await async_client.post(

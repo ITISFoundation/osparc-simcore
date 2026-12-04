@@ -41,7 +41,6 @@ from servicelib.async_utils import run_sequentially_in_context
 from servicelib.fastapi.db_asyncpg_engine import get_engine
 from servicelib.fastapi.dependencies import get_app
 from servicelib.logging_utils import log_decorator
-from servicelib.rabbitmq import RabbitMQRPCClient
 from simcore_postgres_database.utils_projects_metadata import DBProjectNotFoundError
 from simcore_postgres_database.utils_repos import pass_or_acquire_connection, transaction_context
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -57,8 +56,6 @@ from ...core.errors import (
     ClustersKeeperNotAvailableError,
     ComputationalRunNotFoundError,
     ConfigurationError,
-    EC2InstanceTypeNotFoundError,
-    MultiContainerOverrideNotSupportedError,
     PipelineTaskMissingError,
     PricingPlanUnitNotFoundError,
     ProjectNodeNotFoundError,
@@ -93,7 +90,6 @@ from ...utils.dags import (
 )
 from ..dependencies.catalog import get_catalog_client
 from ..dependencies.database import get_db_engine
-from ..dependencies.rabbitmq import rabbitmq_rpc_client
 from ..dependencies.rut_client import get_rut_client
 
 _logger = logging.getLogger(__name__)
@@ -418,7 +414,6 @@ async def create_or_update_or_start_computation(
     db_engine: Annotated[AsyncEngine, Depends(get_db_engine)],
     catalog_client: Annotated[CatalogClient, Depends(get_catalog_client)],
     rut_client: Annotated[ResourceUsageTrackerClient, Depends(get_rut_client)],
-    rpc_client: Annotated[RabbitMQRPCClient, Depends(rabbitmq_rpc_client)],
 ) -> ComputationGet:
     _logger.debug(
         "User %s is creating a new computation from project %s",
@@ -436,7 +431,10 @@ async def create_or_update_or_start_computation(
     try:
         async with pass_or_acquire_connection(db_engine) as conn:
             project = await projects_repo.get(connection=conn, project_id=computation.project_id)
-            project_nodes = await projects_nodes_repo.get_all(connection=conn, project_id=computation.project_id)
+            project_nodes_with_pricing = await projects_nodes_repo.list_all_with_resources_and_pricing_unit_ids(
+                connection=conn, project_id=computation.project_id
+            )
+        project_nodes = project_nodes_with_pricing.nodes
 
         await _check_pipeline_not_running_or_raise_409(comp_runs_repo, computation)
 
@@ -463,14 +461,13 @@ async def create_or_update_or_start_computation(
         min_computation_nodes: list[NodeID] = [NodeID(n) for n in minimal_computational_dag.nodes()]
         comp_tasks, insufficient_credits = await comp_tasks_repo.upsert_tasks_from_project(
             project=project,
-            project_nodes=project_nodes,
+            project_nodes_with_pricing=project_nodes_with_pricing,
             catalog_client=catalog_client,
             published_nodes=min_computation_nodes if computation.start_pipeline else [],
             user_id=computation.user_id,
             product_name=computation.product_name,
             rut_client=rut_client,
             wallet_info=computation.wallet_info,
-            rabbitmq_rpc_client=rpc_client,
         )
 
         pipeline_started = await _start_pipeline_if_requested(
@@ -497,14 +494,8 @@ async def create_or_update_or_start_computation(
             pipeline_started=pipeline_started,
         )
 
-    except (
-        PricingPlanUnitNotFoundError,
-        EC2InstanceTypeNotFoundError,
-    ) as e:
+    except PricingPlanUnitNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{e}") from e
-
-    except MultiContainerOverrideNotSupportedError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"{e}") from e
 
     except (
         ClustersKeeperNotAvailableError,

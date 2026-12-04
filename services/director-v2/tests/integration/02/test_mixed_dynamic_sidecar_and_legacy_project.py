@@ -262,7 +262,6 @@ async def test_legacy_and_dynamic_sidecar_run(
     mock_sidecars_client: mock.Mock,
     service_resources: ServiceResourcesDict,
     mocked_service_awaits_manual_interventions: None,
-    mock_resource_usage_tracker: None,
     mock_osparc_variables_api_auth_rpc: None,
 ):
     """
