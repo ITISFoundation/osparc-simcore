@@ -15,7 +15,7 @@ from models_library.api_schemas_resource_usage_tracker.pricing_plans import (
     RutPricingUnitGet,
 )
 from models_library.function_services_catalog import iter_service_docker_data
-from models_library.projects import NodesDict, ProjectAtDB, ProjectID
+from models_library.projects import ProjectAtDB, ProjectID
 from models_library.projects_nodes import Node
 from models_library.projects_nodes_io import NodeID
 from models_library.projects_state import RunningState
@@ -44,6 +44,7 @@ from .....utils.computations import to_node_class
 from ....catalog import CatalogClient
 from ....comp_scheduler._utils import COMPLETED_STATES
 from ...tables import NodeClass
+from ..projects_nodes import ProjectNodesWithPricing
 
 _logger = logging.getLogger(__name__)
 
@@ -245,20 +246,22 @@ def _abort_published_tasks(list_comp_tasks: list[CompTaskAtDB]) -> None:
 async def generate_tasks_list_from_project(
     *,
     project: ProjectAtDB,
-    project_nodes: NodesDict,
+    project_nodes_with_pricing: ProjectNodesWithPricing,
     catalog_client: CatalogClient,
     published_nodes: list[NodeID],
     user_id: UserID,
     product_name: str,
     rut_client: ResourceUsageTrackerClient,
     wallet_info: WalletInfo | None,
-    node_required_resources: dict[NodeID, ServiceResourcesDict],
-    node_pricing_unit_ids: dict[NodeID, PricingPlanAndUnitIdsTuple],
 ) -> tuple[list[CompTaskAtDB], bool]:
     """Returns (tasks_list, insufficient_credits).
 
     If insufficient_credits is True, affected published nodes were set to ABORTED.
     """
+    project_nodes = project_nodes_with_pricing.nodes
+    node_required_resources = project_nodes_with_pricing.required_resources
+    node_pricing_unit_ids = project_nodes_with_pricing.pricing_unit_ids
+
     list_comp_tasks = []
     insufficient_credits = False
     is_wallet = bool(wallet_info)

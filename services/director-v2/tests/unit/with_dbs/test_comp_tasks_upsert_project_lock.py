@@ -345,9 +345,7 @@ async def _run_upsert(
 ) -> tuple[list[CompTaskAtDB], bool]:
     return await CompTasksRepository(project.engine).upsert_tasks_from_project(
         project=project.project_row,
-        project_nodes=project.project_nodes.nodes,
-        node_required_resources=project.project_nodes.required_resources,
-        node_pricing_unit_ids=project.project_nodes.pricing_unit_ids,
+        project_nodes_with_pricing=project.project_nodes,
         catalog_client=catalog_client,
         published_nodes=[],
         user_id=project.user_id,

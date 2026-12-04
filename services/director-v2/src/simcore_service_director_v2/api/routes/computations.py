@@ -461,9 +461,7 @@ async def create_or_update_or_start_computation(
         min_computation_nodes: list[NodeID] = [NodeID(n) for n in minimal_computational_dag.nodes()]
         comp_tasks, insufficient_credits = await comp_tasks_repo.upsert_tasks_from_project(
             project=project,
-            project_nodes=project_nodes,
-            node_required_resources=project_nodes_with_pricing.required_resources,
-            node_pricing_unit_ids=project_nodes_with_pricing.pricing_unit_ids,
+            project_nodes_with_pricing=project_nodes_with_pricing,
             catalog_client=catalog_client,
             published_nodes=min_computation_nodes if computation.start_pipeline else [],
             user_id=computation.user_id,
