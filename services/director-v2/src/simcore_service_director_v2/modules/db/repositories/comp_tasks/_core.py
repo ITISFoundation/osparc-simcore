@@ -28,7 +28,7 @@ from .....modules.resource_usage_tracker_client import ResourceUsageTrackerClien
 from .....utils.computations import to_node_class
 from .....utils.db import RUNNING_STATE_TO_DB
 from ....catalog import CatalogClient
-from ...tables import NodeClass, comp_run_snapshot_tasks, comp_tasks, projects
+from ...tables import NodeClass, comp_run_snapshot_tasks, comp_tasks
 from .._base import BaseRepository
 from ..projects_nodes import ProjectNodesWithPricing
 from . import _utils
@@ -158,10 +158,10 @@ class CompTasksRepository(BaseRepository):
 
         `project_nodes_with_pricing` is read by the caller, see
         `ProjectsNodesRepository.get_all_with_resources_and_pricing_unit_ids`. The backends are
-        asked before the transaction, so that neither the `projects` row nor a pooled connection is
-        held across those calls (https://github.com/ITISFoundation/osparc-simcore/issues/9819). The
-        tasks therefore carry the resources and the pricing unit stored when the caller read them,
-        and a node the web-server sizes or relinks in between is picked up by the next upsert.
+        asked before the transaction so that no connection of the pool is held across those calls
+        (https://github.com/ITISFoundation/osparc-simcore/issues/9819). The tasks therefore carry the
+        resources and the pricing unit stored when the caller read them, and a node the web-server
+        sizes or relinks in between is picked up by the next upsert.
         """
         project_nodes = project_nodes_with_pricing.nodes
         list_of_comp_tasks_in_project, insufficient_credits = await _utils.generate_tasks_list_from_project(
@@ -176,15 +176,13 @@ class CompTasksRepository(BaseRepository):
         )
 
         # NOTE: really do an upsert here because of issue https://github.com/ITISFoundation/osparc-simcore/issues/2125
+        #
+        # no lock is taken on the `projects` row: `comp_tasks` is the only table written here, and the
+        # foreign key on its `project_id` takes `FOR KEY SHARE` on that row, which does not conflict
+        # with the `FOR NO KEY UPDATE` the web-server takes to write a node. Writing the node rows and
+        # their pricing-unit links from here is what deadlocked the two writers, see
+        # https://github.com/ITISFoundation/private-issues/issues/669
         async with transaction_context(self.db_engine) as conn:
-            # FOR NO KEY UPDATE on the `projects` row, the lock the web-server also takes
-            # (`lock_project_for_write`) before it writes `projects_nodes`: both writers take it
-            # first, so they cannot deadlock by taking it in opposite orders, see
-            # https://github.com/ITISFoundation/private-issues/issues/669
-            await conn.execute(
-                sa.select(projects.c.uuid).where(projects.c.uuid == f"{project.uuid}").with_for_update(key_share=True)
-            )
-
             # get current tasks
             result = await conn.execute(
                 sa.select(comp_tasks.c.node_id).where(comp_tasks.c.project_id == str(project.uuid))
