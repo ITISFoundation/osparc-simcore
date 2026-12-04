@@ -93,6 +93,7 @@ async def test_db_invitation_guest_match_is_case_insensitive(
     victim = victim_outside_product
     # deterministic case-mixing so the guest never matches the account exactly
     mixed_case = "".join(c.upper() if i % 2 else c.lower() for i, c in enumerate(victim["email"]))
+    assert mixed_case != victim["email"]  # otherwise this test proves nothing
     code = await _create_invitation_code(client, victim, guest_email=mixed_case)
     response = await _register_victim(client, victim, code)
     await assert_status(response, status.HTTP_202_ACCEPTED)
@@ -105,6 +106,17 @@ async def test_db_invitation_without_guest_is_unbound(
 ):
     """A legacy code carrying no guest is accepted at consumption, flow continues with 2FA"""
     code = await _create_invitation_code(client, victim_outside_product, guest_email=None)
+    response = await _register_victim(client, victim_outside_product, code)
+    await assert_status(response, status.HTTP_202_ACCEPTED)
+
+
+async def test_db_invitation_free_text_guest_is_not_bound(
+    client: TestClient,
+    victim_outside_product: UserInfoDict,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
+):
+    """A CLI-style free-text guest tag binds nothing: any email may register"""
+    code = await _create_invitation_code(client, victim_outside_product, guest_email="invitation-20260102-3")
     response = await _register_victim(client, victim_outside_product, code)
     await assert_status(response, status.HTTP_202_ACCEPTED)
 
