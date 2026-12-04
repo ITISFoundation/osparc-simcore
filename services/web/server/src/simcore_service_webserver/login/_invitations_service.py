@@ -264,6 +264,13 @@ def _ensure_guest_email_matches(guest: str | None, *, guest_email: str) -> None:
     invitations flows store. The parser also accepts the pretty form
     'Name <addr@domain>' and binds it to addr@domain.
 
+    This is the email-binding for DB-type codes; with the product-binding in
+    check_and_consume_invitation it brings that path to the contract
+    validate_invitation_url already enforces for service-type codes. It reads
+    ConfirmedInvitationData.guest, which is marked deprecated; if that field is
+    removed, retire this check and its 403 together rather than letting it pass
+    on a None default.
+
     Raises:
         web.HTTPForbidden: if the invitation was issued for a different email
     """

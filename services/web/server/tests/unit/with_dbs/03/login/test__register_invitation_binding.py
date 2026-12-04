@@ -8,6 +8,8 @@
 unusable codes are dropped instead of retried.
 """
 
+from unittest import mock
+
 import pytest
 import sqlalchemy as sa
 from aiohttp import ClientResponse
@@ -70,43 +72,47 @@ async def _register_victim(client: TestClient, victim: UserInfoDict, invitation:
     )
 
 
-@pytest.mark.parametrize(
-    "guest_email,raises",
-    [
-        pytest.param("alice@acme.com", True, id="email mismatch"),
-        pytest.param(None, False, id="legacy unbound"),
-    ],
-)
-async def test_db_invitation_email_binding(
+async def test_db_invitation_rejects_wrong_email(
     client: TestClient,
     victim_outside_product: UserInfoDict,
-    guest_email: str | None,
-    raises: bool,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     """A DB invitation code whose guest tag is another email cannot register"""
-    assert client.app
-    code = await _create_invitation_code(client, victim_outside_product, guest_email=guest_email)
+    code = await _create_invitation_code(client, victim_outside_product, guest_email="alice@acme.com")
+    response = await _register_victim(client, victim_outside_product, code)
+    _, error = await assert_status(response, status.HTTP_403_FORBIDDEN)
+    assert "different email" in error["message"]
 
-    url = client.app.router["auth_register"].url_for()
-    response = await client.post(
-        url.path,
-        json={
-            "email": victim_outside_product["email"],
-            "password": DEFAULT_TEST_PASSWORD,  # victim's real password
-            "invitation": code,
-        },
-    )
-    if raises:
-        await assert_status(response, status.HTTP_403_FORBIDDEN)
-    else:
-        # unbound legacy code: accepted at consumption, flow continues with 2FA
-        await assert_status(response, status.HTTP_202_ACCEPTED)
+
+async def test_db_invitation_guest_match_is_case_insensitive(
+    client: TestClient,
+    victim_outside_product: UserInfoDict,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
+):
+    """A guest tag differing only in case still binds to the account"""
+    victim = victim_outside_product
+    # deterministic case-mixing so the guest never matches the account exactly
+    mixed_case = "".join(c.upper() if i % 2 else c.lower() for i, c in enumerate(victim["email"]))
+    code = await _create_invitation_code(client, victim, guest_email=mixed_case)
+    response = await _register_victim(client, victim, code)
+    await assert_status(response, status.HTTP_202_ACCEPTED)
+
+
+async def test_db_invitation_without_guest_is_unbound(
+    client: TestClient,
+    victim_outside_product: UserInfoDict,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
+):
+    """A legacy code carrying no guest is accepted at consumption, flow continues with 2FA"""
+    code = await _create_invitation_code(client, victim_outside_product, guest_email=None)
+    response = await _register_victim(client, victim_outside_product, code)
+    await assert_status(response, status.HTTP_202_ACCEPTED)
 
 
 async def test_db_invitation_pretty_form_guest_binds_to_the_address(
     client: TestClient,
     victim_outside_product: UserInfoDict,
-    mocked_notifications_service_send_message_from_template,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     """A guest tag written as 'Name <addr@domain>' binds to addr@domain:
     the account holding that email passes the check and continues with 2FA
@@ -121,7 +127,7 @@ async def test_db_invitation_product_binding(
     client: TestClient,
     app_products_names: list[ProductName],
     victim_outside_product: UserInfoDict,
-    mocked_notifications_service_send_message_from_template,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     assert client.app
     # the app_products_names fixture pins 'osparc' as the default (first) product
@@ -131,7 +137,8 @@ async def test_db_invitation_product_binding(
     # code bound to another product -> rejected in product_a's deployment
     code = await _create_invitation_code(client, victim_outside_product, product=product_b)
     response = await _register_victim(client, victim_outside_product, code)
-    await assert_status(response, status.HTTP_403_FORBIDDEN)
+    _, error = await assert_status(response, status.HTTP_403_FORBIDDEN)
+    assert "not issued for this product" in error["message"]
 
     # the refused code is NOT consumed: it stays for a submission in its product
     confirmation_service = get_confirmation_service(client.app)
@@ -147,7 +154,7 @@ async def test_db_invitation_product_binding(
 async def test_db_invitation_survives_email_mismatch(
     client: TestClient,
     victim_outside_product: UserInfoDict,
-    mocked_notifications_service_send_message_from_template,
+    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
     cleanup_db_tables: None,
     user_password: str,
 ):
