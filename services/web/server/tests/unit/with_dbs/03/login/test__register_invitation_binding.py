@@ -70,26 +70,25 @@ async def _register_user(client: TestClient, user: UserInfoDict, invitation: str
     )
 
 
-async def test_db_invitation_guest_tag_binds_no_email(
+@pytest.mark.parametrize(
+    "guest_email,product",
+    [
+        pytest.param("someone-else@acme.com", None, id="guest_is_reference_tag"),
+        pytest.param(None, None, id="legacy_code_without_product"),
+    ],
+)
+async def test_unbound_db_invitation_is_accepted(
     client: TestClient,
+    guest_email: str | None,
+    product: ProductName | None,
     active_user_outside_product: UserInfoDict,
     mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
-    """`guest` is a reference tag, not a claim on the registration email: only
-    service-type codes (validate_invitation_url) bind an email
+    """A code carrying no email or product claim is accepted, and the flow
+    continues with 2FA: `guest` is only a reference tag (service-type codes bind
+    emails) and a legacy code has no product to guard against
     """
-    code = await _create_invitation_code(client, active_user_outside_product, guest_email="someone-else@acme.com")
-    response = await _register_user(client, active_user_outside_product, code)
-    await assert_status(response, status.HTTP_202_ACCEPTED)
-
-
-async def test_db_invitation_without_product_is_unbound(
-    client: TestClient,
-    active_user_outside_product: UserInfoDict,
-    mocked_notifications_service_send_message_from_template: mock.AsyncMock,
-):
-    """A legacy code carrying no product is accepted, and the flow continues with 2FA"""
-    code = await _create_invitation_code(client, active_user_outside_product)
+    code = await _create_invitation_code(client, active_user_outside_product, guest_email=guest_email, product=product)
     response = await _register_user(client, active_user_outside_product, code)
     await assert_status(response, status.HTTP_202_ACCEPTED)
 
