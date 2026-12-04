@@ -5,6 +5,7 @@ from models_library.api_schemas_long_running_tasks.base import ProgressPercent
 from models_library.service_settings_labels import SimcoreServiceLabels
 from models_library.services import ServiceVersion
 from models_library.services_creation import CreateServiceMetricsAdditionalParams
+from models_library.utils.docker_compose import mask_compose_spec_env
 from pydantic import TypeAdapter
 from servicelib.long_running_tasks.models import TaskId
 from simcore_postgres_database.utils_repos import pass_or_acquire_connection
@@ -109,7 +110,7 @@ async def submit_compose_sepc(app: FastAPI, scheduler_data: SchedulerData) -> No
     _logger.debug(
         "Submitting to %s it's compose-specs:\n%s",
         scheduler_data.service_name,
-        compose_spec,
+        mask_compose_spec_env(compose_spec),
     )
     await sidecars_client.submit_docker_compose_spec(dynamic_sidecar_endpoint, compose_spec=compose_spec)
     scheduler_data.dynamic_sidecar.was_compose_spec_submitted = True
