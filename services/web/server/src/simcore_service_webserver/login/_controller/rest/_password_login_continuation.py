@@ -44,7 +44,7 @@ async def password_login_continuation(
     a 202 LoginNextPage after sending the second-factor code and storing the
     pending identity in the session.
     """
-    skip_2fa = _login_service.is_second_factor_exempt(user_role=user["role"])
+    skip_2fa = _login_service.is_2fa_skipped(user_role=user["role"])
     if skip_2fa or not settings.LOGIN_2FA_REQUIRED:
         # an abandoned earlier login may have left a pending email: drop it so
         # that it cannot shadow this authenticated account
