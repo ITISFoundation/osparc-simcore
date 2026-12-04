@@ -14,6 +14,7 @@ from models_library.resource_tracker import (
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ..api.rest.dependencies import get_resource_tracker_db_engine
+from ..models.pricing_units import PricingUnitsDB
 from .modules.db import pricing_plans_db
 
 
@@ -23,22 +24,16 @@ async def get_pricing_unit(
     pricing_unit_id: PricingUnitId,
     db_engine: Annotated[AsyncEngine, Depends(get_resource_tracker_db_engine)],
 ) -> RutPricingUnitGet:
+    """Pricing unit a client can be linked to, therefore its pricing plan must be active"""
     pricing_unit = await pricing_plans_db.get_valid_pricing_unit(
         db_engine,
         product_name=product_name,
         pricing_plan_id=pricing_plan_id,
         pricing_unit_id=pricing_unit_id,
+        exclude_inactive_plans=True,
     )
 
-    return RutPricingUnitGet(
-        pricing_unit_id=pricing_unit.pricing_unit_id,
-        unit_name=pricing_unit.unit_name,
-        unit_extra_info=pricing_unit.unit_extra_info,
-        current_cost_per_unit=pricing_unit.current_cost_per_unit,
-        current_cost_per_unit_id=pricing_unit.current_cost_per_unit_id,
-        default=pricing_unit.default,
-        specific_info=pricing_unit.specific_info,
-    )
+    return _to_pricing_unit_get(pricing_unit)
 
 
 async def create_pricing_unit(
@@ -55,21 +50,16 @@ async def create_pricing_unit(
         db_engine, data=data, pricing_plan_key=pricing_plan_db.pricing_plan_key
     )
 
+    # NOTE: an admin manages the units of a deactivated plan too, so the plan activity
+    # does not gate the unit just created
     pricing_unit = await pricing_plans_db.get_valid_pricing_unit(
         db_engine,
         product_name=product_name,
         pricing_plan_id=data.pricing_plan_id,
         pricing_unit_id=pricing_unit_id,
+        exclude_inactive_plans=False,
     )
-    return RutPricingUnitGet(
-        pricing_unit_id=pricing_unit.pricing_unit_id,
-        unit_name=pricing_unit.unit_name,
-        unit_extra_info=pricing_unit.unit_extra_info,
-        current_cost_per_unit=pricing_unit.current_cost_per_unit,
-        current_cost_per_unit_id=pricing_unit.current_cost_per_unit_id,
-        default=pricing_unit.default,
-        specific_info=pricing_unit.specific_info,
-    )
+    return _to_pricing_unit_get(pricing_unit)
 
 
 async def update_pricing_unit(
@@ -83,6 +73,7 @@ async def update_pricing_unit(
         product_name=product_name,
         pricing_plan_id=data.pricing_plan_id,
         pricing_unit_id=data.pricing_unit_id,
+        exclude_inactive_plans=False,
     )
     # Get pricing plan
     pricing_plan_db = await pricing_plans_db.get_pricing_plan(
@@ -99,7 +90,12 @@ async def update_pricing_unit(
         product_name=product_name,
         pricing_plan_id=data.pricing_plan_id,
         pricing_unit_id=data.pricing_unit_id,
+        exclude_inactive_plans=False,
     )
+    return _to_pricing_unit_get(pricing_unit)
+
+
+def _to_pricing_unit_get(pricing_unit: PricingUnitsDB) -> RutPricingUnitGet:
     return RutPricingUnitGet(
         pricing_unit_id=pricing_unit.pricing_unit_id,
         unit_name=pricing_unit.unit_name,
