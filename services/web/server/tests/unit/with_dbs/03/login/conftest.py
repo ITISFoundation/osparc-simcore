@@ -164,21 +164,17 @@ async def unconfirmed_user(
 
 
 @pytest.fixture
-async def victim_outside_product(
+async def active_user_outside_product(
     client: TestClient,
     user_email: str,
 ) -> AsyncIterator[UserInfoDict]:
-    """Existing ACTIVE account that is NOT a member of the default product:
-    the state where /auth/register reaches the existing-user branch
-    """
+    """ACTIVE account outside the default product: /auth/register takes its existing-user branch"""
     assert client.app
     async with NewUser(
         user_data={"email": user_email, "status": UserStatus.ACTIVE.name},
         app=client.app,
     ) as user:
-        # NewUser auto-joins the default product: remove that membership (and
-        # commit it) so that registration in the default product reaches the
-        # existing-user branch instead of raising 409
+        # undo NewUser's auto-join of the default product, which would answer 409
         async with get_asyncpg_engine(client.app).begin() as conn:
             product_group_ids = (
                 (await conn.execute(sa.select(products.c.group_id).where(products.c.group_id.is_not(None))))
@@ -193,11 +189,8 @@ async def victim_outside_product(
         try:
             yield user
         finally:
-            # rows referencing the user (directly or via its personal group)
-            # must go before the user teardown in NewUser.__aexit__:
-            # - invitation confirmations (FK to users)
-            # - wallets, created by the product-access grant, whose gid is
-            #   RESTRICTed to the user's owner group
+            # confirmations (FK) and wallets (RESTRICT via the primary group)
+            # must go before NewUser's user teardown
             async with get_asyncpg_engine(client.app).begin() as conn:
                 primary_gid = (
                     sa.select(user_to_groups.c.gid)

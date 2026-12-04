@@ -3,10 +3,8 @@
 # pylint: disable=unused-variable
 # pylint: disable=protected-access
 
-"""DB invitation codes are bound to the product they were issued for:
-/auth/register refuses a foreign-product code without consuming it, the guest tag
-stays a free reference and binds no email, and unusable codes are dropped instead
-of retried.
+"""DB invitation codes are bound to the product they carry: foreign-product codes
+are refused unconsumed, the guest tag binds no email, unreadable rows are dropped.
 """
 
 from unittest import mock
@@ -59,13 +57,13 @@ async def _create_invitation_code(
     return confirmation.code.get_secret_value()
 
 
-async def _register_victim(client: TestClient, victim: UserInfoDict, invitation: str) -> ClientResponse:
+async def _register_user(client: TestClient, user: UserInfoDict, invitation: str) -> ClientResponse:
     assert client.app
     url = client.app.router["auth_register"].url_for()
     return await client.post(
         f"{url}",
         json={
-            "email": victim["email"],
+            "email": user["email"],
             "password": DEFAULT_TEST_PASSWORD,
             "invitation": invitation,
         },
@@ -74,76 +72,67 @@ async def _register_victim(client: TestClient, victim: UserInfoDict, invitation:
 
 async def test_db_invitation_guest_tag_binds_no_email(
     client: TestClient,
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
     mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
-    """`guest` is a reference tag, not a claim on the registration email: a code
-    naming another email still registers the submitted one. Only service-type
-    codes (validate_invitation_url) bind an email.
+    """`guest` is a reference tag, not a claim on the registration email: only
+    service-type codes (validate_invitation_url) bind an email
     """
-    code = await _create_invitation_code(client, victim_outside_product, guest_email="someone-else@acme.com")
-    response = await _register_victim(client, victim_outside_product, code)
+    code = await _create_invitation_code(client, active_user_outside_product, guest_email="someone-else@acme.com")
+    response = await _register_user(client, active_user_outside_product, code)
     await assert_status(response, status.HTTP_202_ACCEPTED)
 
 
 async def test_db_invitation_without_product_is_unbound(
     client: TestClient,
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
     mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     """A legacy code carrying no product is accepted, and the flow continues with 2FA"""
-    code = await _create_invitation_code(client, victim_outside_product)
-    response = await _register_victim(client, victim_outside_product, code)
+    code = await _create_invitation_code(client, active_user_outside_product)
+    response = await _register_user(client, active_user_outside_product, code)
     await assert_status(response, status.HTTP_202_ACCEPTED)
 
 
 async def test_db_invitation_product_binding(
     client: TestClient,
     app_products_names: list[ProductName],
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
     mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     assert client.app
-    # the app_products_names fixture pins 'osparc' as the default (first) product
-    product_a = app_products_names[0]
+    product_a = app_products_names[0]  # the product the client app serves
     product_b = next(name for name in app_products_names if name != product_a)
 
-    # code bound to another product -> rejected in product_a's deployment
-    code = await _create_invitation_code(client, victim_outside_product, product=product_b)
-    response = await _register_victim(client, victim_outside_product, code)
+    code = await _create_invitation_code(client, active_user_outside_product, product=product_b)
+    response = await _register_user(client, active_user_outside_product, code)
     _, error = await assert_status(response, status.HTTP_403_FORBIDDEN)
     assert "not issued for this product" in error["message"]
 
-    # the refused code is NOT consumed: it stays for a submission in its product
+    # refused, and NOT consumed: it stays for a submission in its product
     confirmation_service = get_confirmation_service(client.app)
     assert await confirmation_service.get_confirmation(filter_dict={"code": code})
 
-    # a code bound to the current product passes the binding and is consumed
-    code = await _create_invitation_code(client, victim_outside_product, product=product_a)
-    response = await _register_victim(client, victim_outside_product, code)
+    code = await _create_invitation_code(client, active_user_outside_product, product=product_a)
+    response = await _register_user(client, active_user_outside_product, code)
     await assert_status(response, status.HTTP_202_ACCEPTED)
     assert await confirmation_service.get_confirmation(filter_dict={"code": code}) is None
 
 
 async def test_db_invitation_with_unreadable_data_is_rejected_and_dropped(
     client: TestClient,
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
 ):
-    """A confirmation row whose data is not a valid invitation answers the
-    'could not be read' 403 and the row is removed, so it cannot be retried
-    """
+    """A row whose data does not validate answers 'could not be read' and is dropped"""
     assert client.app
     confirmation = await get_confirmation_service(client.app).create_confirmation(
-        user_id=UserID(victim_outside_product["id"]),
+        user_id=UserID(active_user_outside_product["id"]),
         action=_invitations_service.ConfirmationAction.INVITATION.name,
-        # a stored row can predate the schema; trial_account_days must be positive
-        data='{"issuer": "ops@example.com", "trial_account_days": -5}',
+        data='{"issuer": "ops@example.com", "trial_account_days": -5}',  # must be positive
     )
     code = confirmation.code.get_secret_value()
 
-    response = await _register_victim(client, victim_outside_product, code)
+    response = await _register_user(client, active_user_outside_product, code)
     _, error = await assert_status(response, status.HTTP_403_FORBIDDEN)
     assert "could not be read" in error["message"]
-
-    # the unreadable row is consumed: a retry cannot reuse it
     assert await get_confirmation_service(client.app).get_confirmation(filter_dict={"code": code}) is None
