@@ -106,10 +106,10 @@ async def login_2fa(request: web.Request):
     trial = await _twofa_service.check_2fa_code(
         request.app, user_email=trusted.email, code=login_2fa_.code.get_secret_value()
     )
-    if trial in (
+    if trial in {
         _twofa_service.TrialOutcome.NO_CODE,
         _twofa_service.TrialOutcome.TRIALS_EXHAUSTED,
-    ):
+    }:
         raise web.HTTPUnauthorized(text=MSG_WRONG_2FA_CODE__EXPIRED)
     if trial is _twofa_service.TrialOutcome.INVALID:
         raise web.HTTPUnauthorized(text=MSG_WRONG_2FA_CODE__INVALID)
