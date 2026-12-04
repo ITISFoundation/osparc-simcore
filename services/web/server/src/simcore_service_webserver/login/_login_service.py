@@ -69,7 +69,6 @@ def validate_user_access(*, user_status: str, user_role: str, support_email: str
 
 
 def is_2fa_skipped(*, user_role: str) -> bool:
-    """True for roles that authenticate with the password alone on 2FA-required products"""
     return user_role == TESTER
 
 
