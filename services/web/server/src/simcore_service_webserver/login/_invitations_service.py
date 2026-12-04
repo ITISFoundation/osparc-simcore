@@ -327,7 +327,6 @@ async def check_and_consume_invitation(
                 **create_troubleshooting_log_kwargs(
                     "Invitation code refused: it was issued for a different product",
                     error=error,
-                    error_code=create_error_code(error),
                     error_context={
                         "guest_email": guest_email,
                         "issuer_user_id": confirmation.user_id,
