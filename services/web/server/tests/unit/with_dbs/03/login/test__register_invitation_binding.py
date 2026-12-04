@@ -7,6 +7,7 @@
 are refused unconsumed, the guest tag binds no email, unreadable rows are dropped.
 """
 
+import logging
 from unittest import mock
 
 import pytest
@@ -95,11 +96,13 @@ async def test_unbound_db_invitation_is_accepted(
 
 async def test_db_invitation_product_binding(
     client: TestClient,
+    caplog: pytest.LogCaptureFixture,
     app_products_names: list[ProductName],
     active_user_outside_product: UserInfoDict,
     mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     assert client.app
+    caplog.set_level(logging.WARNING)
     product_a = app_products_names[0]  # the product the client app serves
     product_b = next(name for name in app_products_names if name != product_a)
 
@@ -107,6 +110,10 @@ async def test_db_invitation_product_binding(
     response = await _register_user(client, active_user_outside_product, code)
     _, error = await assert_status(response, status.HTTP_403_FORBIDDEN)
     assert "not issued for this product" in error["message"]
+
+    assert code not in caplog.text
+    assert active_user_outside_product["email"] in caplog.text
+    assert '"issuer_user_id"' in caplog.text
 
     # refused, and NOT consumed: it stays for a submission in its product
     confirmation_service = get_confirmation_service(client.app)

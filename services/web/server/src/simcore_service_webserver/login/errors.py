@@ -26,3 +26,7 @@ class LoginThrottledError(LoginError):
 
 class LoginThrottleUnavailableError(LoginError):
     msg_template = "Login throttle unavailable"
+
+
+class InvitationNotIssuedForThisProductError(LoginError):
+    msg_template = "Invitation code was issued for product {product_name}, not the requested one"

@@ -50,6 +50,7 @@ from .constants import (
     MSG_INVITATIONS_CONTACT_SUFFIX,
     MSG_USER_DISABLED,
 )
+from .errors import InvitationNotIssuedForThisProductError
 
 _logger = logging.getLogger(__name__)
 
@@ -321,13 +322,21 @@ async def check_and_consume_invitation(
             ) from err
 
         if invitation_data.product is not None and invitation_data.product != product.name:
-            raise web.HTTPForbidden(
-                text=(
-                    "Invalid invitation code."
-                    " This invitation was not issued for this product." + MSG_INVITATIONS_CONTACT_SUFFIX
-                ),
-                content_type=MIMETYPE_APPLICATION_JSON,
+            error = InvitationNotIssuedForThisProductError(product_name=invitation_data.product)
+            _logger.warning(
+                **create_troubleshooting_log_kwargs(
+                    "Invitation code refused: it was issued for a different product",
+                    error=error,
+                    error_code=create_error_code(error),
+                    error_context={
+                        "guest_email": guest_email,
+                        "issuer_user_id": confirmation.user_id,
+                        "presented_to_product": product.name,
+                    },
+                    tip="The invitation was not consumed. A new code must be issued from the requested product.",
+                )
             )
+            raise error
 
         await confirmation_service.delete_confirmation(confirmation)
         _logger.info("Invitation with %s was consumed", f"{confirmation=}")
