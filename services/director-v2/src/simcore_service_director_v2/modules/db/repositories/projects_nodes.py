@@ -31,6 +31,8 @@ _NODE_COLUMNS: Final = (
     projects_nodes.c.boot_options,
 )
 
+_SERVICE_RESOURCES_ADAPTER: Final[TypeAdapter[ServiceResourcesDict]] = TypeAdapter(ServiceResourcesDict)
+
 
 class ProjectNodesWithPricing(NamedTuple):
     nodes: NodesDict
@@ -139,7 +141,7 @@ class ProjectsNodesRepository(BaseRepository):
             for row in result.mappings():
                 node_id = NodeID(row["node_id"])
                 nodes[f"{node_id}"] = _node_from_row(row)
-                required_resources[node_id] = TypeAdapter[ServiceResourcesDict](ServiceResourcesDict).validate_python(
+                required_resources[node_id] = _SERVICE_RESOURCES_ADAPTER.validate_python(
                     row["required_resources"] or {}
                 )
                 if row["pricing_plan_id"] is not None:
