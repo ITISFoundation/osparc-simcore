@@ -2,7 +2,6 @@ import logging
 from urllib.parse import quote
 
 from aiohttp import web
-from servicelib.common_headers import X_FORWARDED_PROTO
 from yarl import URL
 
 from simcore_service_webserver.login._application_keys import (
@@ -12,6 +11,7 @@ from simcore_service_webserver.login.settings import get_plugin_options
 
 from ..application_setup import ensure_single_setup
 from ..db.plugin import get_asyncpg_engine
+from ..products import products_web
 from ._confirmation_repository import ConfirmationRepository
 from ._confirmation_service import ConfirmationService
 
@@ -27,10 +27,11 @@ def _url_for_confirmation(app: web.Application, code: str) -> URL:
 def make_confirmation_link(request: web.Request, code: str) -> str:
     assert code  # nosec
     link = _url_for_confirmation(request.app, code=code)
-    # Custom header by traefik. See labels in docker-compose as:
-    # - traefik.http.middlewares.${SWARM_STACK_NAME_NO_HYPHEN}_sslheader.headers.customrequestheaders.X-Forwarded-Proto=http  # noqa: E501
-    scheme = request.headers.get(X_FORWARDED_PROTO, request.scheme)
-    return f"{scheme}://{request.host}{link}"
+    # The link travels by email and carries a one-time credential, so its origin must be the
+    # product's canonical base_url and never Host or X-Forwarded-Proto: a request that forges
+    # those headers would otherwise deliver the code to an attacker-controlled host.
+    product = products_web.get_current_product(request)
+    return str(URL(str(product.base_url)).join(link))
 
 
 @ensure_single_setup(__name__, logger=_logger)
