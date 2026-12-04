@@ -139,7 +139,7 @@ async def test_get_all(initialized_app: FastAPI, with_project: ProjectAtDB):
         assert node.version == with_project.workbench[node_uuid].version
 
 
-async def test_get_all_with_resources_and_pricing_unit_ids(
+async def test_list_all_with_resources_and_pricing_unit_ids(
     initialized_app: FastAPI, with_project: ProjectAtDB, sqlalchemy_async_engine: AsyncEngine
 ):
     repository = get_repository(initialized_app, ProjectsNodesRepository)
@@ -148,7 +148,7 @@ async def test_get_all_with_resources_and_pricing_unit_ids(
         sqlalchemy_async_engine, with_project.uuid, linked_node_id, pricing_plan_id=1, pricing_unit_id=2
     )
 
-    project_nodes = await repository.get_all_with_resources_and_pricing_unit_ids(project_id=with_project.uuid)
+    project_nodes = await repository.list_all_with_resources_and_pricing_unit_ids(project_id=with_project.uuid)
 
     assert project_nodes.nodes == await repository.get_all(project_id=with_project.uuid)
     # the outer join keeps the node without a link

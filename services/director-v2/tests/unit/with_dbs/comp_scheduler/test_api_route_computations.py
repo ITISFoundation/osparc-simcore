@@ -1323,11 +1323,6 @@ async def test_stop_computation_that_was_never_run_does_not_fail(
     assert returned_computation.submitted is None
 
 
-#
-# the DB state a computation leaves behind
-#
-
-
 @pytest.mark.parametrize(
     "default_pricing_plan",
     [RutPricingPlanGet.model_validate(RutPricingPlanGet.model_json_schema()["examples"][0])],

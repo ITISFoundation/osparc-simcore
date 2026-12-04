@@ -431,7 +431,7 @@ async def create_or_update_or_start_computation(
     try:
         async with pass_or_acquire_connection(db_engine) as conn:
             project = await projects_repo.get(connection=conn, project_id=computation.project_id)
-            project_nodes_with_pricing = await projects_nodes_repo.get_all_with_resources_and_pricing_unit_ids(
+            project_nodes_with_pricing = await projects_nodes_repo.list_all_with_resources_and_pricing_unit_ids(
                 connection=conn, project_id=computation.project_id
             )
         project_nodes = project_nodes_with_pricing.nodes

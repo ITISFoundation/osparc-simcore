@@ -72,7 +72,6 @@ def fake_service_labels() -> dict[str, Any]:
 
 @pytest.fixture
 def wallet_id(faker: Faker) -> WalletID:
-    # WalletID does not check positivity at runtime, so the positive id is this fixture's job
     return WalletID(faker.pyint(min_value=1))
 
 

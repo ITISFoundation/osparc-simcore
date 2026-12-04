@@ -20,11 +20,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
-from typing import Any, Final, NamedTuple, cast
+from typing import Annotated, Any, Final, NamedTuple, cast
 from unittest import mock
 
 import pytest
 import sqlalchemy as sa
+from annotated_types import doc
 from models_library.api_schemas_catalog.services import ServiceGet
 from models_library.api_schemas_directorv2.services import ServiceExtras
 from models_library.api_schemas_resource_usage_tracker.pricing_plans import RutPricingUnitGet
@@ -61,21 +62,23 @@ _SERVICE_KEY: Final[ServiceKey] = TypeAdapter(ServiceKey).validate_python("simco
 _SERVICE_VERSION: Final[ServiceVersion] = TypeAdapter(ServiceVersion).validate_python("1.0.0")
 _EC2_INSTANCE_TYPE: Final[str] = "c5.xlarge"
 
-# the unit both nodes are linked to, whose machine is `_EC2_INSTANCE_TYPE`
-_PRICING_PLAN_ID: Final[int] = 1
-_PRICING_UNIT_ID: Final[int] = 2
+_PRICING_PLAN_ID: Final[Annotated[int, doc("the plan of the pricing unit both nodes are linked to")]] = 1
+_PRICING_UNIT_ID: Final[
+    Annotated[int, doc("the unit both nodes are linked to, whose machine is `_EC2_INSTANCE_TYPE`")]
+] = 2
 
-# what the nodes ask for, less than what the machine of the pricing unit offers
-_REQUESTED_CPUS: Final[float] = 1.0
-_REQUESTED_RAM: Final[ByteSize] = TypeAdapter(ByteSize).validate_python("1GiB")
-# the RAM reservation stored in `_requested_resources`, which every task must end up asking for
-_RESERVED_RAM: Final[ByteSize] = TypeAdapter(ByteSize).validate_python("256MiB")
+_REQUESTED_CPUS: Final[Annotated[float, doc("the nodes' CPU limit")]] = 1.0
+_REQUESTED_RAM: Final[Annotated[ByteSize, doc("the nodes' RAM limit")]] = TypeAdapter(ByteSize).validate_python("1GiB")
+_RESERVED_RAM: Final[
+    Annotated[ByteSize, doc("the RAM reservation stored in `_requested_resources`, which every task must ask for")]
+] = TypeAdapter(ByteSize).validate_python("256MiB")
 
 # the lock the webserver takes before it mutates the graph (see projects._projects_repository)
 _LOCK_GRAPH_SQL: Final[str] = "SELECT uuid FROM projects WHERE uuid = :project_uuid FOR NO KEY UPDATE"
 
-# how long the node write may take before it is counted as stalled by the backend calls
-_HOW_LONG_A_BACKEND_CALL_MAY_STALL_A_NODE_WRITE: Final[timedelta] = timedelta(seconds=5)
+_HOW_LONG_A_BACKEND_CALL_MAY_STALL_A_NODE_WRITE: Final[
+    Annotated[timedelta, doc("how long a node write may take before the test counts it as stalled")]
+] = timedelta(seconds=5)
 
 _logger = logging.getLogger(__name__)
 
@@ -227,7 +230,7 @@ async def project(
                 pricing_unit_id=_PRICING_UNIT_ID,
             )
 
-    project_nodes = await ProjectsNodesRepository(sqlalchemy_async_engine).get_all_with_resources_and_pricing_unit_ids(
+    project_nodes = await ProjectsNodesRepository(sqlalchemy_async_engine).list_all_with_resources_and_pricing_unit_ids(
         project_id=created.uuid
     )
     assert len(project_nodes.nodes) == 2

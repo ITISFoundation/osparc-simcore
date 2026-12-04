@@ -105,7 +105,7 @@ class ProjectsNodesRepository(BaseRepository):
             result = await conn.execute(stmt)
             return [NodeID(node_id) for node_id in result.scalars()]
 
-    async def get_all_with_resources_and_pricing_unit_ids(
+    async def list_all_with_resources_and_pricing_unit_ids(
         self,
         *,
         connection: AsyncConnection | None = None,

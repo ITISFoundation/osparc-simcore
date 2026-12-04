@@ -155,13 +155,6 @@ class CompTasksRepository(BaseRepository):
         """Returns (comp_tasks, insufficient_credits).
 
         If insufficient_credits is True, affected published nodes were set to ABORTED.
-
-        `project_nodes_with_pricing` is read by the caller, see
-        `ProjectsNodesRepository.get_all_with_resources_and_pricing_unit_ids`. The backends are
-        asked before the transaction so that no connection of the pool is held across those calls
-        (https://github.com/ITISFoundation/osparc-simcore/issues/9819). The tasks therefore carry the
-        resources and the pricing unit stored when the caller read them, and a node the web-server
-        sizes or relinks in between is picked up by the next upsert.
         """
         project_nodes = project_nodes_with_pricing.nodes
         list_of_comp_tasks_in_project, insufficient_credits = await _utils.generate_tasks_list_from_project(
