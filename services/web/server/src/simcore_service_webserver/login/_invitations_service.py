@@ -256,33 +256,6 @@ async def extract_email_from_invitation(
         return TypeAdapter(LowerCaseEmailStr).validate_python(content.guest)
 
 
-def _ensure_guest_email_matches(guest: str | None, *, guest_email: str) -> None:
-    """Rejects DB-type invitations whose guest tag is another email
-
-    `guest` is free text and only email-shaped values bind; the pretty form
-    'Name <addr@domain>' binds to addr@domain.
-
-    Raises:
-        web.HTTPForbidden: if the invitation was issued for a different email
-    """
-    if not guest:
-        return
-    try:
-        guest_as_email = TypeAdapter(LowerCaseEmailStr).validate_python(guest)
-    except ValidationError:
-        return  # free-text tag, not an email: nothing to bind against
-    # `lower()` is the normalization used to look accounts up; `casefold()` would
-    # also collapse Unicode local parts that are distinct accounts here
-    if guest_as_email.lower() != guest_email.lower():
-        raise web.HTTPForbidden(
-            text=(
-                "Invalid invitation code."
-                " This invitation was issued for a different email." + MSG_INVITATIONS_CONTACT_SUFFIX
-            ),
-            content_type=MIMETYPE_APPLICATION_JSON,
-        )
-
-
 async def check_and_consume_invitation(
     invitation_code: str,
     guest_email: str,
@@ -348,9 +321,9 @@ async def check_and_consume_invitation(
                 content_type=MIMETYPE_APPLICATION_JSON,
             ) from err
 
-        # Bind the code to what it claims before consuming it: a code refused
-        # here stays available for a submission with the product and email it
-        # was issued for (legacy codes carrying neither are out of scope)
+        # A refusal here happens before the code is consumed, so the invitation
+        # stays available for a submission in the product it was issued for
+        # (legacy codes carrying no product are out of scope)
         if invitation_data.product is not None and invitation_data.product != product.name:
             raise web.HTTPForbidden(
                 text=(
@@ -359,7 +332,6 @@ async def check_and_consume_invitation(
                 ),
                 content_type=MIMETYPE_APPLICATION_JSON,
             )
-        _ensure_guest_email_matches(invitation_data.guest, guest_email=guest_email)
 
         await confirmation_service.delete_confirmation(confirmation)
         _logger.info("Invitation with %s was consumed", f"{confirmation=}")
