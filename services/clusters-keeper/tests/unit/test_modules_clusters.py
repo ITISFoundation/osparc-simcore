@@ -36,12 +36,11 @@ from types_aiobotocore_ec2 import EC2Client
 
 @pytest.fixture
 def wallet_id(faker: Faker) -> WalletID:
-    return faker.pyint(min_value=1)
+    return WalletID(faker.pyint(min_value=1))
 
 
 @pytest.fixture
 def _base_configuration(
-    docker_swarm: None,
     disabled_rabbitmq: None,
     mocked_redis_server: None,
     mocked_ec2_server_envs: EnvVarsDict,
