@@ -257,7 +257,7 @@ async def test_reset_password_link_uses_product_base_url_not_request_host(
         assert link is not None
 
         products = {p.name: p for p in products_service.list_products(client.app)}
-        base_url = URL(str(products[default_product_name].base_url))
+        base_url = URL(f"{products[default_product_name].base_url}")
         link_url = URL(link)
         assert link_url.host == base_url.host, "confirmation link must carry the product canonical host"
         assert link_url.scheme == base_url.scheme

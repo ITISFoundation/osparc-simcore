@@ -202,7 +202,7 @@ async def initiate_reset_password(request: web.Request):
                     "user_name": user["name"],
                 },
                 # canonical host, same origin as the confirmation link (SEC-WS-65)
-                "host": URL(str(product.base_url)).host,
+                "host": URL(f"{product.base_url}").host,
                 "success": ok,
                 "link": link,
                 "reason": failure_reason,

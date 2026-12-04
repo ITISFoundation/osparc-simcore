@@ -31,7 +31,8 @@ def make_confirmation_link(request: web.Request, code: str) -> str:
     # product's canonical base_url and never Host or X-Forwarded-Proto: a request that forges
     # those headers would otherwise deliver the code to an attacker-controlled host.
     product = products_web.get_current_product(request)
-    return str(URL(str(product.base_url)).join(link))
+    base_url = URL(f"{product.base_url}")
+    return f"{base_url.join(link)}"
 
 
 @ensure_single_setup(__name__, logger=_logger)
