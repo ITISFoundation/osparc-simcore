@@ -176,12 +176,6 @@ class CompTasksRepository(BaseRepository):
         )
 
         # NOTE: really do an upsert here because of issue https://github.com/ITISFoundation/osparc-simcore/issues/2125
-        #
-        # no lock is taken on the `projects` row: `comp_tasks` is the only table written here, and the
-        # foreign key on its `project_id` takes `FOR KEY SHARE` on that row, which does not conflict
-        # with the `FOR NO KEY UPDATE` the web-server takes to write a node. Writing the node rows and
-        # their pricing-unit links from here is what deadlocked the two writers, see
-        # https://github.com/ITISFoundation/private-issues/issues/669
         async with transaction_context(self.db_engine) as conn:
             # get current tasks
             result = await conn.execute(
