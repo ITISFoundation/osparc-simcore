@@ -20,6 +20,7 @@ from pytest_simcore.helpers.webserver_users import NewUser, UserInfoDict
 from simcore_postgres_database.models.products import ProductLoginSettingsDict, products
 from simcore_postgres_database.models.users import users
 from simcore_postgres_database.models.wallets import wallets
+from simcore_service_webserver.db.models import GroupType, confirmations, groups, user_to_groups
 from simcore_service_webserver.db.plugin import get_asyncpg_engine
 from simcore_service_webserver.login._confirmation_repository import (
     ConfirmationRepository,
@@ -160,6 +161,44 @@ async def unconfirmed_user(
         app=client.app,
     ) as user:
         yield user
+
+
+@pytest.fixture
+async def active_user_outside_product(
+    client: TestClient,
+    user_email: str,
+) -> AsyncIterator[UserInfoDict]:
+    """ACTIVE account outside the default product: /auth/register takes its existing-user branch"""
+    assert client.app
+    async with NewUser(
+        user_data={"email": user_email, "status": UserStatus.ACTIVE.name},
+        app=client.app,
+    ) as user:
+        # undo NewUser's auto-join of the default product, which would answer 409
+        async with get_asyncpg_engine(client.app).begin() as conn:
+            product_group_ids = (
+                (await conn.execute(sa.select(products.c.group_id).where(products.c.group_id.is_not(None))))
+                .scalars()
+                .all()
+            )
+            await conn.execute(
+                user_to_groups.delete().where(
+                    (user_to_groups.c.uid == user["id"]) & (user_to_groups.c.gid.in_(product_group_ids))
+                )
+            )
+        try:
+            yield user
+        finally:
+            # confirmations (FK) and wallets (RESTRICT via the primary group)
+            # must go before NewUser's user teardown
+            async with get_asyncpg_engine(client.app).begin() as conn:
+                primary_gid = (
+                    sa.select(user_to_groups.c.gid)
+                    .select_from(sa.join(groups, user_to_groups, user_to_groups.c.gid == groups.c.gid))
+                    .where((user_to_groups.c.uid == user["id"]) & (groups.c.type == GroupType.PRIMARY))
+                )
+                await conn.execute(wallets.delete().where(wallets.c.owner.in_(primary_gid)))
+                await conn.execute(confirmations.delete().where(confirmations.c.user_id == user["id"]))
 
 
 @pytest.fixture

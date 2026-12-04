@@ -50,6 +50,11 @@ from .constants import (
     MSG_INVITATIONS_CONTACT_SUFFIX,
     MSG_USER_DISABLED,
 )
+from .errors import (
+    InvalidInvitationCodeError,
+    InvitationCodeUnreadableError,
+    InvitationNotIssuedForThisProductError,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -265,9 +270,11 @@ async def check_and_consume_invitation(
     """Consumes invitation: the code is validated, the invitation retrieives and then deleted
        since it only has one use
 
-    If valid, it returns InvitationData, otherwise it raises web.HTTPForbidden
+    If valid, it returns InvitationData, otherwise it raises web.HTTPForbidden or a
+    login domain error mapped by the REST exception handling
 
     :raises web.HTTPForbidden
+    :raises LoginError
     """
 
     # service-type invitations
@@ -306,7 +313,6 @@ async def check_and_consume_invitation(
                 "created_at": confirmation.created_at,
             }
             invitation_data: ConfirmedInvitationData = _InvitationValidator.model_validate(confirmation_token_dict).data
-            return invitation_data
 
         except ValidationError as err:
             _logger.warning(
@@ -314,18 +320,30 @@ async def check_and_consume_invitation(
                 f"{confirmation=}",
                 f"{err=}",
             )
-
-        finally:
             await confirmation_service.delete_confirmation(confirmation)
-            _logger.info("Invitation with %s was consumed", f"{confirmation=}")
+            raise InvitationCodeUnreadableError from err
 
-    raise web.HTTPForbidden(
-        text=(
-            "Invalid invitation code."
-            "Your invitation was already used or might have expired." + MSG_INVITATIONS_CONTACT_SUFFIX
-        ),
-        content_type=MIMETYPE_APPLICATION_JSON,
-    )
+        if invitation_data.product is not None and invitation_data.product != product.name:
+            error = InvitationNotIssuedForThisProductError(product_name=invitation_data.product)
+            _logger.warning(
+                **create_troubleshooting_log_kwargs(
+                    "Invitation code refused: it was issued for a different product",
+                    error=error,
+                    error_context={
+                        "guest_email": guest_email,
+                        "issuer_user_id": confirmation.user_id,
+                        "presented_to_product": product.name,
+                    },
+                    tip="The invitation was not consumed. A new code must be issued from the requested product.",
+                )
+            )
+            raise error
+
+        await confirmation_service.delete_confirmation(confirmation)
+        _logger.info("Invitation with %s was consumed", f"{confirmation=}")
+        return invitation_data
+
+    raise InvalidInvitationCodeError
 
 
 def get_invitation_url(confirmation: BaseConfirmationTokenDict, origin: URL | None = None) -> URL:
