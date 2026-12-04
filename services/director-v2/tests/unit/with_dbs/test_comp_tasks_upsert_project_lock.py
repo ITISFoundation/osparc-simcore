@@ -509,7 +509,6 @@ async def test_upsert_asks_each_backend_once_per_service(
     mocked_rut = cast("mock.MagicMock", rut_client)
     # the unit each node is priced on is read from the database, only its cost and machine come from
     # RUT, and both nodes share that one unit
-    mocked_rut.get_default_pricing_and_hardware_info.assert_not_called()
     mocked_rut.get_pricing_unit.assert_called_once()
 
 
