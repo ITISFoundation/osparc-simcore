@@ -304,7 +304,7 @@ async def test_upsert_writes_no_projects_nodes_rows(
     for task in tasks:
         assert task.image.node_requirements is not None
         assert task.image.node_requirements.cpu == pytest.approx(0.1)
-        assert task.image.node_requirements.ram == 268435456
+        assert task.image.node_requirements.ram == TypeAdapter(ByteSize).validate_python("256 MiB")
 
 
 async def test_upsert_asks_each_backend_once_per_service(
