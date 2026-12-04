@@ -114,8 +114,8 @@ async def _consume_invitation(
 
     Returns None when the product disables invitations; two kinds of codes are
     accepted: encrypted ones issued by the `invitation` service, and the
-    deprecated codes written by hand into the db confirmation table (these do
-    not understand products).
+    deprecated codes written by hand into the db confirmation table (only the
+    ones carrying a product understand products).
 
     raises web.HTTPBadRequest, web.HTTPForbidden
     """
