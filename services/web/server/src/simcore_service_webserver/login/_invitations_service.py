@@ -313,7 +313,6 @@ async def check_and_consume_invitation(
                 f"{confirmation=}",
                 f"{err=}",
             )
-            # nothing usable was stored, so consuming it costs no retry
             await confirmation_service.delete_confirmation(confirmation)
             raise web.HTTPForbidden(
                 text="Invalid invitation code. This invitation code could not be read."
@@ -321,9 +320,6 @@ async def check_and_consume_invitation(
                 content_type=MIMETYPE_APPLICATION_JSON,
             ) from err
 
-        # A refusal here happens before the code is consumed, so the invitation
-        # stays available for a submission in the product it was issued for
-        # (legacy codes carrying no product are out of scope)
         if invitation_data.product is not None and invitation_data.product != product.name:
             raise web.HTTPForbidden(
                 text=(
