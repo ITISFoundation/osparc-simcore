@@ -9,7 +9,6 @@ factor as auth_login.
 """
 
 import contextlib
-from collections.abc import AsyncIterator
 from unittest import mock
 
 import pytest
@@ -24,16 +23,7 @@ from pytest_simcore.helpers.assert_checks import assert_status
 from pytest_simcore.helpers.webserver_login import NewInvitation, NewUser
 from pytest_simcore.helpers.webserver_users import DEFAULT_TEST_PASSWORD, UserInfoDict
 from servicelib.aiohttp import status
-from simcore_postgres_database.models.wallets import wallets
-from simcore_service_webserver.db.models import (
-    GroupType,
-    UserStatus,
-    confirmations,
-    groups,
-    products,
-    user_to_groups,
-    users,
-)
+from simcore_service_webserver.db.models import UserStatus, users
 from simcore_service_webserver.db.plugin import get_asyncpg_engine
 from simcore_service_webserver.login import _auth_service, _invitations_service
 from simcore_service_webserver.login._controller.rest._rest_dependencies import (
@@ -64,51 +54,6 @@ pytestmark = pytest.mark.usefixtures("clean_2fa_redis_state")
 def postgres_db(postgres_db_with_2fa_enabled_for_osparc: sa.engine.Engine) -> sa.engine.Engine:
     """'osparc' product with LOGIN_2FA_REQUIRED + twilio sid"""
     return postgres_db_with_2fa_enabled_for_osparc
-
-
-@pytest.fixture
-async def victim_outside_product(
-    client: TestClient,
-    user_email: str,
-) -> AsyncIterator[UserInfoDict]:
-    """Existing ACTIVE account that is NOT a member of the default product:
-    the state where /auth/register reaches the existing-user branch
-    """
-    assert client.app
-    async with NewUser(
-        user_data={"email": user_email, "status": UserStatus.ACTIVE.name},
-        app=client.app,
-    ) as user:
-        # NewUser auto-joins the default product: remove that membership (and
-        # commit it) so that registration in the default product reaches the
-        # existing-user branch instead of raising 409
-        async with get_asyncpg_engine(client.app).begin() as conn:
-            product_group_ids = (
-                (await conn.execute(sa.select(products.c.group_id).where(products.c.group_id.is_not(None))))
-                .scalars()
-                .all()
-            )
-            await conn.execute(
-                user_to_groups.delete().where(
-                    (user_to_groups.c.uid == user["id"]) & (user_to_groups.c.gid.in_(product_group_ids))
-                )
-            )
-        try:
-            yield user
-        finally:
-            # rows referencing the user (directly or via its personal group)
-            # must go before the user teardown in NewUser.__aexit__:
-            # - invitation confirmations (FK to users)
-            # - wallets, created by the product-access grant, whose gid is
-            #   RESTRICTed to the user's owner group
-            async with get_asyncpg_engine(client.app).begin() as conn:
-                primary_gid = (
-                    sa.select(user_to_groups.c.gid)
-                    .select_from(sa.join(groups, user_to_groups, user_to_groups.c.gid == groups.c.gid))
-                    .where((user_to_groups.c.uid == user["id"]) & (groups.c.type == GroupType.PRIMARY))
-                )
-                await conn.execute(wallets.delete().where(wallets.c.owner.in_(primary_gid)))
-                await conn.execute(confirmations.delete().where(confirmations.c.user_id == user["id"]))
 
 
 async def _create_invitation_code(
