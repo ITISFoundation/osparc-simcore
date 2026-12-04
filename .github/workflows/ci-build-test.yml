@@ -445,7 +445,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.api-server == 'true' || github.event_name == 'push' || github.event.inputs.force_all_builds == 'true' }}
     timeout-minutes: 20 # if this timeout gets too small, then split the tests
-    name: "[unit] api-server (${{ matrix.cluster-orchestrator }})"
+    name: "[unit] api-server"
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -471,7 +471,6 @@ jobs:
       - name: install
         run: ./ci/github/unit-testing/api-server.bash install
       - name: typecheck
-        if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
         run: ./ci/github/unit-testing/api-server.bash typecheck
       - name: test
         run: ./ci/github/unit-testing/api-server.bash test
@@ -663,7 +662,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.clusters-keeper == 'true' || github.event_name == 'push' || github.event.inputs.force_all_builds == 'true' }}
     timeout-minutes: 25 # if this timeout gets too small, then split the tests
-    name: "[unit] clusters-keeper (${{ matrix.cluster-orchestrator }})"
+    name: "[unit] clusters-keeper"
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -693,7 +692,6 @@ jobs:
           pushd services/clusters-keeper && \
           make install-ci
       - name: typecheck
-        if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
         run: |
           source .venv/bin/activate && \
           uv pip install mypy && \
@@ -1222,7 +1220,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.postgres-database == 'true' || github.event_name == 'push' || github.event.inputs.force_all_builds == 'true' }}
     timeout-minutes: 18 # if this timeout gets too small, then split the tests
-    name: "[unit] postgres-database (${{ matrix.cluster-orchestrator }})"
+    name: "[unit] postgres-database"
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -1248,7 +1246,6 @@ jobs:
       - name: install
         run: ./ci/github/unit-testing/postgres-database.bash install
       - name: typecheck
-        if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
         run: ./ci/github/unit-testing/postgres-database.bash typecheck
       - name: test
         run: ./ci/github/unit-testing/postgres-database.bash test
