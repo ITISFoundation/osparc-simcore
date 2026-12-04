@@ -1,20 +1,15 @@
 # pylint: disable=redefined-outer-name
 # pylint: disable=unused-argument
-"""What `upsert_tasks_from_project` may touch, and for how long it may hold anything
+"""What `upsert_tasks_from_project` writes, and what it may hold across the backend calls
 
-`comp_tasks` rows are all the upsert writes. The node rows and their pricing-unit links belong to
-the web-server, which locks the parent `projects` row (`lock_project_for_write`) before writing
-them; director-v2 writes neither, so it takes no lock on that row. Writing those rows was what
-deadlocked the two writers twice (https://github.com/ITISFoundation/private-issues/issues/669), on
-2026-10-09 with a graph mutation and on 2026-10-16 with the single-node
-`PATCH /projects/{id}/nodes/{node_id}`, which takes the node row first and cannot do otherwise
-without locking the whole project per dragged node.
+The upsert writes `comp_tasks` rows only. The node rows and their pricing-unit links belong to the
+web-server, which takes `lock_project_for_write` before writing them, so director-v2 takes no lock on
+the parent `projects` row: writing those rows from two services is what deadlocked them
+(https://github.com/ITISFoundation/private-issues/issues/669).
 
-What is left to guard is how long anything is held. Asking the catalog or the resource-usage-tracker
-takes 500ms to 1.5s, so those calls run before the transaction opens: running them inside it would
-keep the `projects` row -- and with it every node write of that project -- and one connection of the
-service's pool busy for the whole of the wait
-(https://github.com/ITISFoundation/osparc-simcore/issues/9819).
+The catalog and resource-usage-tracker calls take 500ms to 1.5s, so they run before the transaction
+opens. Running them inside it would keep a pooled connection and the transaction open for the whole
+of the wait (https://github.com/ITISFoundation/osparc-simcore/issues/9819).
 """
 
 import asyncio
@@ -202,9 +197,8 @@ async def project(
 ) -> _Project:
     """a project of two computational nodes asking for less than the priced machine offers
 
-    Each node carries its own `required_resources` and is linked to the pricing unit, exactly as the
-    web-server leaves a project it just created: director-v2 only reads both, the upsert writes
-    nothing back to `projects_nodes`.
+    Each node carries its own `required_resources` and is linked to the pricing unit, as the
+    web-server leaves a project it just created.
     """
     user = create_registered_user()
     workbench = dict(sorted(fake_workbench_without_outputs.items())[:2])
@@ -287,12 +281,10 @@ async def test_upsert_writes_no_projects_nodes_rows(
     rut_client: ResourceUsageTrackerClient,
     wallet_info: WalletInfo,
 ):
-    """the upsert must leave the node rows to the web-server
+    """the upsert leaves the node rows, their `required_resources` and their pricing links alone
 
-    On 2026-10-16 production deadlocked again, with the web-server losing against a director-v2 that
-    was rewriting `required_resources` to the very value that was already stored. Each of those
-    writes also updates the parent `projects` row through the `projects_nodes_changed` trigger, the
-    row the web-server locks first, so not writing nodes at all removes that second writer.
+    The stamps below change through the `projects_nodes_changed` trigger, so this catches a rewrite
+    even when the stored value does not change.
     """
     catalog_gate.release.set()
 
@@ -357,9 +349,7 @@ async def test_upsert_does_not_lock_the_project_row_while_calling_the_backends(
 ):
     """another session writing one node must not wait for director-v2's backend calls
 
-    The calls to the catalog and the resource-usage-tracker take 500ms to 1.5s (issue
-    https://github.com/ITISFoundation/osparc-simcore/issues/9819). Dragging a node while a
-    computation starts is exactly the write above, and a user feels that wait as the editor freezing.
+    Dragging a node in the editor is exactly that write, and its wait is what a user feels.
     """
     node_id = project.node_ids[0]
     upsert = asyncio.create_task(_run_upsert(project, catalog_client, rut_client, wallet_info))
@@ -403,9 +393,8 @@ async def test_upsert_does_not_keep_a_pooled_connection_while_calling_the_backen
 ):
     """the backend calls must not occupy a connection of the service's pool
 
-    Every request director-v2 serves takes its connection from the same pool, so a task that keeps one
-    checked out for the whole of a backend call takes it away from all the others; a handful of
-    concurrent starts then drains the pool and the service stops answering anything at all.
+    Every request director-v2 serves takes its connection from the same pool, so a start holding one
+    across a backend call takes it away from the others.
     """
     pool = project.engine.pool
 

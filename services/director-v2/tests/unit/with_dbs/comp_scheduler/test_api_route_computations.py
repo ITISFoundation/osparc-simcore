@@ -360,9 +360,7 @@ async def test_create_computation(
     )
     assert response.status_code == status.HTTP_201_CREATED, response.text
 
-    # CHARACTERIZATION (D6): without a wallet the computation is NOT billed, so
-    # director-v2 must leave the projects pricing state completely untouched:
-    # no pricing links are created for any node.
+    # without a wallet the computation is not billed, so no pricing link is created for any node
     pricing_state = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
     assert pricing_state
     for node_state in pricing_state.values():
@@ -377,7 +375,7 @@ async def _link_computational_nodes(
     pricing_plan_id: int = DEFAULT_PRICING_PLAN_ID,
     pricing_unit_id: int = DEFAULT_PRICING_UNIT_ID,
 ) -> set[NodeID]:
-    """Creates the pricing links the web server creates with a billed project since #9950."""
+    """Creates the pricing links the web-server creates with a billed project (#9950)."""
     linked: set[NodeID] = set()
     for node_id, node in project.workbench.items():
         if to_node_class(node.key) != NodeClass.COMPUTATIONAL:
@@ -416,9 +414,8 @@ async def test_create_computation_with_wallet(
     sqlalchemy_async_engine: AsyncEngine,
     fake_collection_run_id: CollectionRunID,
 ):
-    # In a billable product the web server linked every computational node to a pricing unit when it
-    # created the project. director-v2 reads those links to price the computational nodes and leaves
-    # both the links and the node resources untouched, whatever the service resources are.
+    # the pricing links and `required_resources` belong to the web-server: director-v2 reads them and
+    # writes neither, whatever the service resources are
     user = create_registered_user()
 
     proj = await create_project(
@@ -444,13 +441,12 @@ async def test_create_computation_with_wallet(
     )
     assert response.status_code == status.HTTP_201_CREATED, response.text
 
-    # RUT is asked for the linked pricing units, never for a per-service default. All nodes share
-    # one unit here, so a single call answers for the whole project.
+    # RUT is asked for the linked units only, never for a per-service default; all nodes share one
+    # unit here, so a single call answers for the project
     assert mocked_resource_usage_tracker_service_fcts["get_service_default_pricing_plan"].calls.call_count == 0
     assert mocked_resource_usage_tracker_service_fcts["get_pricing_unit"].calls.call_count == 1
 
-    # the pricing links and `required_resources` belong to the web server: director-v2 reads them
-    # and writes neither, also for a multi-container service, since it no longer sizes nodes
+    # the links and `required_resources` are untouched for a multi-container service too
     pricing_state = await get_node_pricing_state(sqlalchemy_async_engine, proj.uuid)
     assert pricing_state
     for node_id, node_state in pricing_state.items():
@@ -473,7 +469,7 @@ async def test_create_computation_with_wallet(
     assert task_rows
     expected_ec2_types = [] if default_pricing_plan_aws_ec2_type is None else [default_pricing_plan_aws_ec2_type]
     for node_id, pricing_info, hardware_info in task_rows:
-        # only computational nodes are priced here: dynamic nodes are priced by the web server when
+        # only computational nodes are priced here: dynamic nodes are priced by the web-server when
         # they start, and frontend nodes have no pricing at all
         if to_node_class(proj.workbench[f"{node_id}"].key) != NodeClass.COMPUTATIONAL:
             assert pricing_info is None
@@ -505,9 +501,8 @@ async def test_start_computation_with_wallet_and_node_without_pricing_link_raise
     sqlalchemy_async_engine: AsyncEngine,
     fake_collection_run_id: CollectionRunID,
 ):
-    # A billed computational node selected for the run cannot run without a pricing unit, so the
-    # start is refused: no task and no run are written. The pipeline itself is written before the
-    # tasks are generated and stays.
+    # a published computational node of a billed project cannot start without a pricing unit: no task
+    # and no run are written, the pipeline row written before them stays
     user = create_registered_user()
     proj = await create_project(
         user,
@@ -574,9 +569,8 @@ async def test_update_computation_with_wallet_and_node_without_pricing_link_leav
     wallet_info: WalletInfo,
     sqlalchemy_async_engine: AsyncEngine,
 ):
-    # The web-server updates the pipeline after every graph change, with the project's wallet, and a
-    # node may not be linked yet (e.g. a project created before the web-server linked nodes). The
-    # update succeeds and leaves that node unpriced; the web-server links it before the next start.
+    # creating a computation is what the web-server does after every graph change, and a node may
+    # still be unlinked: the call succeeds and leaves that node unpriced
     user = create_registered_user()
     proj = await create_project(
         user,
@@ -635,9 +629,8 @@ async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit(
     sqlalchemy_async_engine: AsyncEngine,
     fake_collection_run_id: CollectionRunID,
 ):
-    # A node that already has a pricing-unit link keeps it: director-v2 neither re-links it to the
-    # product default (RUT is never asked for a service default) nor re-sizes it. The web server
-    # owns both the links and the resources, director-v2 only reads them.
+    # a node that already has a link keeps it: director-v2 neither re-links it to the product default
+    # nor re-sizes it
     user = create_registered_user()
     proj = await create_project(
         user,
@@ -693,7 +686,7 @@ async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit(
             )
         ).all()
     for node_id, pricing_info in task_rows:
-        # a dynamic node is not linked here, the web server links and prices it when it starts
+        # a dynamic node carries no link of its own here, the web-server links it when it starts
         if to_node_class(proj.workbench[f"{node_id}"].key) != NodeClass.COMPUTATIONAL:
             assert pricing_info is None
         else:
@@ -722,8 +715,8 @@ async def test_create_computation_with_wallet_leaves_a_linked_dynamic_node_unpri
     wallet_info: WalletInfo,
     sqlalchemy_async_engine: AsyncEngine,
 ):
-    # The web-server links a dynamic node when it starts it, so a billed project can carry such a
-    # link. A dynamic node is priced when the dynamic service starts, not through `comp_tasks`.
+    # a billed project can carry a link on a dynamic node, because the web-server links it when it
+    # starts the node; starting a computation must leave that link alone and must not price the node
     user = create_registered_user()
     proj = await create_project(user, workbench=fake_workbench_without_outputs)
     await _link_computational_nodes(sqlalchemy_async_engine, proj)
@@ -1331,7 +1324,7 @@ async def test_stop_computation_that_was_never_run_does_not_fail(
 
 
 #
-# CHARACTERIZATION TESTS (pin the state of the DB, not the code that produces it)
+# the DB state a computation leaves behind
 #
 
 
@@ -1355,10 +1348,9 @@ async def test_start_computation_with_zero_credit_wallet_aborts_published_tasks(
     fake_collection_run_id: CollectionRunID,
     sqlalchemy_async_engine: AsyncEngine,
 ):
-    # CHARACTERIZATION (D7): starting a pipeline in a billed product with a wallet that has
-    # zero credits and a non-zero-cost pricing unit must (a) return 402, (b) persist every
-    # task that would have been published as ABORTED and (c) never create a run.
-    # The pricing/resources ownership rework (PRs 1-3) must keep this behavior.
+    # a billed product starts nothing when the wallet has zero credits and the pricing unit costs
+    # something: the call answers 402, every task that would have been published is stored as ABORTED,
+    # and no run is created
     zero_credit_wallet = WalletInfo(
         wallet_id=wallet_id,
         wallet_name=faker.name(),
@@ -1434,14 +1426,11 @@ async def test_run_metadata_keeps_the_wallet_of_the_start(
     fake_collection_run_id: CollectionRunID,
     sqlalchemy_async_engine: AsyncEngine,
 ):
-    # CHARACTERIZATION (D8): the wallet a run is billed to is a SNAPSHOT taken at start time and
-    # persisted in `comp_runs.metadata`. A later computation that carries a DIFFERENT wallet must
-    # not be able to change it: while the pipeline is running, it is rejected (409) and the
-    # metadata of the started run stays the same. The pricing/resources ownership rework
-    # (PRs 1-3) must keep this behavior.
+    # the wallet a run is billed to is stored in `comp_runs.metadata` when the pipeline starts: a
+    # later computation with a different wallet is rejected with 409 and cannot change it
     user = create_registered_user()
     proj = await create_project(user, workbench=fake_workbench_without_outputs)
-    # billed nodes need a pricing unit, which the web server creates with the project
+    # billed nodes need a pricing unit, which the web-server links with the project
     await _link_computational_nodes(sqlalchemy_async_engine, proj)
     await create_pipeline(project_id=f"{proj.uuid}", dag_adjacency_list=fake_workbench_adjacency)
 
