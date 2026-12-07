@@ -12,6 +12,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from _projects_list_common import assert_page_meta_and_links
 from aiohttp.test_utils import TestClient
 from aioresponses import aioresponses
 from models_library.api_schemas_directorv2.comp_runs import (
@@ -109,36 +110,8 @@ async def _list_projects(
     )
     if data is not None:
         assert meta is not None
-        # see [api/specs/webserver/openapi-projects.yaml] for defaults
-        exp_offset = max(int(query_parameters.get("offset", 0)), 0)
-        exp_limit = max(1, min(int(query_parameters.get("limit", 20)), 50))
-        assert meta["offset"] == exp_offset
-        assert meta["limit"] == exp_limit
-        exp_last_page = max(ceil(meta["total"] / meta["limit"] - 1), 0)
         assert links is not None
-        complete_url = client.make_url(url)
-        assert links["self"] == str(URL(complete_url).update_query({"offset": exp_offset, "limit": exp_limit}))
-        assert links["first"] == str(URL(complete_url).update_query({"offset": 0, "limit": exp_limit}))
-        assert links["last"] == str(
-            URL(complete_url).update_query({"offset": exp_last_page * exp_limit, "limit": exp_limit})
-        )
-        if exp_offset <= 0 or meta["total"] == 0:
-            assert links["prev"] is None
-        else:
-            assert links["prev"] == str(
-                URL(complete_url).update_query({"offset": max(exp_offset - exp_limit, 0), "limit": exp_limit})
-            )
-        if exp_offset >= (exp_last_page * exp_limit):
-            assert links["next"] is None
-        else:
-            assert links["next"] == str(
-                URL(complete_url).update_query(
-                    {
-                        "offset": min(exp_offset + exp_limit, exp_last_page * exp_limit),
-                        "limit": exp_limit,
-                    }
-                )
-            )
+        assert_page_meta_and_links(meta, links, client.make_url(url), query_parameters)
     else:
         assert meta is None
         assert links is None
