@@ -53,7 +53,6 @@ from tenacity.stop import stop_after_delay
 from tenacity.wait import wait_random
 
 from ...core.errors import (
-    ClustersKeeperNotAvailableError,
     ComputationalRunNotFoundError,
     ConfigurationError,
     PipelineTaskMissingError,
@@ -497,10 +496,7 @@ async def create_or_update_or_start_computation(
     except PricingPlanUnitNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{e}") from e
 
-    except (
-        ClustersKeeperNotAvailableError,
-        ConfigurationError,
-    ) as e:
+    except ConfigurationError as e:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"{e}") from e
 
     except WalletNotEnoughCreditsError as e:
