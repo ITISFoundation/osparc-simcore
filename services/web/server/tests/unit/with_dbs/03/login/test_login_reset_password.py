@@ -228,6 +228,40 @@ async def test_two_steps_action_confirmation_workflow(
         assert not any(record.levelname == "WARNING" for record in caplog.records), "Unexpected warnings found"
 
 
+async def test_reset_password_link_uses_product_base_url_not_request_host(
+    client: TestClient,
+    default_product_name: ProductName,
+    mocked_notifications_service_send_message_from_template: MockType,
+):
+    assert client.app
+
+    async with NewUser(app=client.app) as user:
+        reset_url = client.app.router["initiate_reset_password"].url_for()
+        response = await client.post(
+            f"{reset_url}",
+            json={"email": user["email"]},
+            headers={
+                X_PRODUCT_NAME_HEADER: default_product_name,
+                "Host": "other.example",
+                "X-Forwarded-Proto": "http",
+            },
+        )
+        await assert_status(response, status.HTTP_200_OK, MSG_EMAIL_SENT.format(**user))
+
+        notification_context = mocked_notifications_service_send_message_from_template.call_args.kwargs["context"]
+        assert notification_context["success"] is True
+        link = notification_context["link"]
+        assert link is not None
+
+        product = products_service.get_product(client.app, product_name=default_product_name)
+        link_origin = str(URL(link).origin())
+        product_origin = str(URL(str(product.base_url)).origin())
+
+        assert link_origin == product_origin, "confirmation link must carry the product canonical origin"
+        assert "other.example" not in link
+        assert notification_context["host"] == product.base_url.host
+
+
 async def test_weak_new_password_does_not_consume_confirmation_code(
     client: TestClient,
     default_product_name: ProductName,
