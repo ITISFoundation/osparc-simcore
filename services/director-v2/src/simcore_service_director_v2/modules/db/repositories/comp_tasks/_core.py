@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, cast
 
@@ -28,6 +29,18 @@ from ...tables import NodeClass, comp_run_snapshot_tasks, comp_tasks
 from .._base import BaseRepository
 
 _logger = logging.getLogger(__name__)
+
+
+def _nodes_in_write_order(
+    pruned_node_ids: set[NodeIDStr], tasks_by_node_id: Mapping[NodeIDStr, CompTaskAtDB]
+) -> list[tuple[NodeIDStr, CompTaskAtDB | None]]:
+    """The project's nodes to write, ordered by node id, with `None` for the nodes to prune
+
+    Postgres takes the `comp_tasks` row locks in the order the statements touch the rows, so two
+    writers of one project deadlock only when they disagree on that order. Pruning and writing share
+    the order because a stale read can make one writer prune a node the other is writing.
+    """
+    return [(node_id, tasks_by_node_id.get(node_id)) for node_id in sorted(pruned_node_ids | tasks_by_node_id.keys())]
 
 
 class CompTasksRepository(BaseRepository):
@@ -146,7 +159,8 @@ class CompTasksRepository(BaseRepository):
 
         A task published in this call gets its run state reset. The tasks of a project whose node
         was skipped while preparing come back from `project_node_ids`, which is why it cannot be
-        derived from `prepared_tasks`.
+        derived from `prepared_tasks`. The nodes are written in the order `_nodes_in_write_order`
+        gives.
         """
         # NOTE: really do an upsert here because of issue https://github.com/ITISFoundation/osparc-simcore/issues/2125
         #
@@ -156,26 +170,26 @@ class CompTasksRepository(BaseRepository):
         # their pricing-unit links from here is what deadlocked the two writers, see
         # https://github.com/ITISFoundation/private-issues/issues/669
         async with transaction_context(self.db_engine) as conn:
-            # get current tasks
             result = await conn.execute(
                 sa.select(comp_tasks.c.node_id).where(comp_tasks.c.project_id == str(project.uuid))
             )
-            # remove the tasks that were removed from project workbench
-            if all_nodes := result.all():
-                node_ids_to_delete = [t.node_id for t in all_nodes if t.node_id not in project_node_ids]
-                for node_id in node_ids_to_delete:
+            pruned_node_ids = {t.node_id for t in result.all() if t.node_id not in project_node_ids}
+            tasks_by_node_id: dict[NodeIDStr, CompTaskAtDB] = {f"{t.node_id}": t for t in prepared_tasks}
+
+            # NOTE: comp_tasks DB only trigger a notification to the webserver if an UPDATE on comp_tasks.outputs or comp_tasks.state is done
+            # NOTE: an exception to this is when a frontend service changes its output since there is no node_ports, the UPDATE must be done here.
+
+            inserted_comp_tasks_db: list[CompTaskAtDB] = []
+            for node_id, comp_task_db in _nodes_in_write_order(pruned_node_ids, tasks_by_node_id):
+                if comp_task_db is None:
+                    # the node is gone from the project workbench
                     await conn.execute(
                         sa.delete(comp_tasks).where(
                             (comp_tasks.c.project_id == str(project.uuid)) & (comp_tasks.c.node_id == node_id)
                         )
                     )
+                    continue
 
-            # insert or update the remaining tasks
-            # NOTE: comp_tasks DB only trigger a notification to the webserver if an UPDATE on comp_tasks.outputs or comp_tasks.state is done
-            # NOTE: an exception to this is when a frontend service changes its output since there is no node_ports, the UPDATE must be done here.
-
-            inserted_comp_tasks_db: list[CompTaskAtDB] = []
-            for comp_task_db in prepared_tasks:
                 insert_stmt = insert(comp_tasks).values(**comp_task_db.to_db_model(exclude={"created", "modified"}))
 
                 exclusion_rule = {"state", "progress"} if comp_task_db.node_id not in published_nodes else set()

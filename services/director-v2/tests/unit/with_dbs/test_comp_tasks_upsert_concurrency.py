@@ -29,6 +29,7 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Final, NamedTuple, cast
 from unittest import mock
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -37,7 +38,7 @@ from models_library.api_schemas_catalog.services import ServiceGet
 from models_library.api_schemas_directorv2.services import ServiceExtras
 from models_library.api_schemas_resource_usage_tracker.pricing_plans import RutPricingUnitGet
 from models_library.projects import ProjectAtDB, ProjectID
-from models_library.projects_nodes_io import NodeID
+from models_library.projects_nodes_io import NodeID, NodeIDStr
 from models_library.resource_tracker import HardwareInfo, UnitExtraInfoTier
 from models_library.service_settings_labels import SimcoreServiceLabels
 from models_library.services import ServiceKey, ServiceMetaDataPublished, ServiceVersion
@@ -56,6 +57,7 @@ from simcore_service_director_v2.models.comp_tasks import CompTaskAtDB
 from simcore_service_director_v2.modules.catalog import CatalogClient
 from simcore_service_director_v2.modules.comp_tasks_preparation import generate_tasks_list_from_project
 from simcore_service_director_v2.modules.db.repositories.comp_tasks import CompTasksRepository
+from simcore_service_director_v2.modules.db.repositories.comp_tasks._core import _nodes_in_write_order
 from simcore_service_director_v2.modules.db.repositories.projects_nodes import (
     ProjectNodesWithPricing,
     ProjectsNodesRepository,
@@ -295,6 +297,25 @@ async def _change_stamps(project: _Project) -> tuple[Any, dict[NodeID, Any]]:
         )
     nodes = {node_id: (await _get_node(project.engine, project.uuid, node_id)).modified for node_id in project.node_ids}
     return last_change_date, nodes
+
+
+def test_nodes_are_written_in_id_order():
+    """Why `upsert_tasks` writes by node id rather than in the order it was handed
+
+    Postgres takes the `comp_tasks` row locks in the order the statements touch the rows, so two
+    writers of one project deadlock only when they disagree on that order. Pruning shares the order
+    because a stale read can make one writer prune a node the other is writing.
+    """
+    node_ids = sorted(NodeID(uuid4()) for _ in range(3))
+    pruned_node_id, *written_node_ids = node_ids
+    tasks_by_node_id: dict[NodeIDStr, CompTaskAtDB] = {
+        f"{node_id}": CompTaskAtDB.model_construct(node_id=node_id) for node_id in reversed(written_node_ids)
+    }
+
+    ordered = _nodes_in_write_order({f"{pruned_node_id}"}, tasks_by_node_id)
+
+    assert [node_id for node_id, _ in ordered] == [f"{node_id}" for node_id in node_ids]
+    assert [task.node_id if task else None for _, task in ordered] == [None, *written_node_ids]
 
 
 async def test_upsert_writes_no_projects_nodes_rows(
