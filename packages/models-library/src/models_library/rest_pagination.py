@@ -34,7 +34,7 @@ type PageOffsetInt = Annotated[
     int,
     Field(
         ge=0,
-        description="The number of items to skip before starting to collect the items for the current pag",
+        description="The number of items to skip before starting to collect the items for the current page",
     ),
 ]
 type PageTotalCount = NonNegativeInt

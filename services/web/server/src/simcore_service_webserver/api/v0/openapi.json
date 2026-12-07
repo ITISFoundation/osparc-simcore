@@ -983,11 +983,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           },
           {
             "name": "type",
@@ -1238,11 +1238,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -2869,11 +2869,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           },
           {
             "name": "review_status",
@@ -3780,11 +3780,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -4403,11 +4403,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -5283,11 +5283,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           },
           {
             "name": "filter_only_running",
@@ -5366,11 +5366,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           },
           {
             "name": "include_children",
@@ -5449,11 +5449,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           },
           {
             "name": "include_children",
@@ -5510,11 +5510,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           },
           {
             "name": "filter_only_running",
@@ -5598,11 +5598,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -5774,11 +5774,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           },
           {
             "name": "folder_id",
@@ -5928,11 +5928,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           },
           {
             "name": "text",
@@ -6437,11 +6437,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -7205,11 +7205,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -7400,11 +7400,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -7584,11 +7584,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -8406,11 +8406,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -9065,11 +9065,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           },
           {
             "name": "type",
@@ -9611,11 +9611,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -9865,11 +9865,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -11536,11 +11536,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -11587,11 +11587,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           },
           {
             "name": "aggregated_by",
@@ -11773,11 +11773,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -11857,11 +11857,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
@@ -13914,11 +13914,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current pag",
+              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
             },
-            "description": "The number of items to skip before starting to collect the items for the current pag"
+            "description": "The number of items to skip before starting to collect the items for the current page"
           }
         ],
         "responses": {
