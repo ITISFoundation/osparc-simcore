@@ -179,6 +179,48 @@ async def test_list_projects_with_invalid_pagination_parameters(
     )
 
 
+@pytest.mark.parametrize(*standard_user_role())
+async def test_list_projects_offset_past_total_returns_empty_page(
+    use_in_memory_redis: RedisSettings,
+    mock_dynamic_scheduler: None,
+    client: TestClient,
+    logged_user: dict[str, Any],
+    primary_group: dict[str, str],
+    osparc_product_name: ProductName,
+    expected: ExpectedResponse,
+    storage_subsystem_mock,
+    director_v2_service_mock: aioresponses,
+    project_db_cleaner,
+    mock_batch_get_computations_latest_states: AsyncMock,
+    tests_data_dir,
+):
+    """Paging past the last page returns an empty page
+
+    Regression: with offset >= total the response builder raised a ValidationError
+    in PageMetaInfoLimitOffset and the middleware logged HTTP 500.
+    """
+    assert client.app
+    async with NewProject(
+        {"name": "offset-past-total"},
+        client.app,
+        user_id=logged_user["id"],
+        product_name=osparc_product_name,
+        tests_data_dir=tests_data_dir,
+    ):
+        url = client.app.router["list_projects"].url_for().with_query({"limit": 10, "offset": 1})
+        resp = await client.get(f"{url}")
+        data, _, meta, links = await assert_status(resp, expected.ok, include_meta=True, include_links=True)
+
+    assert data == []
+    assert meta == {"total": 1, "count": 0, "limit": 10, "offset": 1}
+    complete_url = client.make_url(url)
+    assert links["self"] == f"{URL(complete_url).update_query({'offset': 1, 'limit': 10})}"
+    assert links["first"] == f"{URL(complete_url).update_query({'offset': 0, 'limit': 10})}"
+    assert links["prev"] == f"{URL(complete_url).update_query({'offset': 0, 'limit': 10})}"
+    assert links["next"] is None
+    assert links["last"] == f"{URL(complete_url).update_query({'offset': 0, 'limit': 10})}"
+
+
 @pytest.mark.parametrize("limit", [7, 20, 43])
 @pytest.mark.parametrize(*standard_user_role())
 async def test_list_projects_with_pagination(

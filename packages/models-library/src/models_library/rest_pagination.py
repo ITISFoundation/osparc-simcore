@@ -1,4 +1,4 @@
-from typing import Annotated, Final, Generic, TypeAlias, TypeVar
+from typing import Annotated, Final, Generic, TypeVar
 
 from pydantic import (
     AnyHttpUrl,
@@ -22,7 +22,7 @@ from .utils.common_validators import none_to_empty_list_pre_validator
 MINIMUM_NUMBER_OF_ITEMS_PER_PAGE: Final[int] = 1
 MAXIMUM_NUMBER_OF_ITEMS_PER_PAGE: Final[int] = 50
 
-PageLimitInt: TypeAlias = Annotated[
+type PageLimitInt = Annotated[
     int,
     Field(
         ge=MINIMUM_NUMBER_OF_ITEMS_PER_PAGE,
@@ -30,14 +30,14 @@ PageLimitInt: TypeAlias = Annotated[
         description="The maximum number of items to return in a single page.",
     ),
 ]
-PageOffsetInt: TypeAlias = Annotated[
+type PageOffsetInt = Annotated[
     int,
     Field(
         ge=0,
         description="The number of items to skip before starting to collect the items for the current pag",
     ),
 ]
-PageTotalCount: TypeAlias = NonNegativeInt
+type PageTotalCount = NonNegativeInt
 
 
 DEFAULT_NUMBER_OF_ITEMS_PER_PAGE: Final[PageLimitInt] = TypeAdapter(PageLimitInt).validate_python(20)
@@ -75,14 +75,8 @@ class PageMetaInfoLimitOffset(BaseModel):
     offset: NonNegativeInt = 0
     count: NonNegativeInt
 
-    @field_validator("offset")
-    @classmethod
-    def _check_offset(cls, v, info: ValidationInfo):
-        if v > 0 and v >= info.data["total"]:
-            msg = f"offset {v} cannot be equal or bigger than total {info.data['total']}, please check"
-            raise ValueError(msg)
-        return v
-
+    # NOTE: An offset at or beyond total is a valid empty page: totals change between
+    # requests, so paging past the end must not be an error.
     @field_validator("count")
     @classmethod
     def _check_count(cls, v, info: ValidationInfo):
@@ -92,7 +86,7 @@ class PageMetaInfoLimitOffset(BaseModel):
         if v > info.data["total"]:
             msg = f"count {v} bigger than expected total {info.data['total']}, please check"
             raise ValueError(msg)
-        if "offset" in info.data and (info.data["offset"] + v) > info.data["total"]:
+        if v > 0 and "offset" in info.data and (info.data["offset"] + v) > info.data["total"]:
             msg = f"offset {info.data['offset']} + count {v} is bigger than allowed total {info.data['total']}, please check"
             raise ValueError(msg)
         return v
@@ -107,10 +101,7 @@ class PageMetaInfoLimitOffset(BaseModel):
     )
 
 
-RefT = TypeVar("RefT")
-
-
-class PageRefs(BaseModel, Generic[RefT]):
+class PageRefs[RefT](BaseModel):
     self: RefT
     first: RefT
     prev: RefT | None

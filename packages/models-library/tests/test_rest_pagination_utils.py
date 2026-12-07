@@ -1,3 +1,5 @@
+from math import ceil
+
 import pytest
 from models_library.rest_pagination import Page, PageLinks, PageMetaInfoLimitOffset
 from models_library.rest_pagination_utils import PageDict, paginate_data
@@ -118,3 +120,28 @@ def test_paginating_data(base_url):
         next=None,
         last=str(URL(base_url).with_query(f"some=1&random=4&query=true&offset={last_chunk_offset}&limit={limit}")),
     )
+
+
+def test_paginating_past_the_end_returns_an_empty_page():
+    total_number_of_items = 72
+    limit = 10
+    offset = 80
+    request_url = URL("http://site.com/projects")
+    last_page_offset = (ceil(total_number_of_items / limit) - 1) * limit
+
+    data_obj: PageDict = paginate_data(
+        [],
+        total=total_number_of_items,
+        limit=limit,
+        offset=offset,
+        request_url=request_url,
+    )
+    page = Page[int].model_validate(data_obj)
+
+    assert page.data == []
+    assert page.meta == PageMetaInfoLimitOffset(total=total_number_of_items, count=0, limit=limit, offset=offset)
+    assert f"{page.links.self}" == f"{request_url.with_query(f'offset={offset}&limit={limit}')}"
+    assert f"{page.links.first}" == f"{request_url.with_query(f'offset=0&limit={limit}')}"
+    assert f"{page.links.prev}" == f"{request_url.with_query(f'offset={offset - limit}&limit={limit}')}"
+    assert page.links.next is None
+    assert f"{page.links.last}" == f"{request_url.with_query(f'offset={last_page_offset}&limit={limit}')}"
