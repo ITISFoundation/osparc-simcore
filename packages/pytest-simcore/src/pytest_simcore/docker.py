@@ -51,8 +51,7 @@ async def paused_container(
 ) -> Callable[[str], AbstractAsyncContextManager[None]]:
     """Pauses the container of `container_name` for the duration of the returned context manager
 
-    The k8s flavor freezes the pod's container inside the kind node, which is the same cgroup
-    freeze `docker pause` performs, so a test sees an unresponsive peer either way.
+    Under k8s this delegates to `paused_k8s_container`.
     """
 
     @contextlib.asynccontextmanager

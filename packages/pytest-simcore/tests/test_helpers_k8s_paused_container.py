@@ -7,12 +7,17 @@ test body raises.
 
 # pylint: disable=redefined-outer-name
 
+import datetime
 import re
+import subprocess
 from collections.abc import Callable, Sequence
+from typing import Any
+from unittest import mock
 
 import pytest
-from pytest_simcore.helpers import k8s_paused_container
+from pytest_simcore.helpers.k8s_paused_container import paused_k8s_container
 
+_CLUSTER_NAME: str = "simcore"
 _THAWED_CGROUP_STATE: str = "frozen 0"
 _FROZEN_CGROUP_STATE: str = "frozen 1"
 _CONTAINER_ID: str = "1a2b3c4d"
@@ -29,111 +34,135 @@ _TEST_BODY_ERROR_MESSAGE: str = "the test failed while the broker was paused"
 
 
 class _FakeKindNode:
-    """Applies the node's commands to a frozen flag and answers the queries the helper makes"""
+    """Stands in for the host docker CLI and the single node container of a kind cluster
+
+    Answers the `docker ps` lookup of the node and, through `docker exec`, the crictl, ctr and
+    cgroup queries run inside it, applying `ctr tasks pause|resume` to a frozen flag.
+    """
 
     def __init__(
-        self, container_ids: Sequence[str], *, applies_freeze: bool = True, reports_freeze_state: bool = True
+        self,
+        container_ids: Sequence[str],
+        *,
+        accepts_pause: bool = True,
+        applies_freeze: bool = True,
+        reports_freeze_state: bool = True,
     ) -> None:
         self._container_ids = container_ids
+        self._accepts_pause = accepts_pause
         self._applies_freeze = applies_freeze
         self._reports_freeze_state = reports_freeze_state
-        self.scripts: list[str] = []
+        self.ctr_commands: list[str] = []
         self.frozen = False
 
-    def run(self, script: str) -> str:
-        self.scripts.append(script)
-        if " ps --state running" in script:
+    def run(self, cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        match cmd:
+            case ["docker", "ps", *args] if f"label=io.x-k8s.kind.cluster={_CLUSTER_NAME}" in args:
+                stdout = _NODE
+            case ["docker", "exec", node, "sh", "-c", script] if node == _NODE:
+                stdout = self._run_in_node(cmd, script)
+            case _:
+                stdout = ""
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout=stdout, stderr="")
+
+    def _run_in_node(self, cmd: list[str], script: str) -> str:
+        tool, *_ = script.split()
+        if tool == "crictl" and " ps " in script:
             return "\n".join(self._container_ids)
-        if ".info.pid" in script:
+        if tool == "crictl" and " inspect " in script:
             return "42"
-        if script.endswith('/cgroup.events"'):
+        if tool == "cat" and "/cgroup.events" in script:
             if not self._reports_freeze_state:
                 return "populated 1\n"
-            state = _FROZEN_CGROUP_STATE if self.frozen else _THAWED_CGROUP_STATE
-            return f"populated 1\n{state}\n"
-        if self._applies_freeze and script.endswith(f"tasks pause {_CONTAINER_ID}"):
-            self.frozen = True
-        elif self._applies_freeze and script.endswith(f"tasks resume {_CONTAINER_ID}"):
-            self.frozen = False
+            return f"populated 1\n{_FROZEN_CGROUP_STATE if self.frozen else _THAWED_CGROUP_STATE}\n"
+        if tool == "ctr":
+            self.ctr_commands.append(script)
+            if script == _PAUSE_COMMAND:
+                if not self._accepts_pause:
+                    raise subprocess.CalledProcessError(1, cmd, stderr="ctr: task must be running")
+                self.frozen = self._applies_freeze
+            elif script == _RESUME_COMMAND:
+                self.frozen = False
         return ""
-
-    def scripts_targeting(self, action: str) -> list[str]:
-        return [script for script in self.scripts if f"tasks {action} " in script]
 
 
 @pytest.fixture
 def create_fake_kind_node(monkeypatch: pytest.MonkeyPatch) -> Callable[..., _FakeKindNode]:
-    def _create(
-        container_ids: Sequence[str] = (_CONTAINER_ID,),
-        *,
-        applies_freeze: bool = True,
-        reports_freeze_state: bool = True,
-    ) -> _FakeKindNode:
-        node = _FakeKindNode(container_ids, applies_freeze=applies_freeze, reports_freeze_state=reports_freeze_state)
-        monkeypatch.setattr(k8s_paused_container, "_find_kind_node", lambda _cluster_name: _NODE)
-        monkeypatch.setattr(k8s_paused_container, "_run_in_node", lambda _node, _script: node.run(_script))
+    def _create(container_ids: Sequence[str] = (_CONTAINER_ID,), **node_behaviour: bool) -> _FakeKindNode:
+        node = _FakeKindNode(container_ids, **node_behaviour)
+        monkeypatch.setattr(subprocess, "run", mock.create_autospec(subprocess.run, side_effect=node.run))
         return node
 
     return _create
 
 
-async def test_the_container_is_frozen_for_the_block_and_thawed_after_it(create_fake_kind_node):
+async def test_the_container_is_frozen_for_the_block_and_thawed_after_it(
+    create_fake_kind_node: Callable[..., _FakeKindNode],
+):
     node = create_fake_kind_node()
 
-    async with k8s_paused_container.paused_k8s_container("simcore", "rabbit"):
+    async with paused_k8s_container(_CLUSTER_NAME, "rabbit"):
         assert node.frozen
-        assert node.scripts_targeting("pause") == [_PAUSE_COMMAND]
+        assert node.ctr_commands == [_PAUSE_COMMAND]
 
     assert not node.frozen
-    assert node.scripts_targeting("resume") == [_RESUME_COMMAND]
+    assert node.ctr_commands == [_PAUSE_COMMAND, _RESUME_COMMAND]
 
 
-async def test_the_container_is_thawed_when_the_block_raises(create_fake_kind_node):
+async def test_the_container_is_thawed_when_the_block_raises(create_fake_kind_node: Callable[..., _FakeKindNode]):
     node = create_fake_kind_node()
 
     with pytest.raises(_TestBodyError, match="failed while the broker was paused"):
-        async with k8s_paused_container.paused_k8s_container("simcore", "rabbit"):
+        async with paused_k8s_container(_CLUSTER_NAME, "rabbit"):
             raise _TestBodyError(_TEST_BODY_ERROR_MESSAGE)
 
-    assert node.scripts_targeting("resume") == [_RESUME_COMMAND]
+    assert not node.frozen
+    assert node.ctr_commands == [_PAUSE_COMMAND, _RESUME_COMMAND]
 
 
-async def test_a_freeze_that_does_not_take_effect_is_rejected(create_fake_kind_node, monkeypatch):
+async def test_a_freeze_that_does_not_take_effect_is_rejected(create_fake_kind_node: Callable[..., _FakeKindNode]):
     node = create_fake_kind_node(applies_freeze=False)
-    monkeypatch.setattr(k8s_paused_container, "_FREEZE_TIMEOUT_S", 0.1)
 
     with pytest.raises(AssertionError, match=re.escape(f"cgroup state is '{_THAWED_CGROUP_STATE}'")):
-        async with k8s_paused_container.paused_k8s_container("simcore", "rabbit"):
+        async with paused_k8s_container(_CLUSTER_NAME, "rabbit", freeze_timeout=datetime.timedelta(milliseconds=100)):
             pytest.fail("the container was never frozen")
 
-    assert node.scripts_targeting("resume") == [_RESUME_COMMAND]
+    assert node.ctr_commands == [_PAUSE_COMMAND, _RESUME_COMMAND]
 
 
-async def test_a_node_that_reports_no_freeze_state_is_rejected(create_fake_kind_node):
+async def test_a_rejected_pause_command_is_reported_without_resuming(
+    create_fake_kind_node: Callable[..., _FakeKindNode],
+):
+    node = create_fake_kind_node(accepts_pause=False)
+
+    with pytest.raises(RuntimeError, match="ctr: task must be running"):
+        async with paused_k8s_container(_CLUSTER_NAME, "rabbit"):
+            pytest.fail("the pause was rejected")
+
+    assert node.ctr_commands == [_PAUSE_COMMAND]
+
+
+async def test_a_node_that_reports_no_freeze_state_is_rejected(create_fake_kind_node: Callable[..., _FakeKindNode]):
     node = create_fake_kind_node(reports_freeze_state=False)
 
     with pytest.raises(RuntimeError, match="one 'frozen' line"):
-        async with k8s_paused_container.paused_k8s_container("simcore", "rabbit"):
+        async with paused_k8s_container(_CLUSTER_NAME, "rabbit"):
             pytest.fail("the freeze state was never read")
 
-    assert node.scripts_targeting("resume") == [_RESUME_COMMAND]
+    assert node.ctr_commands == [_PAUSE_COMMAND, _RESUME_COMMAND]
 
 
-async def test_no_container_of_that_name_is_rejected(create_fake_kind_node):
-    node = create_fake_kind_node(container_ids=[])
-
-    with pytest.raises(RuntimeError, match="exactly one running container named 'rabbit'"):
-        async with k8s_paused_container.paused_k8s_container("simcore", "rabbit"):
-            pytest.fail("there is no container to freeze")
-
-    assert not node.scripts_targeting("pause")
-
-
-async def test_two_containers_of_that_name_are_rejected(create_fake_kind_node):
-    node = create_fake_kind_node([_CONTAINER_ID, "5e6f7a8b"])
+@pytest.mark.parametrize(
+    "container_ids",
+    [pytest.param([], id="none"), pytest.param([_CONTAINER_ID, "5e6f7a8b"], id="two")],
+)
+async def test_anything_but_one_container_of_that_name_is_rejected(
+    create_fake_kind_node: Callable[..., _FakeKindNode], container_ids: list[str]
+):
+    node = create_fake_kind_node(container_ids)
 
     with pytest.raises(RuntimeError, match="exactly one running container named 'rabbit'"):
-        async with k8s_paused_container.paused_k8s_container("simcore", "rabbit"):
-            pytest.fail("freezing either container would be arbitrary")
+        async with paused_k8s_container(_CLUSTER_NAME, "rabbit"):
+            pytest.fail("there is no single container to freeze")
 
-    assert not node.scripts_targeting("pause")
+    assert not node.ctr_commands

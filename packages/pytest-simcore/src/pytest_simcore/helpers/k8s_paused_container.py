@@ -8,11 +8,12 @@ rather than a refused connection, and nothing restarts or loses state on resume.
 """
 
 import asyncio
+import datetime
 import logging
 import subprocess
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 
 from annotated_types import doc
 from tenacity.asyncio import AsyncRetrying
@@ -33,12 +34,12 @@ _CONTAINER_NAME_LABEL: Final[str] = "io.kubernetes.container.name"
 
 _FROZEN_CGROUP_EVENT: Final[Annotated[str, doc("cgroup v2 reports a completed freeze in cgroup.events")]] = "frozen 1"
 
-_FREEZE_TIMEOUT_S: Final[
-    Annotated[float, doc("freezing is near-instant, this only absorbs the docker exec latency")]
-] = 10.0
+_DEFAULT_FREEZE_TIMEOUT: Final[
+    Annotated[datetime.timedelta, doc("freezing is near-instant, this only absorbs the docker exec latency")]
+] = datetime.timedelta(seconds=10)
 
 
-def _run(cmd: list[str]) -> str:
+def _run_on_host(cmd: list[str]) -> str:
     try:
         completed: subprocess.CompletedProcess[str] = subprocess.run(  # noqa: S603
             cmd, check=True, capture_output=True, text=True
@@ -50,11 +51,11 @@ def _run(cmd: list[str]) -> str:
 
 
 def _run_in_node(node: str, script: str) -> str:
-    return _run(["docker", "exec", node, "sh", "-c", script])
+    return _run_on_host(["docker", "exec", node, "sh", "-c", script])
 
 
 def _find_kind_node(cluster_name: str) -> str:
-    nodes = _run(
+    nodes = _run_on_host(
         [
             "docker",
             "ps",
@@ -106,11 +107,11 @@ def _get_cgroup_freeze_state(node: str, pid: int) -> str:
     return frozen_lines[0]
 
 
-async def _wait_for_freeze_state(node: str, pid: int, *, frozen: bool) -> None:
+async def _wait_for_freeze_state(node: str, pid: int, *, frozen: bool, max_wait: datetime.timedelta) -> None:
     """Retries until the cgroup of the process reaches the requested state, then raises if it never did"""
     async for attempt in AsyncRetrying(
         wait=wait_fixed(0.1),
-        stop=stop_after_delay(_FREEZE_TIMEOUT_S),
+        stop=stop_after_delay(max_wait),
         retry=retry_if_exception_type(AssertionError),
         reraise=True,
     ):
@@ -119,30 +120,39 @@ async def _wait_for_freeze_state(node: str, pid: int, *, frozen: bool) -> None:
             assert (state == _FROZEN_CGROUP_EVENT) is frozen, f"process {pid} cgroup state is '{state}'"
 
 
-async def _set_frozen(node: str, container_id: str, *, frozen: bool) -> None:
-    action = "pause" if frozen else "resume"
-    _logger.info("%s container %s in kind node %s", "Pausing" if frozen else "Resuming", container_id, node)
+async def _run_ctr_task_action(node: str, container_id: str, action: Literal["pause", "resume"]) -> None:
+    _logger.info("%s container %s in kind node %s", action, container_id, node)
     await asyncio.to_thread(
         _run_in_node,
         node,
         f"ctr -a {_CONTAINERD_ADDRESS} -n {_CONTAINERD_NAMESPACE} tasks {action} {container_id}",
     )
-    pid = await asyncio.to_thread(_get_container_pid, node, container_id)
-    await _wait_for_freeze_state(node, pid, frozen=frozen)
 
 
 @asynccontextmanager
-async def paused_k8s_container(cluster_name: str, container_name: str) -> AsyncIterator[None]:
+async def paused_k8s_container(
+    cluster_name: str,
+    container_name: str,
+    *,
+    freeze_timeout: Annotated[
+        datetime.timedelta, doc("how long the freeze or thaw may take to show in the container's cgroup")
+    ] = _DEFAULT_FREEZE_TIMEOUT,
+) -> AsyncIterator[None]:
     """Freezes the pod container named `container_name` of the kind cluster until the block exits
 
-    Raises RuntimeError if the container cannot be found, frozen or thawed, so a test never runs
-    against a broker it believes to be paused. The container is thawed whenever a freeze was attempted.
+    Raises RuntimeError if the container cannot be found or `ctr` fails, and AssertionError if the
+    cgroup does not reach the frozen or thawed state, so a test never runs against a broker it
+    believes to be paused. Once `ctr` accepts the pause, the container is thawed
+    on exit, also when the freeze fails verification or the block raises.
     """
     node = await asyncio.to_thread(_find_kind_node, cluster_name)
     container_id = await asyncio.to_thread(_resolve_container_id, node, container_name)
+    pid = await asyncio.to_thread(_get_container_pid, node, container_id)
 
+    await _run_ctr_task_action(node, container_id, "pause")
     try:
-        await _set_frozen(node, container_id, frozen=True)
+        await _wait_for_freeze_state(node, pid, frozen=True, max_wait=freeze_timeout)
         yield
     finally:
-        await _set_frozen(node, container_id, frozen=False)
+        await _run_ctr_task_action(node, container_id, "resume")
+        await _wait_for_freeze_state(node, pid, frozen=False, max_wait=freeze_timeout)
