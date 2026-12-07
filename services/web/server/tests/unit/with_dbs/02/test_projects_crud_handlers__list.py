@@ -7,6 +7,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 from math import ceil
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -22,6 +23,7 @@ from models_library.projects_state import RunningState
 from pytest_simcore.helpers.assert_checks import assert_status
 from pytest_simcore.helpers.webserver_parametrizations import (
     ExpectedResponse,
+    MockedStorageSubsystem,
     standard_role_response,
 )
 from pytest_simcore.helpers.webserver_projects import NewProject
@@ -188,11 +190,11 @@ async def test_list_projects_offset_past_total_returns_empty_page(
     primary_group: dict[str, str],
     osparc_product_name: ProductName,
     expected: ExpectedResponse,
-    storage_subsystem_mock,
+    storage_subsystem_mock: MockedStorageSubsystem,
     director_v2_service_mock: aioresponses,
-    project_db_cleaner,
+    project_db_cleaner: None,
     mock_batch_get_computations_latest_states: AsyncMock,
-    tests_data_dir,
+    tests_data_dir: Path,
 ):
     """Paging past the last page returns an empty page
 
