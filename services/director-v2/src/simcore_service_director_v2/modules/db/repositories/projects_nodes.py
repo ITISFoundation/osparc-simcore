@@ -41,7 +41,10 @@ class ProjectNodesWithPricing(NamedTuple):
 
 
 def _node_from_row(row: RowMapping) -> Node:
-    # NOTE: drop NULL columns so Pydantic applies model defaults (e.g. ``state``)
+    """The ``Node`` model of a ``projects_nodes`` row
+
+    NULL columns are dropped so that Pydantic applies the model defaults (e.g. ``state``).
+    """
     return Node.model_validate({column.key: row[column.key] for column in _NODE_COLUMNS if row[column.key] is not None})
 
 
@@ -79,7 +82,7 @@ class ProjectsNodesRepository(BaseRepository):
             row = result.mappings().one_or_none()
             if row is None:
                 raise ProjectNodeNotFoundError(project_id=project_id, node_id=node_id)
-            return Node.model_validate({k: v for k, v in row.items() if v is not None})
+            return _node_from_row(row)
 
     async def get_all(
         self,
@@ -116,6 +119,9 @@ class ProjectsNodesRepository(BaseRepository):
         All three come from one query, so every node in `nodes` has an entry in `required_resources`.
         A node that was never sized has empty resources, and a node without a pricing-unit link is
         left out of `pricing_unit_ids`.
+
+        The rows are read inside the connection and turned into models outside it, so the connection
+        goes back to the pool before the conversion takes its time.
         """
         async with pass_or_acquire_connection(self.db_engine, connection) as conn:
             stmt = (
@@ -135,20 +141,20 @@ class ProjectsNodesRepository(BaseRepository):
                 .where(projects_nodes.c.project_uuid == f"{project_id}")
             )
             result = await conn.execute(stmt)
-            nodes: NodesDict = {}
-            required_resources: dict[NodeID, ServiceResourcesDict] = {}
-            pricing_unit_ids: dict[NodeID, PricingPlanAndUnitIdsTuple] = {}
-            for row in result.mappings():
-                node_id = NodeID(row["node_id"])
-                nodes[f"{node_id}"] = _node_from_row(row)
-                required_resources[node_id] = _SERVICE_RESOURCES_ADAPTER.validate_python(
-                    row["required_resources"] or {}
+            rows = result.mappings().all()
+
+        nodes: NodesDict = {}
+        required_resources: dict[NodeID, ServiceResourcesDict] = {}
+        pricing_unit_ids: dict[NodeID, PricingPlanAndUnitIdsTuple] = {}
+        for row in rows:
+            node_id = NodeID(row["node_id"])
+            nodes[f"{node_id}"] = _node_from_row(row)
+            required_resources[node_id] = _SERVICE_RESOURCES_ADAPTER.validate_python(row["required_resources"] or {})
+            if row["pricing_plan_id"] is not None:
+                pricing_unit_ids[node_id] = PricingPlanAndUnitIdsTuple(
+                    pricing_plan_id=row["pricing_plan_id"],
+                    pricing_unit_id=row["pricing_unit_id"],
                 )
-                if row["pricing_plan_id"] is not None:
-                    pricing_unit_ids[node_id] = PricingPlanAndUnitIdsTuple(
-                        pricing_plan_id=row["pricing_plan_id"],
-                        pricing_unit_id=row["pricing_unit_id"],
-                    )
-            return ProjectNodesWithPricing(
-                nodes=nodes, required_resources=required_resources, pricing_unit_ids=pricing_unit_ids
-            )
+        return ProjectNodesWithPricing(
+            nodes=nodes, required_resources=required_resources, pricing_unit_ids=pricing_unit_ids
+        )
