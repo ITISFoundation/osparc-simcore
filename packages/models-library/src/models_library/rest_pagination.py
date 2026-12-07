@@ -70,13 +70,17 @@ class PageQueryParameters(RequestParameters):
 
 
 class PageMetaInfoLimitOffset(BaseModel):
+    """Pagination meta: count reflects the returned chunk size.
+
+    An offset at or beyond total is a valid empty page: totals change between
+    requests, so paging past the end must not be an error.
+    """
+
     limit: PositiveInt = DEFAULT_NUMBER_OF_ITEMS_PER_PAGE
     total: PageTotalCount
     offset: NonNegativeInt = 0
     count: NonNegativeInt
 
-    # NOTE: An offset at or beyond total is a valid empty page: totals change between
-    # requests, so paging past the end must not be an error.
     @field_validator("count")
     @classmethod
     def _check_count(cls, v, info: ValidationInfo):
