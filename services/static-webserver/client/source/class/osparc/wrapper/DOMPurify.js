@@ -36,6 +36,18 @@ qx.Class.define("osparc.wrapper.DOMPurify", {
     VERSION: "2.0.0",
     URL: "https://github.com/cure53/DOMPurify",
 
+    registerLabelSanitizer: function() {
+      // qx rich labels write strings to innerHTML in two paths, qx.bom.Label.setValue and
+      // qx.bom.Label.getHtmlSize (layout measurement); both must sanitize.
+      const sanitize = html =>
+        (typeof html === "string" ? osparc.wrapper.DOMPurify.sanitize(html) : html);
+      qx.bom.Label.setSanitizer(sanitize);
+      const getHtmlSize = qx.bom.Label.getHtmlSize.bind(qx.bom.Label);
+      qx.bom.Label.getHtmlSize = function(content, styles, width) {
+        return getHtmlSize(sanitize(content), styles, width);
+      };
+    },
+
     sanitizeUrl: function(url) {
       const clean = osparc.wrapper.DOMPurify.getInstance().sanitize(url);
       if ((url && url !== clean) || (clean !== "" && !osparc.utils.Utils.isValidHttpUrl(clean))) {

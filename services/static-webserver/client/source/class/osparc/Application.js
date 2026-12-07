@@ -83,6 +83,8 @@ qx.Class.define("osparc.Application", {
         osparc.wrapper.IntlTelInput.getInstance().init()
       ]);
 
+      osparc.wrapper.DOMPurify.registerLabelSanitizer();
+
       // trackers
       osparc.announcement.Tracker.getInstance().startTracker();
       osparc.WindowSizeTracker.getInstance().startTracker();
