@@ -26,6 +26,4 @@ __all__: tuple[str, ...] = (
     "projects_networks",
     "projects_node_to_pricing_unit",
     "projects_nodes",
-)
-
-# nopycln: file  # noqa: ERA001
+)  # nopycln: file
