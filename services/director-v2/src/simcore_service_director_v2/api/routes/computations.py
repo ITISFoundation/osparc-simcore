@@ -70,6 +70,7 @@ from ...models.comp_runs import (
 from ...models.comp_tasks import CompTaskAtDB
 from ...modules.catalog import CatalogClient
 from ...modules.comp_scheduler import run_new_pipeline, stop_pipeline
+from ...modules.comp_tasks_preparation import generate_tasks_list_from_project
 from ...modules.db.repositories.comp_pipelines import CompPipelinesRepository
 from ...modules.db.repositories.comp_runs import CompRunsRepository
 from ...modules.db.repositories.comp_tasks import CompTasksRepository
@@ -451,22 +452,33 @@ async def create_or_update_or_start_computation(
         if computation.start_pipeline:
             await _check_pipeline_startable(minimal_computational_dag, computation, catalog_client)
 
+        assert computation.product_name  # nosec
+        min_computation_nodes: list[NodeID] = [NodeID(n) for n in minimal_computational_dag.nodes()]
+        published_nodes: list[NodeID] = min_computation_nodes if computation.start_pipeline else []
+
+        # the catalog and the resource-usage tracker are asked here, before anything is written: a
+        # start rejected on pricing (404) or credits must leave no half-written pipeline behind
+        prepared_tasks, insufficient_credits = await generate_tasks_list_from_project(
+            project=project,
+            project_nodes_with_pricing=project_nodes_with_pricing,
+            catalog_client=catalog_client,
+            published_nodes=published_nodes,
+            user_id=computation.user_id,
+            product_name=computation.product_name,
+            rut_client=rut_client,
+            wallet_info=computation.wallet_info,
+        )
+
         await comp_pipelines_repo.upsert_pipeline(
             project_id=project.uuid,
             dag_graph=minimal_computational_dag,
             publish=computation.start_pipeline or False,
         )
-        assert computation.product_name  # nosec
-        min_computation_nodes: list[NodeID] = [NodeID(n) for n in minimal_computational_dag.nodes()]
-        comp_tasks, insufficient_credits = await comp_tasks_repo.upsert_tasks_from_project(
+        comp_tasks = await comp_tasks_repo.upsert_tasks(
             project=project,
-            project_nodes_with_pricing=project_nodes_with_pricing,
-            catalog_client=catalog_client,
-            published_nodes=min_computation_nodes if computation.start_pipeline else [],
-            user_id=computation.user_id,
-            product_name=computation.product_name,
-            rut_client=rut_client,
-            wallet_info=computation.wallet_info,
+            project_node_ids=set(project_nodes),
+            prepared_tasks=prepared_tasks,
+            published_nodes=published_nodes,
         )
 
         pipeline_started = await _start_pipeline_if_requested(

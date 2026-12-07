@@ -1,3 +1,10 @@
+"""Prepares the `comp_tasks` rows of a project from its nodes.
+
+The catalog and the resource-usage tracker are called from here so that the `comp_tasks` repository
+writes rows only, and never holds a pooled connection across those calls
+(https://github.com/ITISFoundation/osparc-simcore/issues/9819).
+"""
+
 import asyncio
 import logging
 from decimal import Decimal
@@ -36,15 +43,15 @@ from models_library.users import UserID
 from models_library.wallets import ZERO_CREDITS, WalletInfo
 from servicelib.utils import limited_gather
 
-from .....core.errors import PricingPlanUnitNotFoundError
-from .....models.comp_tasks import CompTaskAtDB, Image, NodeSchema
-from .....models.pricing import PricingInfo
-from .....modules.resource_usage_tracker_client import ResourceUsageTrackerClient
-from .....utils.computations import to_node_class
-from ....catalog import CatalogClient
-from ....comp_scheduler._utils import COMPLETED_STATES
-from ...tables import NodeClass
-from ..projects_nodes import ProjectNodesWithPricing
+from ..core.errors import PricingPlanUnitNotFoundError
+from ..models.comp_tasks import CompTaskAtDB, Image, NodeSchema
+from ..models.pricing import PricingInfo
+from ..utils.computations import to_node_class
+from .catalog import CatalogClient
+from .comp_scheduler._utils import COMPLETED_STATES
+from .db.repositories.projects_nodes import ProjectNodesWithPricing
+from .db.tables import NodeClass
+from .resource_usage_tracker_client import ResourceUsageTrackerClient
 
 _logger = logging.getLogger(__name__)
 
@@ -255,6 +262,13 @@ async def generate_tasks_list_from_project(
     """Returns (tasks_list, insufficient_credits).
 
     If insufficient_credits is True, affected published nodes were set to ABORTED.
+
+    Raises PricingPlanUnitNotFoundError when a published computational node carries no pricing-unit
+    link, which is why a caller that writes anything calls this first.
+
+    A published node is sized and priced from the `project_nodes_with_pricing` snapshot: a node the
+    web-server re-sizes or re-links while the calls below are in flight is billed and placed as read
+    here, and only a later upsert of the project picks that change up.
     """
     project_nodes = project_nodes_with_pricing.nodes
     node_required_resources = project_nodes_with_pricing.required_resources

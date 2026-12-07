@@ -9,8 +9,6 @@ from models_library.projects import ProjectAtDB, ProjectID
 from models_library.projects_nodes_io import NodeID
 from models_library.projects_state import RunningState
 from models_library.rest_ordering import OrderBy, OrderDirection
-from models_library.users import UserID
-from models_library.wallets import WalletInfo
 from pydantic import TypeAdapter
 from servicelib.logging_utils import log_context
 from simcore_postgres_database.utils_repos import pass_or_acquire_connection, transaction_context
@@ -24,14 +22,10 @@ from .....core.errors import (
 )
 from .....models.comp_runs import RunID
 from .....models.comp_tasks import CompTaskAtDB, ComputationTaskForRpcDBGet
-from .....modules.resource_usage_tracker_client import ResourceUsageTrackerClient
 from .....utils.computations import to_node_class
 from .....utils.db import RUNNING_STATE_TO_DB
-from ....catalog import CatalogClient
 from ...tables import NodeClass, comp_run_snapshot_tasks, comp_tasks
 from .._base import BaseRepository
-from ..projects_nodes import ProjectNodesWithPricing
-from . import _utils
 
 _logger = logging.getLogger(__name__)
 
@@ -140,34 +134,20 @@ class CompTasksRepository(BaseRepository):
             )
             return nid is not None
 
-    async def upsert_tasks_from_project(
+    async def upsert_tasks(
         self,
         *,
         project: ProjectAtDB,
-        project_nodes_with_pricing: ProjectNodesWithPricing,
-        catalog_client: CatalogClient,
+        project_node_ids: set[NodeID],
+        prepared_tasks: list[CompTaskAtDB],
         published_nodes: list[NodeID],
-        user_id: UserID,
-        product_name: str,
-        rut_client: ResourceUsageTrackerClient,
-        wallet_info: WalletInfo | None,
-    ) -> tuple[list[CompTaskAtDB], bool]:
-        """Returns (comp_tasks, insufficient_credits).
+    ) -> list[CompTaskAtDB]:
+        """Writes the prepared tasks of a project, dropping the tasks of nodes it no longer has
 
-        If insufficient_credits is True, affected published nodes were set to ABORTED.
+        A task published in this call gets its run state reset. The tasks of a project whose node
+        was skipped while preparing come back from `project_node_ids`, which is why it cannot be
+        derived from `prepared_tasks`.
         """
-        project_nodes = project_nodes_with_pricing.nodes
-        list_of_comp_tasks_in_project, insufficient_credits = await _utils.generate_tasks_list_from_project(
-            project=project,
-            project_nodes_with_pricing=project_nodes_with_pricing,
-            catalog_client=catalog_client,
-            published_nodes=published_nodes,
-            user_id=user_id,
-            product_name=product_name,
-            rut_client=rut_client,
-            wallet_info=wallet_info,
-        )
-
         # NOTE: really do an upsert here because of issue https://github.com/ITISFoundation/osparc-simcore/issues/2125
         async with transaction_context(self.db_engine) as conn:
             # get current tasks
@@ -176,7 +156,7 @@ class CompTasksRepository(BaseRepository):
             )
             # remove the tasks that were removed from project workbench
             if all_nodes := result.all():
-                node_ids_to_delete = [t.node_id for t in all_nodes if t.node_id not in project_nodes]
+                node_ids_to_delete = [t.node_id for t in all_nodes if NodeID(t.node_id) not in project_node_ids]
                 for node_id in node_ids_to_delete:
                     await conn.execute(
                         sa.delete(comp_tasks).where(
@@ -189,7 +169,7 @@ class CompTasksRepository(BaseRepository):
             # NOTE: an exception to this is when a frontend service changes its output since there is no node_ports, the UPDATE must be done here.
 
             inserted_comp_tasks_db: list[CompTaskAtDB] = []
-            for comp_task_db in list_of_comp_tasks_in_project:
+            for comp_task_db in prepared_tasks:
                 insert_stmt = insert(comp_tasks).values(**comp_task_db.to_db_model(exclude={"created", "modified"}))
 
                 exclusion_rule = {"state", "progress"} if comp_task_db.node_id not in published_nodes else set()
@@ -215,7 +195,7 @@ class CompTasksRepository(BaseRepository):
                     "inserted the following tasks in comp_tasks: %s",
                     f"{inserted_comp_tasks_db=}",
                 )
-            return inserted_comp_tasks_db, insufficient_credits
+            return inserted_comp_tasks_db
 
     async def _update_task(
         self,

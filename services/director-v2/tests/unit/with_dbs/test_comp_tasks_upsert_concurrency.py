@@ -1,11 +1,16 @@
 # pylint: disable=redefined-outer-name
 # pylint: disable=unused-argument
-"""What `upsert_tasks_from_project` writes, and what it may hold across the backend calls
+"""What preparing and upserting the tasks of a project writes, and what it may hold across the calls
 
-The upsert writes `comp_tasks` rows only. The node rows and their pricing-unit links belong to the
-web-server, which takes `lock_project_for_write` before writing them, so director-v2 takes no lock on
-the parent `projects` row: writing those rows from two services is what deadlocked them
-(https://github.com/ITISFoundation/private-issues/issues/669).
+Only `comp_tasks` rows are written. The node rows and their pricing-unit links belong to the
+web-server, which takes `lock_project_for_write` (`FOR NO KEY UPDATE` on the `projects` row) before
+writing them. Writing those rows from either service while holding that lock is what deadlocked the
+two (https://github.com/ITISFoundation/private-issues/issues/669).
+
+director-v2 takes no lock of its own on the `projects` row, but every `comp_tasks` insert takes the
+`FOR KEY SHARE` that its foreign key to `projects` requires, and that conflicts with
+`FOR NO KEY UPDATE` -- the two writers can still meet on the row. What changed is how long
+director-v2 holds it: the write of the tasks, instead of the whole upsert including the calls below.
 
 The catalog and resource-usage-tracker calls take 500ms to 1.5s, so they run before the transaction
 opens. Running them inside it would keep a pooled connection and the transaction open for the whole
@@ -47,6 +52,7 @@ from pytest_simcore.helpers.postgres_locks import TIMEOUT_S, wait_until
 from simcore_postgres_database.utils_projects_nodes import ProjectNode, ProjectNodesRepo
 from simcore_service_director_v2.models.comp_tasks import CompTaskAtDB
 from simcore_service_director_v2.modules.catalog import CatalogClient
+from simcore_service_director_v2.modules.comp_tasks_preparation import generate_tasks_list_from_project
 from simcore_service_director_v2.modules.db.repositories.comp_tasks import CompTasksRepository
 from simcore_service_director_v2.modules.db.repositories.projects_nodes import (
     ProjectNodesWithPricing,
@@ -257,7 +263,8 @@ async def _run_upsert(
     rut_client: ResourceUsageTrackerClient,
     wallet_info: WalletInfo,
 ) -> tuple[list[CompTaskAtDB], bool]:
-    return await CompTasksRepository(project.engine).upsert_tasks_from_project(
+    """the route's path: prepare the tasks against the backends, then write them"""
+    prepared_tasks, insufficient_credits = await generate_tasks_list_from_project(
         project=project.project_row,
         project_nodes_with_pricing=project.project_nodes,
         catalog_client=catalog_client,
@@ -267,6 +274,13 @@ async def _run_upsert(
         rut_client=rut_client,
         wallet_info=wallet_info,
     )
+    tasks = await CompTasksRepository(project.engine).upsert_tasks(
+        project=project.project_row,
+        project_node_ids=set(project.project_nodes.nodes),
+        prepared_tasks=prepared_tasks,
+        published_nodes=[],
+    )
+    return tasks, insufficient_credits
 
 
 async def _change_stamps(project: _Project) -> tuple[Any, dict[NodeID, Any]]:
@@ -314,17 +328,18 @@ async def test_upsert_writes_no_projects_nodes_rows(
         assert task.image.node_requirements.ram == _RESERVED_RAM
 
 
-async def test_upsert_asks_each_backend_once_per_service(
+async def test_upsert_asks_each_backend_once_per_service_and_unit(
     project: _Project,
     catalog_gate: _CatalogGate,
     catalog_client: CatalogClient,
     rut_client: ResourceUsageTrackerClient,
     wallet_info: WalletInfo,
 ):
-    """both nodes of the project run the same service, so every backend is asked once for it
+    """both nodes run the same service and share one pricing unit, so each backend is asked once
 
-    Every remote call adds to how long starting a computation takes, so asking per node instead of
-    per service multiplies that wait -- and with it the time a pooled connection is checked out.
+    Every remote call adds to how long an upsert takes, so asking per node instead of per service
+    and per pricing unit multiplies that wait -- and with it the time a pooled connection is checked
+    out.
     """
     assert len(project.node_ids) == 2
     keys = {node.key for node in project.project_nodes.nodes.values()}
@@ -356,7 +371,9 @@ async def test_upsert_does_not_lock_the_project_row_while_calling_the_backends(
 ):
     """another session writing one node must not wait for director-v2's backend calls
 
-    Dragging a node in the editor is exactly that write, and its wait is what a user feels.
+    Dragging a node in the editor is exactly that write, and its wait is what a user feels. Nothing
+    is published in this file's upserts, but the catalog and pricing calls they make are the ones a
+    start makes too.
     """
     node_id = project.node_ids[0]
     upsert = asyncio.create_task(_run_upsert(project, catalog_client, rut_client, wallet_info))
@@ -407,7 +424,7 @@ async def test_upsert_does_not_keep_a_pooled_connection_while_calling_the_backen
 
     def _checked_out() -> int:
         # `Pool.checkedout()` is documented by SQLAlchemy but missing from its type stubs
-        return pool.checkedout()  # type: ignore # connections in use
+        return pool.checkedout()  # type: ignore[attr-defined]  # connections in use
 
     baseline = _checked_out()
 
