@@ -206,6 +206,7 @@ jobs:
               - 'scripts/mypy/*'
               - 'mypy.ini'
               - 'charts/**'
+              - 'k8s/**'
               - 'services/**/helmfile*'
               - 'services/**/helm-values*'
             dask-sidecar:
