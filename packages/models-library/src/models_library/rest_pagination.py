@@ -101,7 +101,12 @@ class PageMetaInfoLimitOffset(BaseModel):
     )
 
 
-class PageRefs[RefT](BaseModel):
+RefT = TypeVar("RefT")
+
+
+# kept as a Generic subclass: with PEP 695 type parameters, pylint flags the
+# self= keyword of every PageLinks(...) call as W1117
+class PageRefs(BaseModel, Generic[RefT]):
     self: RefT
     first: RefT
     prev: RefT | None
