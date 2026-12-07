@@ -7,10 +7,12 @@ web-server, which takes `lock_project_for_write` (`FOR NO KEY UPDATE` on the `pr
 writing them. Writing those rows from either service while holding that lock is what deadlocked the
 two (https://github.com/ITISFoundation/private-issues/issues/669).
 
-director-v2 takes no lock of its own on the `projects` row, but every `comp_tasks` insert takes the
-`FOR KEY SHARE` that its foreign key to `projects` requires, and that conflicts with
-`FOR NO KEY UPDATE` -- the two writers can still meet on the row. What changed is how long
-director-v2 holds it: the write of the tasks, instead of the whole upsert including the calls below.
+director-v2 takes no lock of its own on the `projects` row. Every `comp_tasks` insert still takes the
+`FOR KEY SHARE` that its foreign key to `projects` requires, and that mode does not conflict with
+`FOR NO KEY UPDATE` (Table 13.3 of
+https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS), so neither writer waits
+behind the other on that row. Before, director-v2 took the same `FOR NO KEY UPDATE` as the web-server,
+which made the two queue on the row for as long as the whole upsert ran.
 
 The catalog and resource-usage-tracker calls take 500ms to 1.5s, so they run before the transaction
 opens. Running them inside it would keep a pooled connection and the transaction open for the whole
@@ -362,7 +364,7 @@ async def test_upsert_asks_each_backend_once_per_service_and_unit(
     mocked_rut.get_pricing_unit.assert_called_once()
 
 
-async def test_upsert_does_not_lock_the_project_row_while_calling_the_backends(
+async def test_upsert_does_not_stall_a_node_write_while_calling_the_backends(
     project: _Project,
     catalog_gate: _CatalogGate,
     catalog_client: CatalogClient,
@@ -389,8 +391,8 @@ async def test_upsert_does_not_lock_the_project_row_while_calling_the_backends(
         results = await asyncio.wait_for(asyncio.gather(probe, upsert, return_exceptions=True), timeout=TIMEOUT_S)
         outcome = f"waited {results[0]:.3f}s" if isinstance(results[0], float) else f"failed with {results[0]!r}"
         pytest.fail(
-            f"the node write {outcome}: director-v2 keeps the `projects` row busy for as long as it "
-            "asks the backends, so that row -- and with it every node write of the project -- is unavailable"
+            f"the node write {outcome}: director-v2 holds a lock on the `projects` row that the "
+            "web-server's `FOR NO KEY UPDATE` waits for, so every node write of the project is unavailable"
         )
 
     catalog_gate.release.set()
@@ -403,7 +405,7 @@ async def test_upsert_does_not_lock_the_project_row_while_calling_the_backends(
 
     _logger.info(
         "a node write from another session took %.3fs while director-v2 was still stalled inside its "
-        "catalog call, i.e. the `projects` row stayed free across the backend calls",
+        "catalog call, i.e. the foreign key's `FOR KEY SHARE` did not hold off the web-server's write",
         probe.result(),
     )
 
