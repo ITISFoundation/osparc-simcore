@@ -120,8 +120,6 @@ def test_paginating_data(base_url):
     )
 
 
-# prev is one page before self, so it can address an offset past the last page:
-# following prev from a stale offset decrements by limit until it reaches the collection
 @pytest.mark.parametrize(
     "total_number_of_items, limit, offset, expected_prev_offset, last_page_offset",
     [
@@ -136,6 +134,11 @@ def test_paginating_past_the_end_returns_an_empty_page(
     expected_prev_offset: int,
     last_page_offset: int,
 ):
+    """An offset at or beyond total yields an empty page
+
+    prev is one page before self even when that lands past the last page, so
+    following prev from a stale offset decrements by limit toward the collection.
+    """
     request_url = URL("http://site.com/projects")
 
     data_obj: PageDict = paginate_data(

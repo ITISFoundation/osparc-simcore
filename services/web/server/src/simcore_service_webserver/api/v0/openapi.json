@@ -24235,7 +24235,8 @@
           "total",
           "count"
         ],
-        "title": "PageMetaInfoLimitOffset"
+        "title": "PageMetaInfoLimitOffset",
+        "description": "Pagination meta: count reflects the returned chunk size.\n\nAn offset at or beyond total is a valid empty page: totals change between\nrequests, so paging past the end must not be an error."
       },
       "Page_CatalogLatestServiceGet_": {
         "properties": {
