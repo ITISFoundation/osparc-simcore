@@ -135,7 +135,7 @@ async def _list_and_assert_projects(
         assert links["last"] == str(
             URL(complete_url).update_query({"offset": exp_last_page * exp_limit, "limit": exp_limit})
         )
-        if exp_offset <= 0:
+        if exp_offset <= 0 or meta["total"] == 0:
             assert links["prev"] is None
         else:
             assert links["prev"] == str(

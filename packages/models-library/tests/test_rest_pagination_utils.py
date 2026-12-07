@@ -120,12 +120,23 @@ def test_paginating_data(base_url):
     )
 
 
-def test_paginating_past_the_end_returns_an_empty_page():
-    total_number_of_items = 72
-    limit = 10
-    offset = 80
+# prev is one page before self, so it can address an offset past the last page:
+# following prev from a stale offset decrements by limit until it reaches the collection
+@pytest.mark.parametrize(
+    "total_number_of_items, limit, offset, expected_prev_offset, last_page_offset",
+    [
+        pytest.param(72, 10, 80, 70, 70, id="one page past the end"),  # last page holds items 70-71
+        pytest.param(3, 10, 1000, 990, 0, id="far past the end"),
+    ],
+)
+def test_paginating_past_the_end_returns_an_empty_page(
+    total_number_of_items: int,
+    limit: int,
+    offset: int,
+    expected_prev_offset: int,
+    last_page_offset: int,
+):
     request_url = URL("http://site.com/projects")
-    last_page_offset = 70  # 72 items in pages of 10: last page holds items 70-71
 
     data_obj: PageDict = paginate_data(
         [],
@@ -140,7 +151,7 @@ def test_paginating_past_the_end_returns_an_empty_page():
     assert page.meta == PageMetaInfoLimitOffset(total=total_number_of_items, count=0, limit=limit, offset=offset)
     assert f"{page.links.self}" == f"{request_url.with_query(f'offset={offset}&limit={limit}')}"
     assert f"{page.links.first}" == f"{request_url.with_query(f'offset=0&limit={limit}')}"
-    assert f"{page.links.prev}" == f"{request_url.with_query(f'offset={offset - limit}&limit={limit}')}"
+    assert f"{page.links.prev}" == f"{request_url.with_query(f'offset={expected_prev_offset}&limit={limit}')}"
     assert page.links.next is None
     assert f"{page.links.last}" == f"{request_url.with_query(f'offset={last_page_offset}&limit={limit}')}"
 

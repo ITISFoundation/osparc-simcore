@@ -122,7 +122,7 @@ async def _list_projects(
         assert links["last"] == str(
             URL(complete_url).update_query({"offset": exp_last_page * exp_limit, "limit": exp_limit})
         )
-        if exp_offset <= 0:
+        if exp_offset <= 0 or meta["total"] == 0:
             assert links["prev"] is None
         else:
             assert links["prev"] == str(
@@ -196,10 +196,9 @@ async def test_list_projects_offset_past_total_returns_empty_page(
     mock_batch_get_computations_latest_states: AsyncMock,
     tests_data_dir: Path,
 ):
-    """Paging past the last page returns an empty page
+    """An offset at or beyond total is a valid empty page, not an error
 
-    Regression: with offset >= total the response builder raised a ValidationError
-    in PageMetaInfoLimitOffset and the middleware logged HTTP 500.
+    Totals change between requests, so a client can page past the end.
     """
     assert client.app
     async with NewProject(
