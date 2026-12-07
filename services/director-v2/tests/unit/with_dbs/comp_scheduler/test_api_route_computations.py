@@ -414,8 +414,10 @@ async def test_create_computation_with_wallet(
     sqlalchemy_async_engine: AsyncEngine,
     fake_collection_run_id: CollectionRunID,
 ):
-    # the pricing links and `required_resources` belong to the web-server: director-v2 reads them and
-    # writes neither, whatever the service resources are
+    """the pricing links and `required_resources` belong to the web-server
+
+    director-v2 reads them and writes neither, whatever the service resources are.
+    """
     user = create_registered_user()
 
     proj = await create_project(
@@ -501,8 +503,11 @@ async def test_start_computation_with_wallet_and_node_without_pricing_link_raise
     sqlalchemy_async_engine: AsyncEngine,
     fake_collection_run_id: CollectionRunID,
 ):
-    # a published computational node of a billed project cannot start without a pricing unit: no task
-    # and no run are written, the pipeline row written before them stays
+    """a published computational node of a billed project cannot start without a pricing unit
+
+    Nothing gets written: the pricing check happens while preparing the tasks, which is before the
+    pipeline row, so the rejected start leaves no pipeline behind for a reader to mistake for a run.
+    """
     user = create_registered_user()
     proj = await create_project(
         user,
@@ -547,7 +552,7 @@ async def test_start_computation_with_wallet_and_node_without_pricing_link_raise
             )
         ).all()
     assert not task_rows
-    assert [state for (state,) in pipeline_states] == [StateType.PUBLISHED]
+    assert not pipeline_states
     assert not runs
 
 
@@ -569,8 +574,10 @@ async def test_update_computation_with_wallet_and_node_without_pricing_link_leav
     wallet_info: WalletInfo,
     sqlalchemy_async_engine: AsyncEngine,
 ):
-    # creating a computation is what the web-server does after every graph change, and a node may
-    # still be unlinked: the call succeeds and leaves that node unpriced
+    """creating a computation is what the web-server does after every graph change
+
+    A node may still be unlinked there: the call succeeds and leaves that node unpriced.
+    """
     user = create_registered_user()
     proj = await create_project(
         user,
@@ -629,8 +636,10 @@ async def test_create_computation_with_wallet_keeps_pre_linked_pricing_unit(
     sqlalchemy_async_engine: AsyncEngine,
     fake_collection_run_id: CollectionRunID,
 ):
-    # a node that already has a link keeps it: director-v2 neither re-links it to the product default
-    # nor re-sizes it
+    """a node that already has a pricing-unit link keeps it
+
+    director-v2 neither re-links it to the product default nor re-sizes it.
+    """
     user = create_registered_user()
     proj = await create_project(
         user,
@@ -715,8 +724,10 @@ async def test_create_computation_with_wallet_leaves_a_linked_dynamic_node_unpri
     wallet_info: WalletInfo,
     sqlalchemy_async_engine: AsyncEngine,
 ):
-    # a billed project can carry a link on a dynamic node, because the web-server links it when it
-    # starts the node; starting a computation must leave that link alone and must not price the node
+    """a dynamic node may carry a pricing link, which the web-server sets when it starts the node
+
+    Starting a computation leaves that link alone and does not price the node.
+    """
     user = create_registered_user()
     proj = await create_project(user, workbench=fake_workbench_without_outputs)
     await _link_computational_nodes(sqlalchemy_async_engine, proj)
@@ -1417,12 +1428,15 @@ async def test_run_metadata_keeps_the_wallet_of_the_start(
     create_pipeline: Callable[..., Awaitable[CompPipelineAtDB]],
     async_client: httpx2.AsyncClient,
     wallet_info: WalletInfo,
+    wallet_id: WalletID,
     faker: Faker,
     fake_collection_run_id: CollectionRunID,
     sqlalchemy_async_engine: AsyncEngine,
 ):
-    # the wallet a run is billed to is stored in `comp_runs.metadata` when the pipeline starts: a
-    # later computation with a different wallet is rejected with 409 and cannot change it
+    """the wallet a run is billed to is stored in `comp_runs.metadata` when the pipeline starts
+
+    A later computation with a different wallet is rejected with 409 and cannot change it.
+    """
     user = create_registered_user()
     proj = await create_project(user, workbench=fake_workbench_without_outputs)
     # billed nodes need a pricing unit, which the web-server links with the project
@@ -1464,7 +1478,7 @@ async def test_run_metadata_keeps_the_wallet_of_the_start(
 
     # another computation, now pointing to a DIFFERENT wallet, while the run is still publishing
     other_wallet = WalletInfo(
-        wallet_id=WalletID(faker.pyint(min_value=10)),
+        wallet_id=wallet_id + 1,
         wallet_name=faker.name(),
         wallet_credit_amount=Decimal(100),
     )
