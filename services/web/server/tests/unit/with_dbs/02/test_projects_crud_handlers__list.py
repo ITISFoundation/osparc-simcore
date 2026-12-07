@@ -107,14 +107,14 @@ async def _list_projects(
         include_meta=True,
         include_links=True,
     )
-    if data:
+    if data is not None:
         assert meta is not None
         # see [api/specs/webserver/openapi-projects.yaml] for defaults
         exp_offset = max(int(query_parameters.get("offset", 0)), 0)
         exp_limit = max(1, min(int(query_parameters.get("limit", 20)), 50))
         assert meta["offset"] == exp_offset
         assert meta["limit"] == exp_limit
-        exp_last_page = ceil(meta["total"] / meta["limit"] - 1)
+        exp_last_page = max(ceil(meta["total"] / meta["limit"] - 1), 0)
         assert links is not None
         complete_url = client.make_url(url)
         assert links["self"] == str(URL(complete_url).update_query({"offset": exp_offset, "limit": exp_limit}))
@@ -122,7 +122,7 @@ async def _list_projects(
         assert links["last"] == str(
             URL(complete_url).update_query({"offset": exp_last_page * exp_limit, "limit": exp_limit})
         )
-        if exp_offset <= 0:
+        if exp_offset <= 0 or meta["total"] == 0:
             assert links["prev"] is None
         else:
             assert links["prev"] == str(
@@ -208,18 +208,14 @@ async def test_list_projects_offset_past_total_returns_empty_page(
         product_name=osparc_product_name,
         tests_data_dir=tests_data_dir,
     ):
-        url = client.app.router["list_projects"].url_for().with_query({"limit": 10, "offset": 1})
-        resp = await client.get(f"{url}")
-        data, _, meta, links = await assert_status(resp, expected.ok, include_meta=True, include_links=True)
+        data, meta, _ = await _list_projects(
+            client,
+            HTTPStatus(expected.ok),
+            query_parameters={"limit": 10, "offset": 1},
+        )
 
     assert data == []
     assert meta == {"total": 1, "count": 0, "limit": 10, "offset": 1}
-    complete_url = client.make_url(url)
-    assert links["self"] == f"{URL(complete_url).update_query({'offset': 1, 'limit': 10})}"
-    assert links["first"] == f"{URL(complete_url).update_query({'offset': 0, 'limit': 10})}"
-    assert links["prev"] == f"{URL(complete_url).update_query({'offset': 0, 'limit': 10})}"
-    assert links["next"] is None
-    assert links["last"] == f"{URL(complete_url).update_query({'offset': 0, 'limit': 10})}"
 
 
 @pytest.mark.parametrize("limit", [7, 20, 43])
