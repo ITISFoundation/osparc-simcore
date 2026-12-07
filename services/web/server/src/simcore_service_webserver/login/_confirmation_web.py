@@ -25,13 +25,6 @@ def _url_for_confirmation(app: web.Application, code: str) -> URL:
 
 
 def make_confirmation_link(request: web.Request, code: str) -> str:
-    """Absolute link to the confirmation entrypoint for a one-time code.
-
-    The origin is the product's base_url; Host and X-Forwarded-Proto are
-    client-controlled and must not contribute to a link carrying a credential.
-    """
-
-    assert code  # nosec
     link = _url_for_confirmation(request.app, code=code)
     product = products_web.get_current_product(request)
     origin = URL(f"{product.base_url}").origin()
