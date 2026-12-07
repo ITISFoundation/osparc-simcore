@@ -1,5 +1,3 @@
-from math import ceil
-
 import pytest
 from models_library.rest_pagination import Page, PageLinks, PageMetaInfoLimitOffset
 from models_library.rest_pagination_utils import PageDict, paginate_data
@@ -127,7 +125,7 @@ def test_paginating_past_the_end_returns_an_empty_page():
     limit = 10
     offset = 80
     request_url = URL("http://site.com/projects")
-    last_page_offset = (ceil(total_number_of_items / limit) - 1) * limit
+    last_page_offset = 70  # 72 items in pages of 10: last page holds items 70-71
 
     data_obj: PageDict = paginate_data(
         [],
