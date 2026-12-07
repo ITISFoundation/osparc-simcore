@@ -127,7 +127,7 @@ async def _list_and_assert_projects(
         exp_limit = max(1, min(int(query_parameters.get("limit", 20)), 50))
         assert meta["offset"] == exp_offset
         assert meta["limit"] == exp_limit
-        exp_last_page = ceil(meta["total"] / meta["limit"] - 1)
+        exp_last_page = max(ceil(meta["total"] / meta["limit"] - 1), 0)
         assert links is not None
         complete_url = client.make_url(f"{url}")
         assert links["self"] == str(URL(complete_url).update_query({"offset": exp_offset, "limit": exp_limit}))
