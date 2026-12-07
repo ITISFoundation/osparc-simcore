@@ -200,7 +200,6 @@ async def initiate_reset_password(request: web.Request):
                     "first_name": user.get("first_name"),
                     "user_name": user["name"],
                 },
-                # same canonical origin as the emailed confirmation link
                 "host": product.base_url.host,
                 "success": ok,
                 "link": link,
