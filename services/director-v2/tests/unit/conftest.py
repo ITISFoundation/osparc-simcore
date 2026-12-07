@@ -34,6 +34,7 @@ from models_library.services import (
 )
 from models_library.services_enums import ServiceState
 from models_library.users import UserID
+from models_library.wallets import WalletID
 from pydantic import TypeAdapter
 from pytest_mock.plugin import MockerFixture
 from pytest_simcore.helpers.typing_env import EnvVarsDict
@@ -361,3 +362,8 @@ def mock_docker_api(mocker: MockerFixture) -> None:
 async def async_docker_client() -> AsyncIterable[aiodocker.Docker]:
     async with aiodocker.Docker() as docker_client:
         yield docker_client
+
+
+@pytest.fixture
+def wallet_id(faker: Faker) -> WalletID:
+    return WalletID(faker.pyint(min_value=1))

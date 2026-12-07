@@ -71,11 +71,6 @@ def fake_service_labels() -> dict[str, Any]:
 
 
 @pytest.fixture
-def wallet_id(faker: Faker) -> WalletID:
-    return WalletID(faker.pyint(min_value=1))
-
-
-@pytest.fixture
 def wallet_info(faker: Faker, wallet_id: WalletID) -> WalletInfo:
     return WalletInfo(
         wallet_id=wallet_id,
