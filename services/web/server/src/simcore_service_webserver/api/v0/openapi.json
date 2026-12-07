@@ -970,11 +970,9 @@
               "type": "integer",
               "maximum": 50,
               "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -983,11 +981,9 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           },
           {
             "name": "type",
@@ -1223,13 +1219,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -1237,12 +1229,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -2854,13 +2843,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -2868,12 +2853,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           },
           {
             "name": "review_status",
@@ -3767,11 +3749,9 @@
               "type": "integer",
               "maximum": 50,
               "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -3780,11 +3760,9 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -4390,11 +4368,9 @@
               "type": "integer",
               "maximum": 50,
               "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -4403,11 +4379,9 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -5268,13 +5242,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -5282,12 +5252,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           },
           {
             "name": "filter_only_running",
@@ -5351,13 +5318,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -5365,12 +5328,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           },
           {
             "name": "include_children",
@@ -5434,13 +5394,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -5448,12 +5404,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           },
           {
             "name": "include_children",
@@ -5495,13 +5448,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -5509,12 +5458,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           },
           {
             "name": "filter_only_running",
@@ -5583,13 +5529,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -5597,12 +5539,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -5759,13 +5698,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -5773,12 +5708,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           },
           {
             "name": "folder_id",
@@ -5913,13 +5845,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -5927,12 +5855,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           },
           {
             "name": "text",
@@ -6422,13 +6347,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -6436,12 +6357,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -6990,11 +6908,9 @@
               "type": "integer",
               "maximum": 50,
               "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           }
         ],
         "responses": {
@@ -7190,13 +7106,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -7204,12 +7116,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -7385,13 +7294,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -7399,12 +7304,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -7569,13 +7471,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -7583,12 +7481,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -8391,13 +8286,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -8405,12 +8296,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -9050,13 +8938,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -9064,12 +8948,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           },
           {
             "name": "type",
@@ -9598,11 +9479,9 @@
               "type": "integer",
               "maximum": 50,
               "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -9611,11 +9490,9 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -9852,11 +9729,9 @@
               "type": "integer",
               "maximum": 50,
               "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -9865,11 +9740,9 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -11521,13 +11394,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -11535,12 +11404,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -11572,13 +11438,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -11586,12 +11448,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           },
           {
             "name": "aggregated_by",
@@ -11758,13 +11617,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -11772,12 +11627,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -11842,13 +11694,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -11856,12 +11704,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -13899,13 +13744,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
-              "minimum": 1,
-              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            },
-            "description": "The maximum number of items to return in a single page."
+            }
           },
           {
             "name": "offset",
@@ -13913,12 +13754,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 0,
-              "description": "The number of items to skip before starting to collect the items for the current page",
               "default": 0,
               "title": "Offset"
-            },
-            "description": "The number of items to skip before starting to collect the items for the current page"
+            }
           }
         ],
         "responses": {
@@ -24375,7 +24213,9 @@
             "default": 20
           },
           "total": {
-            "$ref": "#/components/schemas/PageTotalCount"
+            "type": "integer",
+            "minimum": 0,
+            "title": "Total"
           },
           "offset": {
             "type": "integer",
@@ -24396,10 +24236,6 @@
           "count"
         ],
         "title": "PageMetaInfoLimitOffset"
-      },
-      "PageTotalCount": {
-        "type": "integer",
-        "minimum": 0
       },
       "Page_CatalogLatestServiceGet_": {
         "properties": {
