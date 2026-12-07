@@ -37,6 +37,8 @@ qx.Class.define("osparc.wrapper.DOMPurify", {
     URL: "https://github.com/cure53/DOMPurify",
 
     registerLabelSanitizer: function() {
+      // Call once: the getHtmlSize wrapper below captures the current function, so another
+      // call would sanitize every measurement once more per call.
       // qx rich labels write strings to innerHTML in two paths, qx.bom.Label.setValue and
       // qx.bom.Label.getHtmlSize (layout measurement); both must sanitize.
       // Values are qx.locale.LocalizedString objects with dynamic locales enabled, and
