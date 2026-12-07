@@ -662,7 +662,7 @@ jobs:
   unit-test-clusters-keeper:
     needs: changes
     if: ${{ needs.changes.outputs.clusters-keeper == 'true' || github.event_name == 'push' || github.event.inputs.force_all_builds == 'true' }}
-    timeout-minutes: 25 # if this timeout gets too small, then split the tests
+    timeout-minutes: 18 # if this timeout gets too small, then split the tests
     name: "[unit] clusters-keeper"
     runs-on: ${{ matrix.os }}
     strategy:
