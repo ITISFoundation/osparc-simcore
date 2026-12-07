@@ -71,6 +71,7 @@ def project_slug_dir(osparc_simcore_root_dir: Path) -> Path:
 
 @pytest.fixture(scope="session")
 def installed_package_dir() -> Path:
+    assert simcore_service_clusters_keeper.__file__
     dirpath = Path(simcore_service_clusters_keeper.__file__).resolve().parent
     assert dirpath.exists()
     return dirpath
@@ -306,6 +307,11 @@ async def clusters_keeper_rabbitmq_rpc_client(
     rpc_client = await rabbitmq_rpc_client("pytest_clusters_keeper_rpc_client")
     assert rpc_client
     return rpc_client
+
+
+@pytest.fixture
+def wallet_id(faker: Faker) -> WalletID:
+    return WalletID(faker.pyint(min_value=1))
 
 
 @pytest.fixture
