@@ -970,9 +970,11 @@
               "type": "integer",
               "maximum": 50,
               "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -981,9 +983,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           },
           {
             "name": "type",
@@ -1219,9 +1223,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -1229,9 +1237,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -2843,9 +2854,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -2853,9 +2868,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           },
           {
             "name": "review_status",
@@ -3749,9 +3767,11 @@
               "type": "integer",
               "maximum": 50,
               "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -3760,9 +3780,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -4368,9 +4390,11 @@
               "type": "integer",
               "maximum": 50,
               "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -4379,9 +4403,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -5242,9 +5268,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -5252,9 +5282,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           },
           {
             "name": "filter_only_running",
@@ -5318,9 +5351,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -5328,9 +5365,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           },
           {
             "name": "include_children",
@@ -5394,9 +5434,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -5404,9 +5448,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           },
           {
             "name": "include_children",
@@ -5448,9 +5495,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -5458,9 +5509,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           },
           {
             "name": "filter_only_running",
@@ -5529,9 +5583,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -5539,9 +5597,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -5698,9 +5759,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -5708,9 +5773,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           },
           {
             "name": "folder_id",
@@ -5845,9 +5913,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -5855,9 +5927,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           },
           {
             "name": "text",
@@ -6347,9 +6422,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -6357,9 +6436,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -6908,9 +6990,11 @@
               "type": "integer",
               "maximum": 50,
               "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           }
         ],
         "responses": {
@@ -7106,9 +7190,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -7116,9 +7204,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -7294,9 +7385,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -7304,9 +7399,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -7471,9 +7569,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -7481,9 +7583,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -8116,16 +8221,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -8135,6 +8230,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -8286,9 +8391,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -8296,9 +8405,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -8342,16 +8454,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -8361,6 +8463,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -8447,16 +8559,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -8466,6 +8568,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -8550,16 +8662,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -8569,6 +8671,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -8654,16 +8766,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -8673,6 +8775,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -8748,16 +8860,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -8767,6 +8869,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -8851,16 +8963,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -8870,6 +8972,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -8938,9 +9050,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -8948,9 +9064,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           },
           {
             "name": "type",
@@ -9051,16 +9170,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -9070,6 +9179,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -9154,16 +9273,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -9173,6 +9282,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -9479,9 +9598,11 @@
               "type": "integer",
               "maximum": 50,
               "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -9490,9 +9611,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -9729,9 +9852,11 @@
               "type": "integer",
               "maximum": 50,
               "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -9740,9 +9865,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -11394,9 +11521,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -11404,9 +11535,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -11438,9 +11572,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -11448,9 +11586,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           },
           {
             "name": "aggregated_by",
@@ -11617,9 +11758,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -11627,9 +11772,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -11694,9 +11842,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -11704,9 +11856,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -13018,8 +13173,8 @@
               }
             }
           },
-          "422": {
-            "description": "Unprocessable Content",
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -13028,8 +13183,8 @@
               }
             }
           },
-          "503": {
-            "description": "Service Unavailable",
+          "422": {
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -13125,16 +13280,6 @@
               }
             }
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "description": "Trash service error",
             "content": {
@@ -13144,6 +13289,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -13222,16 +13377,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -13241,6 +13386,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -13315,6 +13470,9 @@
           "409": {
             "description": "One or more projects in the folder are in use and cannot be trashed"
           },
+          "503": {
+            "description": "Trash service error"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -13324,9 +13482,6 @@
               }
             },
             "description": "Unprocessable Content"
-          },
-          "503": {
-            "description": "Trash service error"
           },
           "402": {
             "content": {
@@ -13405,16 +13560,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -13424,6 +13569,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -13498,6 +13653,9 @@
           "409": {
             "description": "One or more projects in the workspace are in use and cannot be trashed"
           },
+          "503": {
+            "description": "Trash service error"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -13507,9 +13665,6 @@
               }
             },
             "description": "Unprocessable Content"
-          },
-          "503": {
-            "description": "Trash service error"
           },
           "402": {
             "content": {
@@ -13588,16 +13743,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvelopedError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -13607,6 +13752,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           },
           "402": {
             "content": {
@@ -13744,9 +13899,13 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "The maximum number of items to return in a single page.",
               "default": 20,
               "title": "Limit"
-            }
+            },
+            "description": "The maximum number of items to return in a single page."
           },
           {
             "name": "offset",
@@ -13754,9 +13913,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
+              "description": "The number of items to skip before starting to collect the items for the current pag",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "The number of items to skip before starting to collect the items for the current pag"
           }
         ],
         "responses": {
@@ -24213,9 +24375,7 @@
             "default": 20
           },
           "total": {
-            "type": "integer",
-            "minimum": 0,
-            "title": "Total"
+            "$ref": "#/components/schemas/PageTotalCount"
           },
           "offset": {
             "type": "integer",
@@ -24236,6 +24396,10 @@
           "count"
         ],
         "title": "PageMetaInfoLimitOffset"
+      },
+      "PageTotalCount": {
+        "type": "integer",
+        "minimum": 0
       },
       "Page_CatalogLatestServiceGet_": {
         "properties": {
