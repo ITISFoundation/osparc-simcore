@@ -5,6 +5,11 @@
 from math import ceil
 from typing import Any
 
+from models_library.rest_pagination import (
+    DEFAULT_NUMBER_OF_ITEMS_PER_PAGE,
+    MAXIMUM_NUMBER_OF_ITEMS_PER_PAGE,
+    MINIMUM_NUMBER_OF_ITEMS_PER_PAGE,
+)
 from yarl import URL
 
 
@@ -16,12 +21,19 @@ def assert_page_meta_and_links(
 ) -> None:
     """Asserts the metadata and navigation links of a projects listing page
 
-    The offset and limit defaults mirror [api/specs/webserver/openapi-projects.yaml].
+    The offset and limit defaults mirror ProjectsListQueryParams, which reuses
+    PageQueryParameters from models_library.rest_pagination.
     An offset at or beyond total addresses an empty page, so an empty collection has
     neither a previous nor a next link.
     """
     exp_offset = max(int(query_parameters.get("offset", 0)), 0)
-    exp_limit = max(1, min(int(query_parameters.get("limit", 20)), 50))
+    exp_limit = max(
+        MINIMUM_NUMBER_OF_ITEMS_PER_PAGE,
+        min(
+            int(query_parameters.get("limit", DEFAULT_NUMBER_OF_ITEMS_PER_PAGE)),
+            MAXIMUM_NUMBER_OF_ITEMS_PER_PAGE,
+        ),
+    )
     assert meta["offset"] == exp_offset
     assert meta["limit"] == exp_limit
     exp_last_page = max(ceil(meta["total"] / meta["limit"] - 1), 0)
