@@ -152,7 +152,7 @@ def test_paginating_past_the_end_returns_an_empty_page():
         pytest.param(5, id="beyond the empty collection"),
     ],
 )
-def test_paginating_empty_collection_links_do_not_go_negative(offset: int):
+def test_paginating_empty_collection_has_no_previous_or_next_links(offset: int):
     limit = 10
     request_url = URL("http://site.com/projects")
 
@@ -164,8 +164,5 @@ def test_paginating_empty_collection_links_do_not_go_negative(offset: int):
     assert f"{page.links.self}" == f"{request_url.with_query(f'offset={offset}&limit={limit}')}"
     assert f"{page.links.first}" == f"{request_url.with_query(f'offset=0&limit={limit}')}"
     assert f"{page.links.last}" == f"{request_url.with_query(f'offset=0&limit={limit}')}"
+    assert page.links.prev is None
     assert page.links.next is None
-    if offset > 0:
-        assert f"{page.links.prev}" == f"{request_url.with_query(f'offset=0&limit={limit}')}"
-    else:
-        assert page.links.prev is None
