@@ -71,19 +71,18 @@ qx.Class.define("osparc.Application", {
         this.__updateMetaTags();
         this.__setDeviceSpecificIcons();
       }
-      if (qx.core.Environment.get("product.name") === "s4lengine") {
-        const view = new osparc.auth.BlurredLoginPageS4LEngineering();
-        this.__loadView(view);
-        return;
-      }
 
-      // libs
+      // libs: loaded before any view, since rich labels sanitize through DOMPurify
       await Promise.all([
         osparc.wrapper.DOMPurify.getInstance().init(),
         osparc.wrapper.IntlTelInput.getInstance().init()
       ]);
 
-      osparc.wrapper.DOMPurify.registerLabelSanitizer();
+      if (qx.core.Environment.get("product.name") === "s4lengine") {
+        const view = new osparc.auth.BlurredLoginPageS4LEngineering();
+        this.__loadView(view);
+        return;
+      }
 
       // trackers
       osparc.announcement.Tracker.getInstance().startTracker();

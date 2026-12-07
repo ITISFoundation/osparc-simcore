@@ -95,6 +95,8 @@ qx.Class.define("osparc.wrapper.DOMPurify", {
 
         dynLoader.addListenerOnce("ready", e => {
           console.log(purifyPath + " loaded");
+          this.__addLinkTargetHook();
+          osparc.wrapper.DOMPurify.registerLabelSanitizer();
           this.setLibReady(true);
           resolve();
         }, this);
@@ -110,8 +112,14 @@ qx.Class.define("osparc.wrapper.DOMPurify", {
     },
 
     sanitize: function(html) {
+      return DOMPurify.sanitize(html);
+    },
+
+    __addLinkTargetHook: function() {
+      // addHook appends to DOMPurify's hook list, so registering it here rather than
+      // in sanitize() keeps one entry per load: sanitize() also runs on every rich
+      // label render and layout measurement.
       // https://github.com/markedjs/marked/issues/655#issuecomment-383226346
-      // Add a hook to make all links open a new window
       DOMPurify.addHook("afterSanitizeAttributes", function(node) {
         // set all elements owning target to target=_blank
         if ("target" in node) {
@@ -125,8 +133,6 @@ qx.Class.define("osparc.wrapper.DOMPurify", {
           node.setAttribute("xlink:show", "new");
         }
       });
-
-      return DOMPurify.sanitize(html);
     }
   }
 });
