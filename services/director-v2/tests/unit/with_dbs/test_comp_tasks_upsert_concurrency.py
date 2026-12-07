@@ -306,7 +306,7 @@ def test_nodes_are_written_in_id_order():
     writers of one project deadlock only when they disagree on that order. Pruning shares the order
     because a stale read can make one writer prune a node the other is writing.
     """
-    node_ids = sorted(NodeID(uuid4()) for _ in range(3))
+    node_ids = sorted(uuid4() for _ in range(3))
     pruned_node_id, *written_node_ids = node_ids
     tasks_by_node_id: dict[NodeIDStr, CompTaskAtDB] = {
         f"{node_id}": CompTaskAtDB.model_construct(node_id=node_id) for node_id in reversed(written_node_ids)
