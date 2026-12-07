@@ -52,6 +52,11 @@ class PageDict(TypedDict):
     data: list[Any]
 
 
+def last_page_index(total: int, limit: int) -> int:
+    """Index of the page holding the last item; 0 for an empty collection"""
+    return ceil(total / limit) - 1 if total > 0 else 0
+
+
 def paginate_data(
     chunk: list[Any],
     *,
@@ -69,7 +74,7 @@ def paginate_data(
 
     raises ValidationError
     """
-    last_page = ceil(total / limit) - 1 if total > 0 else 0
+    last_page = last_page_index(total, limit)
 
     data = [item.model_dump() if hasattr(item, "model_dump") else item for item in chunk]
 

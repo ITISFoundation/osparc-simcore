@@ -1,5 +1,4 @@
 # mypy: disable-error-code=truthy-function
-from math import ceil
 from typing import Any, Generic
 
 from pydantic import ConfigDict, Field
@@ -14,6 +13,7 @@ from .rest_pagination import (
     PageQueryParameters,
     PageRefs,
 )
+from .rest_pagination_utils import last_page_index
 
 assert DEFAULT_NUMBER_OF_ITEMS_PER_PAGE  # nosec
 assert MAXIMUM_NUMBER_OF_ITEMS_PER_PAGE  # nosec
@@ -29,8 +29,8 @@ __all__: tuple[str, ...] = (
 
 class PageRefsParams(PageRefs[PageQueryParameters]):
     @classmethod
-    def create(cls, total: int, limit: int, offset: int) -> "PageRefsParams":
-        last_page = ceil(total / limit) - 1 if total > 0 else 0
+    def create(cls, total: int, limit: int, offset: int) -> PageRefsParams:
+        last_page = last_page_index(total, limit)
         return cls.model_validate(
             {
                 "self": {"offset": offset, "limit": limit},
@@ -60,7 +60,7 @@ class PageRpc(Page[ItemT], Generic[ItemT]):
         total: int,
         limit: int,
         offset: int,
-    ) -> "PageRpc":
+    ) -> PageRpc:
         return cls(
             _meta=PageMetaInfoLimitOffset(total=total, count=len(chunk), limit=limit, offset=offset),
             _links=PageRefsParams.create(total=total, limit=limit, offset=offset),
