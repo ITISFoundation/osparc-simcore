@@ -21,14 +21,14 @@ from .rest_pagination import PageLinks, PageMetaInfoLimitOffset
 
 @runtime_checkable
 class _YarlURL(Protocol):
-    def update_query(self, query) -> "_YarlURL": ...
+    def update_query(self, query) -> _YarlURL: ...
 
 
 class _StarletteURL(Protocol):
     # SEE starlette.data_structures.URL
     #  in https://github.com/encode/starlette/blob/master/starlette/datastructures.py#L130
 
-    def replace_query_params(self, **kwargs: Any) -> "_StarletteURL": ...
+    def replace_query_params(self, **kwargs: Any) -> _StarletteURL: ...
 
 
 _URLType = _YarlURL | _StarletteURL
@@ -69,7 +69,7 @@ def paginate_data(
 
     raises ValidationError
     """
-    last_page = ceil(total / limit) - 1
+    last_page = ceil(total / limit) - 1 if total > 0 else 0
 
     data = [item.model_dump() if hasattr(item, "model_dump") else item for item in chunk]
 

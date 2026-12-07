@@ -145,3 +145,29 @@ def test_paginating_past_the_end_returns_an_empty_page():
     assert f"{page.links.prev}" == f"{request_url.with_query(f'offset={offset - limit}&limit={limit}')}"
     assert page.links.next is None
     assert f"{page.links.last}" == f"{request_url.with_query(f'offset={last_page_offset}&limit={limit}')}"
+
+
+@pytest.mark.parametrize(
+    "offset",
+    [
+        pytest.param(0, id="at the beginning"),
+        pytest.param(5, id="beyond the empty collection"),
+    ],
+)
+def test_paginating_empty_collection_links_do_not_go_negative(offset: int):
+    limit = 10
+    request_url = URL("http://site.com/projects")
+
+    data_obj: PageDict = paginate_data([], total=0, limit=limit, offset=offset, request_url=request_url)
+    page = Page[int].model_validate(data_obj)
+
+    assert page.data == []
+    assert page.meta == PageMetaInfoLimitOffset(total=0, count=0, limit=limit, offset=offset)
+    assert f"{page.links.self}" == f"{request_url.with_query(f'offset={offset}&limit={limit}')}"
+    assert f"{page.links.first}" == f"{request_url.with_query(f'offset=0&limit={limit}')}"
+    assert f"{page.links.last}" == f"{request_url.with_query(f'offset=0&limit={limit}')}"
+    assert page.links.next is None
+    if offset > 0:
+        assert f"{page.links.prev}" == f"{request_url.with_query(f'offset=0&limit={limit}')}"
+    else:
+        assert page.links.prev is None
