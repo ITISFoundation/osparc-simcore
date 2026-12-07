@@ -5,14 +5,11 @@ from datetime import timedelta
 
 import pytest
 from aiohttp import web
-from aiohttp.test_utils import make_mocked_request
 from models_library.users import UserID
 from pydantic import HttpUrl
 from pytest_simcore.helpers.webserver_users import UserInfoDict
-from simcore_service_webserver.constants import RQ_PRODUCT_KEY
 from simcore_service_webserver.login import _confirmation_web
 from simcore_service_webserver.login._confirmation_service import ConfirmationService
-from simcore_service_webserver.products import products_web
 from simcore_service_webserver.products.models import Product
 
 pytest_simcore_core_services_selection = [
@@ -92,23 +89,13 @@ async def test_confirmation_token_workflow(
         support_email="support@canonical.example",
         login_settings={},
     )
-    app[products_web.PRODUCTS_APPKEY] = {product.name: product}
-
-    request = make_mocked_request(
-        "GET",
-        "/auth/confirmation/{code}",
-        app=app,
-        headers={"Host": "other.example", "X-Forwarded-Proto": "http"},
-    )
-    request[RQ_PRODUCT_KEY] = product.name
 
     # Create confirmation link
-    confirmation_link = _confirmation_web.make_confirmation_link(request, code)
+    confirmation_link = _confirmation_web.make_confirmation_link(app, product, code)
 
     # Assertions
     assert confirmation_link.startswith("https://canonical.example/auth/confirmation/")
     assert code in confirmation_link
-    assert "other.example" not in confirmation_link
 
 
 async def test_expired_confirmation_token(

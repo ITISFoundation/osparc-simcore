@@ -179,7 +179,7 @@ async def initiate_reset_password(request: web.Request):
         )
 
         # Produce a link so that the front-end can hit `complete_reset_password`
-        link = _confirmation_web.make_confirmation_link(request, confirmation.code.get_secret_value())
+        link = _confirmation_web.make_confirmation_link(request.app, product, confirmation.code.get_secret_value())
 
     if user:
         await notifications_service.send_message_from_template(

@@ -11,7 +11,7 @@ from simcore_service_webserver.login.settings import get_plugin_options
 
 from ..application_setup import ensure_single_setup
 from ..db.plugin import get_asyncpg_engine
-from ..products import products_web
+from ..products.models import Product
 from ._confirmation_repository import ConfirmationRepository
 from ._confirmation_service import ConfirmationService
 
@@ -24,9 +24,8 @@ def _url_for_confirmation(app: web.Application, code: str) -> URL:
     return app.router["auth_confirmation"].url_for(code=safe_code)
 
 
-def make_confirmation_link(request: web.Request, code: str) -> str:
-    link = _url_for_confirmation(request.app, code=code)
-    product = products_web.get_current_product(request)
+def make_confirmation_link(app: web.Application, product: Product, code: str) -> str:
+    link = _url_for_confirmation(app, code=code)
     origin = URL(f"{product.base_url}").origin()
     return f"{origin}{link}"
 
