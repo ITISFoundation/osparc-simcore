@@ -72,8 +72,9 @@ def page_positions(*, total: int, limit: int, offset: int) -> PagePositions:
     """Navigation offsets of a limit/offset page, independent of any URL representation
 
     An offset at or beyond `total` addresses a valid empty page: `self` echoes the
-    requested offset and `next` is absent. `prev` is present only when a page
-    precedes `offset`, so an empty collection never has one.
+    requested offset and `next` is absent. `prev` is `offset` one page back, clamped
+    at zero, and absent only on the first page or an empty collection; from a stale
+    offset it lands past the last page so that following it keeps stepping back.
     """
     last_offset = _last_page_index(total, limit) * limit
     return PagePositions(

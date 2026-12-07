@@ -45,3 +45,38 @@ def test_page_rpc_empty_collection_has_no_previous_or_next_page(total: int, limi
     assert refs.last == PageQueryParameters(limit=limit, offset=0)
     assert refs.prev is None
     assert refs.next is None
+
+
+@pytest.mark.parametrize(
+    "total, limit, offset, expected_prev_offset, expected_next_offset, expected_last_offset",
+    [
+        pytest.param(72, 10, 0, None, 10, 70, id="first page"),
+        pytest.param(72, 10, 40, 30, 50, 70, id="middle page"),
+        pytest.param(72, 10, 72, 62, None, 70, id="offset equal to total"),
+        pytest.param(72, 10, 80, 70, None, 70, id="offset beyond total"),
+    ],
+)
+def test_page_rpc_navigation_links_track_the_requested_offset(
+    total: int,
+    limit: int,
+    offset: int,
+    expected_prev_offset: int | None,
+    expected_next_offset: int | None,
+    expected_last_offset: int,
+):
+    """prev and next step one page from the requested offset
+
+    Past the last page next is absent and prev keeps stepping back, so a client
+    holding a stale offset can walk back toward the collection.
+    """
+
+    def _params(page_offset: int | None) -> PageQueryParameters | None:
+        return None if page_offset is None else PageQueryParameters(limit=limit, offset=page_offset)
+
+    refs = PageRefsParams.create(total=total, limit=limit, offset=offset)
+
+    assert refs.self == _params(offset)
+    assert refs.first == _params(0)
+    assert refs.prev == _params(expected_prev_offset)
+    assert refs.next == _params(expected_next_offset)
+    assert refs.last == _params(expected_last_offset)
