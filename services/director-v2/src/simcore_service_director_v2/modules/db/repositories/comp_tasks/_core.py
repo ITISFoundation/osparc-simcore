@@ -6,7 +6,7 @@ import sqlalchemy as sa
 from models_library.basic_types import IDStr
 from models_library.errors import ErrorDict
 from models_library.projects import ProjectAtDB, ProjectID
-from models_library.projects_nodes_io import NodeID
+from models_library.projects_nodes_io import NodeID, NodeIDStr
 from models_library.projects_state import RunningState
 from models_library.rest_ordering import OrderBy, OrderDirection
 from pydantic import TypeAdapter
@@ -138,7 +138,7 @@ class CompTasksRepository(BaseRepository):
         self,
         *,
         project: ProjectAtDB,
-        project_node_ids: set[NodeID],
+        project_node_ids: set[NodeIDStr],
         prepared_tasks: list[CompTaskAtDB],
         published_nodes: list[NodeID],
     ) -> list[CompTaskAtDB]:
@@ -162,7 +162,7 @@ class CompTasksRepository(BaseRepository):
             )
             # remove the tasks that were removed from project workbench
             if all_nodes := result.all():
-                node_ids_to_delete = [t.node_id for t in all_nodes if NodeID(t.node_id) not in project_node_ids]
+                node_ids_to_delete = [t.node_id for t in all_nodes if t.node_id not in project_node_ids]
                 for node_id in node_ids_to_delete:
                     await conn.execute(
                         sa.delete(comp_tasks).where(
