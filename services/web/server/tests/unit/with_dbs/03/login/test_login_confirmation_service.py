@@ -94,12 +94,11 @@ async def test_confirmation_token_workflow(
     )
     app[products_web.PRODUCTS_APPKEY] = {product.name: product}
 
-    # Host and X-Forwarded-Proto are attacker-controlled and must NOT reach the link
     request = make_mocked_request(
         "GET",
         "/auth/confirmation/{code}",
         app=app,
-        headers={"Host": "evil.example", "X-Forwarded-Proto": "http"},
+        headers={"Host": "other.example", "X-Forwarded-Proto": "http"},
     )
     request[RQ_PRODUCT_KEY] = product.name
 
@@ -109,7 +108,7 @@ async def test_confirmation_token_workflow(
     # Assertions
     assert confirmation_link.startswith("https://canonical.example/auth/confirmation/")
     assert code in confirmation_link
-    assert "evil.example" not in confirmation_link
+    assert "other.example" not in confirmation_link
 
 
 async def test_expired_confirmation_token(

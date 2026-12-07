@@ -233,9 +233,6 @@ async def test_reset_password_link_uses_product_base_url_not_request_host(
     default_product_name: ProductName,
     mocked_notifications_service_send_message_from_template: MockType,
 ):
-    """The emailed confirmation link carries a one-time credential: its origin must come from
-    the product's canonical base_url, never from the request's Host/X-Forwarded-Proto.
-    """
     assert client.app
 
     async with NewUser(app=client.app) as user:
@@ -245,7 +242,7 @@ async def test_reset_password_link_uses_product_base_url_not_request_host(
             json={"email": user["email"]},
             headers={
                 X_PRODUCT_NAME_HEADER: default_product_name,
-                "Host": "evil.example",
+                "Host": "other.example",
                 "X-Forwarded-Proto": "http",
             },
         )
@@ -261,7 +258,7 @@ async def test_reset_password_link_uses_product_base_url_not_request_host(
         product_origin = str(URL(str(product.base_url)).origin())
 
         assert link_origin == product_origin, "confirmation link must carry the product canonical origin"
-        assert "evil.example" not in link, "forged Host must not reach the emailed link"
+        assert "other.example" not in link
         assert notification_context["host"] == product.base_url.host
 
 

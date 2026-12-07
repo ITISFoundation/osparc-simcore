@@ -27,9 +27,8 @@ def _url_for_confirmation(app: web.Application, code: str) -> URL:
 def make_confirmation_link(request: web.Request, code: str) -> str:
     """Absolute link to the confirmation entrypoint for a one-time code.
 
-    The origin is the current product's base_url, never the request's Host or
-    X-Forwarded-Proto: a forged header would deliver the code to an
-    attacker-controlled host.
+    The origin is the product's base_url; Host and X-Forwarded-Proto are
+    client-controlled and must not contribute to a link carrying a credential.
     """
 
     assert code  # nosec
