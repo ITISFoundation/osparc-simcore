@@ -39,8 +39,10 @@ qx.Class.define("osparc.wrapper.DOMPurify", {
     registerLabelSanitizer: function() {
       // qx rich labels write strings to innerHTML in two paths, qx.bom.Label.setValue and
       // qx.bom.Label.getHtmlSize (layout measurement); both must sanitize.
+      // Values are qx.locale.LocalizedString objects with dynamic locales enabled, and
+      // qx stringifies them to the interpolated markup, so convert before sanitizing.
       const sanitize = html =>
-        (typeof html === "string" ? osparc.wrapper.DOMPurify.sanitize(html) : html);
+        (html == null ? html : osparc.wrapper.DOMPurify.sanitize(String(html)));
       qx.bom.Label.setSanitizer(sanitize);
       const getHtmlSize = qx.bom.Label.getHtmlSize.bind(qx.bom.Label);
       qx.bom.Label.getHtmlSize = function(content, styles, width) {
