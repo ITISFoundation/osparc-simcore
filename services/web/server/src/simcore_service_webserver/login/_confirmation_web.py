@@ -25,14 +25,18 @@ def _url_for_confirmation(app: web.Application, code: str) -> URL:
 
 
 def make_confirmation_link(request: web.Request, code: str) -> str:
+    """Absolute link to the confirmation entrypoint for a one-time code.
+
+    The origin is the current product's base_url, never the request's Host or
+    X-Forwarded-Proto: a forged header would deliver the code to an
+    attacker-controlled host.
+    """
+
     assert code  # nosec
     link = _url_for_confirmation(request.app, code=code)
-    # The link travels by email and carries a one-time credential, so its origin must be the
-    # product's canonical base_url and never Host or X-Forwarded-Proto: a request that forges
-    # those headers would otherwise deliver the code to an attacker-controlled host.
     product = products_web.get_current_product(request)
-    base_url = URL(f"{product.base_url}")
-    return f"{base_url.join(link)}"
+    origin = URL(f"{product.base_url}").origin()
+    return f"{origin}{link}"
 
 
 @ensure_single_setup(__name__, logger=_logger)

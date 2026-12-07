@@ -1,16 +1,19 @@
 import logging
+import re
 from collections.abc import Callable
 from datetime import timedelta
-from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 from models_library.users import UserID
+from pydantic import HttpUrl
 from pytest_simcore.helpers.webserver_users import UserInfoDict
+from simcore_service_webserver.constants import RQ_PRODUCT_KEY
 from simcore_service_webserver.login import _confirmation_web
 from simcore_service_webserver.login._confirmation_service import ConfirmationService
 from simcore_service_webserver.products import products_web
+from simcore_service_webserver.products.models import Product
 
 pytest_simcore_core_services_selection = [
     "postgres",
@@ -51,7 +54,6 @@ async def test_validate_confirmation_code_requires_expected_action(
 async def test_confirmation_token_workflow(
     confirmation_service: ConfirmationService,
     registered_user: UserInfoDict,
-    monkeypatch: pytest.MonkeyPatch,
 ):
     # Step 1: Create a new confirmation token
     user_id = UserID(registered_user["id"])
@@ -82,11 +84,16 @@ async def test_confirmation_token_workflow(
         return web.Response()
 
     app.router.add_get("/auth/confirmation/{code}", mock_handler, name="auth_confirmation")
-    monkeypatch.setattr(
-        products_web,
-        "get_current_product",
-        lambda _request: SimpleNamespace(base_url="https://canonical.example"),
+    product = Product(
+        name="osparc",
+        display_name="OSPARC",
+        host_regex=re.compile(r"canonical\.example"),
+        base_url=HttpUrl("https://canonical.example"),
+        support_email="support@canonical.example",
+        login_settings={},
     )
+    app[products_web.PRODUCTS_APPKEY] = {product.name: product}
+
     # Host and X-Forwarded-Proto are attacker-controlled and must NOT reach the link
     request = make_mocked_request(
         "GET",
@@ -94,6 +101,7 @@ async def test_confirmation_token_workflow(
         app=app,
         headers={"Host": "evil.example", "X-Forwarded-Proto": "http"},
     )
+    request[RQ_PRODUCT_KEY] = product.name
 
     # Create confirmation link
     confirmation_link = _confirmation_web.make_confirmation_link(request, code)

@@ -256,13 +256,13 @@ async def test_reset_password_link_uses_product_base_url_not_request_host(
         link = notification_context["link"]
         assert link is not None
 
-        products = {p.name: p for p in products_service.list_products(client.app)}
-        base_url = URL(f"{products[default_product_name].base_url}")
-        link_url = URL(link)
-        assert link_url.host == base_url.host, "confirmation link must carry the product canonical host"
-        assert link_url.scheme == base_url.scheme
+        product = products_service.get_product(client.app, product_name=default_product_name)
+        link_origin = str(URL(link).origin())
+        product_origin = str(URL(str(product.base_url)).origin())
+
+        assert link_origin == product_origin, "confirmation link must carry the product canonical origin"
         assert "evil.example" not in link, "forged Host must not reach the emailed link"
-        assert notification_context["host"] == base_url.host
+        assert notification_context["host"] == product.base_url.host
 
 
 async def test_weak_new_password_does_not_consume_confirmation_code(
