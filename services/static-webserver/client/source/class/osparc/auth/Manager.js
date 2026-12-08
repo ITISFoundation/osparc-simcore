@@ -36,7 +36,30 @@ qx.Class.define("osparc.auth.Manager", {
       const params = {
         data: userData
       };
-      return osparc.data.Resources.fetch("auth", "postRegister", params);
+      const options = {
+        resolveWResponse: true // we need the status code
+      };
+      return osparc.data.Resources.fetch("auth", "postRegister", params, options)
+        .then(resp => {
+          const {
+            status,
+            data,
+            error,
+          } = resp;
+
+          if (status === 202) {
+            return {
+              status,
+              message: osparc.auth.core.Utils.extractMessage(data),
+              retryAfter: osparc.auth.core.Utils.extractRetryAfter(data),
+              nextStep: data.name
+            };
+          } else if (status === 200) {
+            return data;
+          }
+          // other/unexpected statuses
+          return Promise.reject(error || { message: this.tr("Unsuccessful Registration") });
+        });
     },
 
     checkInvitation: function(invitation) {

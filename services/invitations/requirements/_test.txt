@@ -6,7 +6,7 @@ coverage==7.17.3
     #   pytest-cov
 faker==40.54.0
     # via -r requirements/_test.in
-filelock==4.2.12
+filelock==4.3.3
     # via -r requirements/_test.in
 hypothesis==6.170.15
     # via -r requirements/_test.in
