@@ -77,8 +77,6 @@ def test_get_directory_total_size_with_self_looping_symlink(tmp_path: Path):
 
     assert get_directory_total_size(tmp_path) == 5
 
-    loop.unlink()
-
 
 def test_get_directory_total_size_with_broken_symlink(tmp_path: Path):
     (tmp_path / "broken").symlink_to(tmp_path / "missing_target")
