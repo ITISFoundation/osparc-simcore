@@ -129,9 +129,9 @@
     ]
   },
   // the hook revisions of .pre-commit-config.yaml (ruff, pre-commit-hooks, pyright).
-  // Renovate ships this manager disabled. Without it those revs move only when a person
-  // edits the file, which is how the linter gating a commit ended up on another ruff than
-  // the one the requirements/_tools.txt lockfiles pin (see docs/renovate.md)
+  // Renovate ships this manager disabled. Enabled, a rev moves under the same
+  // cool-down and the same code owners as the rest, and independently of the ruff
+  // that the requirements/_tools.txt lockfiles pin (see docs/renovate.md)
   "pre-commit": {
     "enabled": true
   },

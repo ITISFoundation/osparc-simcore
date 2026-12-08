@@ -67,12 +67,9 @@ pull request.
   repository enables it, so the `rev:` of every hook of
   [.pre-commit-config.yaml](../.pre-commit-config.yaml) moves under the same
   cool-down and the same code owners as the rest, and a patch bump of one takes
-  the fast lane like any other patch. Nothing moved those revs before, which is
-  how the ruff gating a commit drifted to `v0.16.5` while 31
-  `requirements/_tools.txt` lockfiles stayed on `0.15.6` and two others went
-  their own way (a lockfile only sees the tools through
-  `requirements/devenv.txt`, whose pins are deliberately free). No CI job runs
-  the hooks, so a minor or major is judged by the review, not by a green check.
+  the fast lane like any other patch. A `rev:` is independent of the ruff that a
+  `requirements/_tools.txt` lockfile pins. No CI job runs the hooks, so a minor
+  or major is judged by the review, not by a green check.
 - **One PR per dependency.** A pip-compile package gets a single PR that moves
   its pin in every `requirements/` directory at once (the resync post-upgrade
   task propagates it). No PRs grouped per directory or per area. The
