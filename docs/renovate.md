@@ -54,22 +54,21 @@ pull request.
 - **Cool-downs.** 14 days for every dependency: pip-compile lockfiles, GitHub
   Actions, pre-commit hooks, `uv`, Helm charts, and tools installed with mise.
   Security fixes skip them.
-- **A release inside its cool-down gets a branch, not a pull request.**
-  `prCreation: "not-pending"` holds the pull request back while
-  `renovate/stability-days` is pending, so the update waits on the Dashboard
-  under *Pending Status Checks* instead of taking one of the four open slots as
-  a draft that cannot go ready. It opens on its own once the release has aged
-  and CI has reported on the branch — CI runs on pushes to every branch
-  ([ci-build-test.yml](../.github/workflows/ci-build-test.yml)), which is what
-  reports on a branch with no pull request. Ticking the entry there opens the
-  pull request early.
+- **A release inside its cool-down gets no branch and no pull request.**
+  `prCreation: "not-pending"` holds the update back while
+  `renovate/stability-days` is pending, so it waits on the Dashboard under
+  *Pending Status Checks* instead of taking one of the four open slots as a
+  draft that cannot go ready. Once the release has aged, the next run creates
+  the branch and opens the pull request; ticking the entry on the Dashboard does
+  it early. An update whose branch already exists keeps its pull request.
 - **pre-commit hooks.** Renovate ships its `pre-commit` manager disabled; the
   repository enables it, so the `rev:` of every hook of
   [.pre-commit-config.yaml](../.pre-commit-config.yaml) moves under the same
-  cool-down and the same code owners as the rest, and a patch bump of one takes
-  the fast lane like any other patch. A `rev:` is independent of the ruff that a
-  `requirements/_tools.txt` lockfile pins. No CI job runs the hooks, so a minor
-  or major is judged by the review, not by a green check.
+  cool-down and the same code owners as the rest. A `rev:` is independent of
+  the ruff that a `requirements/_tools.txt` lockfile pins. No CI job runs the
+  hooks, so no hook bump takes the fast lane, patches included: each one waits
+  for a code-owner review. The lychee hook also repeats its version as
+  `LYCHEE_VERSION=` in its arguments; both move in the same pull request.
 - **One PR per dependency.** A pip-compile package gets a single PR that moves
   its pin in every `requirements/` directory at once (the resync post-upgrade
   task propagates it). No PRs grouped per directory or per area. The
@@ -86,10 +85,11 @@ pull request.
 
 How each kind of pull request reaches `master`:
 
+<!-- markdownlint-disable MD013 -->
 ```mermaid
 flowchart TD
     human["Human PR"]
-    fast["Renovate: patch, pin, digest,<br/>Python minor, security fix<br/>(🤖-renovate-fast-lane)"]
+    fast["Renovate: patch, pin,<br/>digest except hooks,<br/>Python minor, security fix<br/>(🤖-renovate-fast-lane)"]
     other["Renovate: major,<br/>non-Python minor"]
     gate{"review gate, every 15 min:<br/>checks of the draft"}
     ready["ready: GitHub requests<br/>the code owners"]
@@ -109,6 +109,7 @@ flowchart TD
     fastq --> merge
     defq --> merge
 ```
+<!-- markdownlint-enable MD013 -->
 
 Every commit runs CI Build Test. Chore Rerun Flaky Jobs retries the failed jobs
 of a run once, when it is the first attempt on a pull request from a fork, a
@@ -142,13 +143,14 @@ only after the checks have finished:
 2. The `review-gate` job polls the drafts every 15 minutes. Once all
    checks of the head commit are done, it marks the pull request ready — and the
    ready transition makes GitHub request the code owners itself:
-   - **all passed, `🤖-renovate-fast-lane` label** (patch, pin and digest bumps,
-     Python minors, and every security fix): the `renovate-fast` Mergify queue
+   - **all passed, `🤖-renovate-fast-lane` label** (patch, pin and digest bumps
+     other than pre-commit hooks, Python minors, and every security fix): the
+     `renovate-fast` Mergify queue
      merges it without waiting for that review — the request goes out, nothing
      blocks on it. GitHub does not let anyone withdraw a code-owner request, so
      it stays until the merge;
-   - **all passed, no label** (majors, other minors): the requested
-     code-owner review is what the pull request then waits for;
+   - **all passed, no label** (majors, other minors, pre-commit hooks): the
+     requested code-owner review is what the pull request then waits for;
    - **failing**: nothing for 3 h so Renovate can push its own fix. If the last
      commit is still failing, the pull request loses `🤖-renovate-fast-lane` and
      gets `🙋-needs-takeover`, one of its owners is assigned, it is marked ready

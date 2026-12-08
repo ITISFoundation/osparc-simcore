@@ -71,23 +71,21 @@
   },
   // A release still inside its minimumReleaseAge cool-down (the "14 days" rules per
   // manager below) is skipped as a candidate only when an older release has already aged.
-  // When every candidate is too young, Renovate takes the newest one and attaches a pending
-  // renovate/stability-days check to the branch; "none" would not even report that
+  // When every candidate is too young, Renovate takes the newest one and marks it with a
+  // pending renovate/stability-days check; "none" would not even report that
   "internalChecksFilter": "strict",
-  // This is what holds the pull request back: it stays closed while any check of its branch
-  // is pending, so a young release waits as a branch listed under "Pending Status Checks" on
-  // the Dependency Dashboard until it has aged and CI has run, instead of occupying a slot
-  // below as a draft that cannot go ready. ci-build-test.yml also runs on pushes to every
-  // branch, so a branch without a pull request does get checks, and internalChecksAsSuccess
-  // counts a passing renovate/* check among them should that CI ever be narrowed to
-  // pull_request events. Without checks to wait for, prCreation falls back to
-  // prNotPendingHours, whose timer restarts on every rewrite of a branch and Renovate
-  // rebases these branches whenever master moves
+  // While that check is pending, Renovate creates neither the branch nor the pull request:
+  // the update waits under "Pending Status Checks" on the Dependency Dashboard instead of
+  // occupying a slot below as a draft that cannot go ready. Ticking it there forces it.
+  // A branch that already exists keeps its pull request
   "prCreation": "not-pending",
+  // Once the release has aged, renovate/stability-days turns green and is the only check of
+  // the new branch. Counting it as success opens the pull request in that run; without it
+  // a branch whose only checks are Renovate's stays pending and never gets one
   "internalChecksAsSuccess": true,
   // regular PRs: at most 2 new ones per hour and at most 4 open at a time, so the
-  // next ones wait until one of them is merged or closed. Branches waiting out a cool-down
-  // are no pull requests and take no slot
+  // next ones wait until one of them is merged or closed. An update waiting out its
+  // cool-down has no branch yet and takes no slot
   "prHourlyLimit": 2,
   "prConcurrentLimit": 4,
   "timezone": "Europe/Zurich",
@@ -203,6 +201,20 @@
       "depNameTemplate": "python",
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
+    },
+    {
+      "description": "The lychee hook repeats its rev as LYCHEE_VERSION=<version> in its args (scripts/precommit/ensure_lychee_version_argument_matches_rev.py fails a commit where they differ). Read from the same lychee-v* tags as the rev, and moved with it by the lychee group below",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.pre-commit-config\\.yaml$/"
+      ],
+      "matchStrings": [
+        "LYCHEE_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "lycheeverse/lychee",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "semver",
+      "extractVersionTemplate": "^lychee-v(?<version>\\d+\\.\\d+\\.\\d+)$"
     }
   ],
   "lockFileMaintenance": {
@@ -221,8 +233,14 @@
       // the review gate workflow and the Mergify fast lane only see labels, not the
       // update type, so this is where the low-risk bumps get marked. Security fixes get
       // the label through vulnerabilityAlerts.addLabels instead: their fix can be a
-      // minor or major, which this rule would miss
+      // minor or major, which this rule would miss. .pre-commit-config.yaml is left out
+      // (the hook revs and the lychee argument of customManagers alike): no CI job runs
+      // the hooks, so passing checks say nothing about a linter release that fails every
+      // later commit
       "description": "Patch releases, new digests of a pinned tag, and pins resolved from a range: mark with 🤖-renovate-fast-lane for the review gate workflow and the Mergify fast lane (see docs/renovate.md)",
+      "matchFileNames": [
+        "!.pre-commit-config.yaml"
+      ],
       "matchUpdateTypes": [
         "patch",
         "pin",
@@ -420,6 +438,27 @@
       "matchManagers": [
         "pre-commit"
       ],
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "lychee tags the CLI as lychee-v*, next to lychee-lib-v*, old plain v* tags and nightly: only the lychee-v* tags count as versions of the hook rev",
+      "matchManagers": [
+        "pre-commit"
+      ],
+      "matchPackageNames": [
+        "lycheeverse/lychee"
+      ],
+      "versioning": "regex:^lychee-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "The lychee hook rev and its LYCHEE_VERSION argument (see customManagers) in one PR. Both carry the cool-down, so neither is proposed before the other",
+      "matchDatasources": [
+        "github-tags"
+      ],
+      "matchPackageNames": [
+        "lycheeverse/lychee"
+      ],
+      "groupName": "lychee",
       "minimumReleaseAge": "14 days"
     },
     {
