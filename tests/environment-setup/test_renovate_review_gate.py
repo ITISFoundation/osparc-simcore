@@ -1,11 +1,13 @@
 # pylint: disable=redefined-outer-name
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from typing import Final
 
 import pytest
+import yaml
 
 # A lockfile-only diff: attrs and redis move in two files, amqp moves with a package that
 # requires it, uvicorn moves with a package that requires it and a pin of its own directory,
@@ -183,14 +185,82 @@ def test_clearing_leaves_the_assignee_renovate_sets(review_gate):
     assert review_gate.rotation_assignees(["osparc-shared"], pool) == []
 
 
+def _renovate_owners_block(osparc_simcore_root_dir: Path) -> dict[str, tuple[str, ...]]:
+    """The last CODEOWNERS block: the owners of the files Renovate writes"""
+    text = (osparc_simcore_root_dir / ".github/CODEOWNERS").read_text(encoding="utf-8")
+    start = text.index("# Dependencies managed by Renovate")
+    return {
+        line.split()[0]: tuple(entry.lstrip("@") for entry in line.split()[1:])
+        for line in text[start:].splitlines()
+        if line and not line.startswith("#")
+    }
+
+
 def test_the_takeover_pool_owns_the_files_renovate_writes(osparc_simcore_root_dir: Path):
     # an assignee who does not own the files cannot clear the code-owner gate
-    code_owners = (osparc_simcore_root_dir / ".github/CODEOWNERS").read_text(encoding="utf-8")
-    owners = next(
-        tuple(entry.lstrip("@") for entry in line.split()[1:])
-        for line in code_owners.splitlines()
-        if line.startswith("**/requirements/**")
-    )
+    owners = _renovate_owners_block(osparc_simcore_root_dir)["**/requirements/**"]
     workflow = (osparc_simcore_root_dir / ".github/workflows/chore-renovate.yml").read_text(encoding="utf-8")
     line = next(line for line in workflow.splitlines() if "TAKEOVER_ASSIGNEES:" in line)
     assert tuple(line.partition("TAKEOVER_ASSIGNEES:")[2].strip().split(",")) == owners
+
+
+def test_every_rule_of_the_renovate_block_includes_the_pool(osparc_simcore_root_dir: Path):
+    # GitHub requests the owner of every file of a pull request, so a rule naming someone
+    # outside the pool hands that update to a person who never reviews one. Owners may
+    # add to the pool (the k8s files carry @YuryHrytsuk, the vendor compose the ops team).
+    # A file Renovate writes with no rule at all is not caught here
+    owners = _renovate_owners_block(osparc_simcore_root_dir)
+    pool = set(owners["**/requirements/**"])
+    assert pool
+    for pattern, pattern_owners in owners.items():
+        assert pool <= set(pattern_owners), pattern
+
+
+def test_the_pre_commit_manager_and_its_owner_agree(osparc_simcore_root_dir: Path, renovate_config: dict):
+    # Renovate ships the pre-commit manager disabled. Once it is on, Renovate rewrites
+    # .pre-commit-config.yaml, and a file that no rule of that block claims is an update
+    # for which no review can ever clear the code-owner gate
+    writes_hooks = renovate_config.get("pre-commit", {}).get("enabled", False)
+    assert writes_hooks == ("/.pre-commit-config.yaml" in _renovate_owners_block(osparc_simcore_root_dir))
+
+
+def _python_regex(renovate_regex: str) -> re.Pattern[str]:
+    return re.compile(renovate_regex.replace("(?<", "(?P<"))
+
+
+def test_renovate_moves_the_lychee_rev_and_its_argument_together(osparc_simcore_root_dir: Path, renovate_config: dict):
+    # the lychee hook repeats its rev as LYCHEE_VERSION=<version>, and
+    # scripts/precommit/ensure_lychee_version_argument_matches_rev.py fails a commit where
+    # the two differ: Renovate must read both from the same lychee-v* tags and move them
+    # in one pull request
+    config_path = osparc_simcore_root_dir / ".pre-commit-config.yaml"
+    config_text = config_path.read_text(encoding="utf-8")
+    hook = next(repo for repo in yaml.safe_load(config_text)["repos"] if "lycheeverse/lychee" in repo["repo"])
+    rules = [
+        rule for rule in renovate_config["packageRules"] if rule.get("matchPackageNames") == ["lycheeverse/lychee"]
+    ]
+    rev_versioning = _python_regex(
+        next(rule["versioning"] for rule in rules if "versioning" in rule).removeprefix("regex:")
+    )
+    group = next(rule for rule in rules if "groupName" in rule)
+    argument = next(
+        manager for manager in renovate_config["customManagers"] if manager["depNameTemplate"] == "lycheeverse/lychee"
+    )
+    argument_tag = _python_regex(argument["extractVersionTemplate"])
+
+    rev = rev_versioning.fullmatch(hook["rev"])
+    assert rev is not None, hook["rev"]
+    argument_value = _python_regex(argument["matchStrings"][0]).search(config_text)
+    assert argument_value is not None
+    rev_tag = argument_tag.fullmatch(hook["rev"])
+    assert rev_tag is not None, hook["rev"]
+    assert rev_tag["version"] == argument_value["currentValue"]
+    assert ".".join(rev.group("major", "minor", "patch")) == argument_value["currentValue"]
+
+    # the same repository also tags lychee-lib-v*, old plain v* and nightly
+    for other_tag in ("lychee-lib-v0.24.2", "v0.15.1", "nightly"):
+        assert rev_versioning.fullmatch(other_tag) is None, other_tag
+        assert argument_tag.fullmatch(other_tag) is None, other_tag
+
+    assert argument["datasourceTemplate"] in group["matchDatasources"]
+    assert "minimumReleaseAge" in group
