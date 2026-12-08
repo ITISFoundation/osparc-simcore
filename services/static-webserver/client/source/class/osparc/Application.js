@@ -72,16 +72,11 @@ qx.Class.define("osparc.Application", {
         this.__setDeviceSpecificIcons();
       }
 
-      // libs: DOMPurify must be ready before any view, since rich labels sanitize through it
-      const intlTelInputReady = osparc.wrapper.IntlTelInput.getInstance().init();
-      await osparc.wrapper.DOMPurify.getInstance().init();
-
-      if (qx.core.Environment.get("product.name") === "s4lengine") {
-        const view = new osparc.auth.BlurredLoginPageS4LEngineering();
-        this.__loadView(view);
-        return;
-      }
-      await intlTelInputReady;
+      // libs
+      await Promise.all([
+        osparc.wrapper.DOMPurify.getInstance().init(),
+        osparc.wrapper.IntlTelInput.getInstance().init()
+      ]);
 
       // trackers
       osparc.announcement.Tracker.getInstance().startTracker();
