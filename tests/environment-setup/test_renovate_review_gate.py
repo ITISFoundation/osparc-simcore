@@ -183,14 +183,39 @@ def test_clearing_leaves_the_assignee_renovate_sets(review_gate):
     assert review_gate.rotation_assignees(["osparc-shared"], pool) == []
 
 
+def _renovate_owners_block(osparc_simcore_root_dir: Path) -> dict[str, tuple[str, ...]]:
+    """The last CODEOWNERS block: the owners of the files Renovate writes"""
+    text = (osparc_simcore_root_dir / ".github/CODEOWNERS").read_text(encoding="utf-8")
+    start = text.index("# Dependencies managed by Renovate")
+    return {
+        line.split()[0]: tuple(entry.lstrip("@") for entry in line.split()[1:])
+        for line in text[start:].splitlines()
+        if line and not line.startswith("#")
+    }
+
+
 def test_the_takeover_pool_owns_the_files_renovate_writes(osparc_simcore_root_dir: Path):
     # an assignee who does not own the files cannot clear the code-owner gate
-    code_owners = (osparc_simcore_root_dir / ".github/CODEOWNERS").read_text(encoding="utf-8")
-    owners = next(
-        tuple(entry.lstrip("@") for entry in line.split()[1:])
-        for line in code_owners.splitlines()
-        if line.startswith("**/requirements/**")
-    )
+    owners = _renovate_owners_block(osparc_simcore_root_dir)["**/requirements/**"]
     workflow = (osparc_simcore_root_dir / ".github/workflows/chore-renovate.yml").read_text(encoding="utf-8")
     line = next(line for line in workflow.splitlines() if "TAKEOVER_ASSIGNEES:" in line)
     assert tuple(line.partition("TAKEOVER_ASSIGNEES:")[2].strip().split(",")) == owners
+
+
+def test_no_file_renovate_writes_leaves_the_pool(osparc_simcore_root_dir: Path):
+    # GitHub requests the owner of every file of a pull request, so a rule naming someone
+    # outside the pool hands that update to a person who never reviews one. Owners may
+    # add to the pool (the k8s files carry @YuryHrytsuk, the vendor compose the ops team)
+    owners = _renovate_owners_block(osparc_simcore_root_dir)
+    pool = set(owners["**/requirements/**"])
+    assert pool
+    for pattern, pattern_owners in owners.items():
+        assert pool <= set(pattern_owners), pattern
+
+
+def test_the_pre_commit_manager_and_its_owner_agree(osparc_simcore_root_dir: Path, renovate_config: dict):
+    # Renovate ships the pre-commit manager disabled. Once it is on, Renovate rewrites
+    # .pre-commit-config.yaml, and a file that no rule of that block claims is an update
+    # for which no review can ever clear the code-owner gate
+    writes_hooks = renovate_config.get("pre-commit", {}).get("enabled", False)
+    assert writes_hooks == ("/.pre-commit-config.yaml" in _renovate_owners_block(osparc_simcore_root_dir))

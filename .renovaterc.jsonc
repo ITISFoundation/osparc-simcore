@@ -65,15 +65,29 @@
     // pick one. This can be a new major version: if the checks pass, it still goes
     // through the fast lane (see the addLabels above and docs/renovate.md)
     "vulnerabilityFixStrategy": "highest"
+    // nothing sets prCreation here, and the defaults of this block are "immediate" with a
+    // null minimumReleaseAge: a fix is neither cooled down nor held back by the
+    // pending-check rule below, and prConcurrentLimit 0 keeps it out of the four slots
   },
-  // releases still inside their minimumReleaseAge cool-down (the "14 days" rules per
-  // manager below) are filtered out as candidates. With the default "none", Renovate
-  // opens a PR for the freshest release anyway and leaves it as a draft behind a pending
-  // renovate/stability-days check for the rest of the cool-down, and those drafts then
-  // fill the concurrent slots
+  // A release still inside its minimumReleaseAge cool-down (the "14 days" rules per
+  // manager below) is skipped as a candidate only when an older release has already aged.
+  // When every candidate is too young, Renovate takes the newest one and attaches a pending
+  // renovate/stability-days check to the branch; "none" would not even report that
   "internalChecksFilter": "strict",
+  // This is what holds the pull request back: it stays closed while any check of its branch
+  // is pending, so a young release waits as a branch listed under "Pending Status Checks" on
+  // the Dependency Dashboard until it has aged and CI has run, instead of occupying a slot
+  // below as a draft that cannot go ready. ci-build-test.yml also runs on pushes to every
+  // branch, so a branch without a pull request does get checks, and internalChecksAsSuccess
+  // counts a passing renovate/* check among them should that CI ever be narrowed to
+  // pull_request events. Without checks to wait for, prCreation falls back to
+  // prNotPendingHours, whose timer restarts on every rewrite of a branch and Renovate
+  // rebases these branches whenever master moves
+  "prCreation": "not-pending",
+  "internalChecksAsSuccess": true,
   // regular PRs: at most 2 new ones per hour and at most 4 open at a time, so the
-  // next ones wait until one of them is merged or closed
+  // next ones wait until one of them is merged or closed. Branches waiting out a cool-down
+  // are no pull requests and take no slot
   "prHourlyLimit": 2,
   "prConcurrentLimit": 4,
   "timezone": "Europe/Zurich",
@@ -113,6 +127,13 @@
     "managerFilePatterns": [
       "/^charts/ops-local/[^/]+/templates/[^/]+\\.yaml$/"
     ]
+  },
+  // the hook revisions of .pre-commit-config.yaml (ruff, pre-commit-hooks, pyright).
+  // Renovate ships this manager disabled. Without it those revs move only when a person
+  // edits the file, which is how the linter gating a commit ended up on another ruff than
+  // the one the requirements/_tools.txt lockfiles pin (see docs/renovate.md)
+  "pre-commit": {
+    "enabled": true
   },
   "customManagers": [
     {
@@ -391,6 +412,13 @@
       "description": "GitHub Actions: wait two weeks before adopting a release, the cool-down previously enforced by Dependabot's cooldown block (its `github-actions` ecosystem). Security updates skip minimumReleaseAge and land right away",
       "matchManagers": [
         "github-actions"
+      ],
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "pre-commit hooks: the same cool-down as the GitHub Actions, since a rev points at a Git tag of third-party code the same way",
+      "matchManagers": [
+        "pre-commit"
       ],
       "minimumReleaseAge": "14 days"
     },

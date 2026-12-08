@@ -1,9 +1,9 @@
 # Dependency updates (Renovate)
 
 A self-hosted Renovate updates the dependencies in this repository: Python
-lockfiles, Docker images, GitHub Actions, `uv`, the Python patch version,
-Kubernetes tools. Neither the Mend-hosted app nor Dependabot opens them.
-Dependabot alerts stay on as a vulnerability source only.
+lockfiles, Docker images, GitHub Actions, pre-commit hooks, `uv`, the Python
+patch version, Kubernetes tools. Neither the Mend-hosted app nor Dependabot
+opens them. Dependabot alerts stay on as a vulnerability source only.
 
 | What | Where |
 | --- | --- |
@@ -52,8 +52,27 @@ pull request.
   Docker image majors and the monthly `lockFileMaintenance` runs; majors of
   Python packages, GitHub Actions and `uv` arrive as regular pull requests.
 - **Cool-downs.** 14 days for every dependency: pip-compile lockfiles, GitHub
-  Actions, `uv`, Helm charts, and tools installed with mise.
+  Actions, pre-commit hooks, `uv`, Helm charts, and tools installed with mise.
   Security fixes skip them.
+- **A release inside its cool-down gets a branch, not a pull request.**
+  `prCreation: "not-pending"` holds the pull request back while
+  `renovate/stability-days` is pending, so the update waits on the Dashboard
+  under *Pending Status Checks* instead of taking one of the four open slots as
+  a draft that cannot go ready. It opens on its own once the release has aged
+  and CI has reported on the branch — CI runs on pushes to every branch
+  ([ci-build-test.yml](../.github/workflows/ci-build-test.yml)), which is what
+  reports on a branch with no pull request. Ticking the entry there opens the
+  pull request early.
+- **pre-commit hooks.** Renovate ships its `pre-commit` manager disabled; the
+  repository enables it, so the `rev:` of every hook of
+  [.pre-commit-config.yaml](../.pre-commit-config.yaml) moves under the same
+  cool-down and the same code owners as the rest, and a patch bump of one takes
+  the fast lane like any other patch. Nothing moved those revs before, which is
+  how the ruff gating a commit drifted to `v0.16.5` while 31
+  `requirements/_tools.txt` lockfiles stayed on `0.15.6` and two others went
+  their own way (a lockfile only sees the tools through
+  `requirements/devenv.txt`, whose pins are deliberately free). No CI job runs
+  the hooks, so a minor or major is judged by the review, not by a green check.
 - **One PR per dependency.** A pip-compile package gets a single PR that moves
   its pin in every `requirements/` directory at once (the resync post-upgrade
   task propagates it). No PRs grouped per directory or per area. The
