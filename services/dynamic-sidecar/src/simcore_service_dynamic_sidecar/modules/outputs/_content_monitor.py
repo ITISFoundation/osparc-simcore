@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import timedelta
 from enum import Enum, auto
 from pathlib import Path
 from typing import Annotated, Final, NamedTuple
@@ -16,11 +17,13 @@ from uuid import uuid4
 import xxhash
 from annotated_types import doc
 from models_library.services_types import ServicePortKey
-from pydantic import ByteSize, PositiveFloat, PositiveInt, TypeAdapter
+from pydantic import ByteSize, PositiveInt, TypeAdapter
 
 _logger = logging.getLogger(__name__)
 
-_QUIET_SECONDS: Final[Annotated[PositiveFloat, doc("time without events after which the content is checked")]] = 3.0
+_QUIET: Final[Annotated[timedelta, doc("time without events after which the content is checked")]] = timedelta(
+    seconds=3
+)
 
 _STABILITY_MAX_SCANS: Final[
     Annotated[PositiveInt, doc("scans one stability check may use to prove the content stable")]
@@ -205,7 +208,7 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
         self._check_task: asyncio.Task[None] | None = None
 
     def record_filesystem_event(self) -> None:
-        """Records filesystem activity: the stability check runs `_QUIET_SECONDS` after the last event."""
+        """Records filesystem activity: the stability check runs `_QUIET` after the last event."""
         self._check_generation += 1  # invalidates any check already running
         self._cancel_armed_check()
         self._check_task = asyncio.create_task(
@@ -257,7 +260,7 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
 
     async def _arm_stability_check(self, generation: int) -> None:
         # cancellation ends the check before any scan runs
-        await asyncio.sleep(_QUIET_SECONDS)
+        await asyncio.sleep(_QUIET.total_seconds())
         if generation != self._check_generation:
             return  # a newer event took over
         result = await self._run_stability_check(generation)

@@ -113,15 +113,15 @@ def test_configure_outputs_preserves_lifespan_order(mocker: MockerFixture):
 @pytest.fixture
 def with_short_quiet(mocker: MockerFixture) -> None:
     """short quiet period so event-driven tests do not wait for the production delay"""
-    mocker.patch.object(monitor_module, "_QUIET_SECONDS", _SHORT_QUIET_S)
+    mocker.patch.object(monitor_module, "_QUIET", _SHORT_QUIET)
 
 
 @pytest.fixture
 def with_short_sweep(mocker: MockerFixture) -> None:
     """short sweep period: request before outputs_manager so it applies to the first sweep"""
     mocker.patch(
-        "simcore_service_dynamic_sidecar.modules.outputs._manager._SWEEP_INTERVAL_S",
-        _SHORT_SWEEP_S,
+        "simcore_service_dynamic_sidecar.modules.outputs._manager._SWEEP_INTERVAL",
+        _SHORT_SWEEP,
     )
 
 

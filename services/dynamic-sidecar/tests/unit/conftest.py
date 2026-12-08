@@ -6,6 +6,7 @@ import asyncio
 import logging
 import multiprocessing
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable
+from datetime import timedelta
 from multiprocessing.queues import Queue
 from threading import Barrier, Thread
 from typing import Final
@@ -47,7 +48,7 @@ _COMMAND_DELIVERY_SETTLEMENT_S: Final[PositiveFloat] = 0.1
 
 @pytest.fixture
 def with_disable_quiet_delay(mocker: MockerFixture) -> None:
-    mocker.patch.object(_content_monitor, "_QUIET_SECONDS", 0.0)
+    mocker.patch.object(_content_monitor, "_QUIET", timedelta(0))
 
 
 @pytest.fixture

@@ -9,6 +9,7 @@ import multiprocessing.queues
 import os as blocking_os
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable, Iterator
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from queue import Empty as QueueEmpty
 from random import randbytes, shuffle
@@ -105,7 +106,7 @@ async def outputs_manager(
     outputs_context: OutputsContext,
     port_notifier: PortNotifier,
 ) -> AsyncIterable[OutputsManager]:
-    mocker.patch.object(monitor_module, "_QUIET_SECONDS", 0.1)
+    mocker.patch.object(monitor_module, "_QUIET", timedelta(seconds=0.1))
     outputs_manager = OutputsManager(
         outputs_context=outputs_context,
         port_notifier=port_notifier,

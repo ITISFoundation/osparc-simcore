@@ -43,9 +43,9 @@ from ._upload_trust import PortUploadTrust
 
 _logger = logging.getLogger(__name__)
 
-_SWEEP_INTERVAL_S: Final[
-    Annotated[PositiveFloat, doc("background content re-check period catching lost filesystem events")]
-] = 60.0
+_SWEEP_INTERVAL: Final[
+    Annotated[timedelta, doc("background content re-check period catching lost filesystem events")]
+] = timedelta(minutes=1)
 
 
 async def _cancel_task(task: Task, task_cancellation_timeout_s: PositiveFloat) -> None:
@@ -356,7 +356,7 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
                 with log_catch(_logger, reraise=False):
                     await watch.monitor.sweep()
         finally:
-            self._next_sweep_mono = time.monotonic() + _SWEEP_INTERVAL_S
+            self._next_sweep_mono = time.monotonic() + _SWEEP_INTERVAL.total_seconds()
 
     def _start_safety_sweep(self) -> None:
         if self._task_sweep is not None and not self._task_sweep.done():
