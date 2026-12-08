@@ -1,19 +1,17 @@
 import logging
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, cast
 
 import sqlalchemy as sa
 from models_library.basic_types import IDStr
 from models_library.errors import ErrorDict
-from models_library.projects import NodesDict, ProjectAtDB, ProjectID
-from models_library.projects_nodes_io import NodeID
+from models_library.projects import ProjectAtDB, ProjectID
+from models_library.projects_nodes_io import NodeID, NodeIDStr
 from models_library.projects_state import RunningState
 from models_library.rest_ordering import OrderBy, OrderDirection
-from models_library.users import UserID
-from models_library.wallets import WalletInfo
 from pydantic import TypeAdapter
 from servicelib.logging_utils import log_context
-from servicelib.rabbitmq import RabbitMQRPCClient
 from simcore_postgres_database.utils_repos import pass_or_acquire_connection, transaction_context
 from sqlalchemy import CursorResult, literal_column
 from sqlalchemy.dialects.postgresql import insert
@@ -25,15 +23,24 @@ from .....core.errors import (
 )
 from .....models.comp_runs import RunID
 from .....models.comp_tasks import CompTaskAtDB, ComputationTaskForRpcDBGet
-from .....modules.resource_usage_tracker_client import ResourceUsageTrackerClient
 from .....utils.computations import to_node_class
 from .....utils.db import RUNNING_STATE_TO_DB
-from ....catalog import CatalogClient
-from ...tables import NodeClass, comp_run_snapshot_tasks, comp_tasks, projects
+from ...tables import NodeClass, comp_run_snapshot_tasks, comp_tasks
 from .._base import BaseRepository
-from . import _utils
 
 _logger = logging.getLogger(__name__)
+
+
+def _nodes_in_write_order(
+    pruned_node_ids: set[NodeIDStr], tasks_by_node_id: Mapping[NodeIDStr, CompTaskAtDB]
+) -> list[tuple[NodeIDStr, CompTaskAtDB | None]]:
+    """The project's nodes to write, ordered by node id, with `None` for the nodes to prune
+
+    Postgres takes the `comp_tasks` row locks in the order the statements touch the rows, so two
+    writers of one project deadlock only when they disagree on that order. Pruning and writing share
+    the order because a stale read can make one writer prune a node the other is writing.
+    """
+    return [(node_id, tasks_by_node_id.get(node_id)) for node_id in sorted(pruned_node_ids | tasks_by_node_id.keys())]
 
 
 class CompTasksRepository(BaseRepository):
@@ -140,68 +147,49 @@ class CompTasksRepository(BaseRepository):
             )
             return nid is not None
 
-    async def upsert_tasks_from_project(
+    async def upsert_tasks(
         self,
         *,
         project: ProjectAtDB,
-        project_nodes: NodesDict,
-        catalog_client: CatalogClient,
+        project_node_ids: set[NodeIDStr],
+        prepared_tasks: list[CompTaskAtDB],
         published_nodes: list[NodeID],
-        user_id: UserID,
-        product_name: str,
-        rut_client: ResourceUsageTrackerClient,
-        wallet_info: WalletInfo | None,
-        rabbitmq_rpc_client: RabbitMQRPCClient,
-    ) -> tuple[list[CompTaskAtDB], bool]:
-        """Returns (comp_tasks, insufficient_credits).
+    ) -> list[CompTaskAtDB]:
+        """Writes the prepared tasks of a project, dropping the tasks of nodes it no longer has
 
-        If insufficient_credits is True, affected published nodes were set to ABORTED.
+        A task published in this call gets its run state reset. The tasks of a project whose node
+        was skipped while preparing come back from `project_node_ids`, which is why it cannot be
+        derived from `prepared_tasks`. The nodes are written in the order `_nodes_in_write_order`
+        gives.
         """
         # NOTE: really do an upsert here because of issue https://github.com/ITISFoundation/osparc-simcore/issues/2125
+        #
+        # no lock is taken on the `projects` row: `comp_tasks` is the only table written here, and the
+        # foreign key on its `project_id` takes `FOR KEY SHARE` on that row, which does not conflict
+        # with the `FOR NO KEY UPDATE` the web-server takes to write a node. Writing the node rows and
+        # their pricing-unit links from here is what deadlocked the two writers, see
+        # https://github.com/ITISFoundation/private-issues/issues/669
         async with transaction_context(self.db_engine) as conn:
-            # Every write to `projects_nodes` updates the parent `projects` row through the
-            # `projects_nodes_changed` trigger. The webserver locks that row before it mutates the
-            # graph, so take it first as well: the reverse order deadlocks, see
-            # https://github.com/ITISFoundation/private-issues/issues/669
-            await conn.execute(
-                sa.select(projects.c.uuid).where(projects.c.uuid == f"{project.uuid}").with_for_update(key_share=True)
-            )
-            list_of_comp_tasks_in_project, insufficient_credits = (
-                # WARNING: this is NOT a real repository method, it is a utility function
-                # that calls backend services to generate the tasks list!! Refactoring needed!!
-                await _utils.generate_tasks_list_from_project(
-                    project=project,
-                    project_nodes=project_nodes,
-                    catalog_client=catalog_client,
-                    published_nodes=published_nodes,
-                    user_id=user_id,
-                    product_name=product_name,
-                    connection=conn,
-                    rut_client=rut_client,
-                    wallet_info=wallet_info,
-                    rabbitmq_rpc_client=rabbitmq_rpc_client,
-                )
-            )
-            # get current tasks
             result = await conn.execute(
                 sa.select(comp_tasks.c.node_id).where(comp_tasks.c.project_id == str(project.uuid))
             )
-            # remove the tasks that were removed from project workbench
-            if all_nodes := result.all():
-                node_ids_to_delete = [t.node_id for t in all_nodes if t.node_id not in project_nodes]
-                for node_id in node_ids_to_delete:
+            pruned_node_ids = {t.node_id for t in result.all() if t.node_id not in project_node_ids}
+            tasks_by_node_id: dict[NodeIDStr, CompTaskAtDB] = {f"{t.node_id}": t for t in prepared_tasks}
+
+            # NOTE: comp_tasks DB only trigger a notification to the webserver if an UPDATE on comp_tasks.outputs or comp_tasks.state is done
+            # NOTE: an exception to this is when a frontend service changes its output since there is no node_ports, the UPDATE must be done here.
+
+            inserted_comp_tasks_db: list[CompTaskAtDB] = []
+            for node_id, comp_task_db in _nodes_in_write_order(pruned_node_ids, tasks_by_node_id):
+                if comp_task_db is None:
+                    # the node is gone from the project workbench
                     await conn.execute(
                         sa.delete(comp_tasks).where(
                             (comp_tasks.c.project_id == str(project.uuid)) & (comp_tasks.c.node_id == node_id)
                         )
                     )
+                    continue
 
-            # insert or update the remaining tasks
-            # NOTE: comp_tasks DB only trigger a notification to the webserver if an UPDATE on comp_tasks.outputs or comp_tasks.state is done
-            # NOTE: an exception to this is when a frontend service changes its output since there is no node_ports, the UPDATE must be done here.
-
-            inserted_comp_tasks_db: list[CompTaskAtDB] = []
-            for comp_task_db in list_of_comp_tasks_in_project:
                 insert_stmt = insert(comp_tasks).values(**comp_task_db.to_db_model(exclude={"created", "modified"}))
 
                 exclusion_rule = {"state", "progress"} if comp_task_db.node_id not in published_nodes else set()
@@ -227,7 +215,7 @@ class CompTasksRepository(BaseRepository):
                     "inserted the following tasks in comp_tasks: %s",
                     f"{inserted_comp_tasks_db=}",
                 )
-            return inserted_comp_tasks_db, insufficient_credits
+            return inserted_comp_tasks_db
 
     async def _update_task(
         self,
