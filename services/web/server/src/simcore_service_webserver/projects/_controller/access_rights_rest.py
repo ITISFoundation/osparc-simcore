@@ -12,11 +12,13 @@ from models_library.basic_types import IDStr
 from models_library.generics import Envelope
 from servicelib.aiohttp import status
 from servicelib.logging_utils import log_context
+from yarl import URL
 
 from ..._meta import api_version_prefix as VTAG  # noqa: N812
 from ...application_settings_utils import requires_dev_feature_enabled
 from ...login import login_web
 from ...login.decorators import login_required
+from ...products import products_web
 from ...security.decorators import permission_required
 from ...utils_aiohttp import envelope_json_response
 from ...web_requests_validation import parse_request_body_as, parse_request_path_parameters_as
@@ -61,11 +63,12 @@ async def share_project(request: web.Request):
             product_name=req_ctx.product_name,
         )
 
-        confirmation_link: str = login_web.make_confirmation_link(request, code=confirmation_code)
+        product = products_web.get_current_product(request)
+        confirmation_link: str = login_web.make_confirmation_link(request.app, product, code=confirmation_code)
 
         _logger.debug(
-            "Send email with confirmation link %s to %s with %s ",
-            confirmation_link,
+            "Send email with confirmation link path %s to %s with %s",
+            URL(confirmation_link).parent.path,
             body_params.sharee_email,
             (f"message {body_params.sharer_message}" if body_params.sharer_message else "no message"),
         )

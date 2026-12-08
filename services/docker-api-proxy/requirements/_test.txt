@@ -32,6 +32,7 @@ annotated-types==0.8.0
 anyio==4.15.1
     # via
     #   fast-depends
+    #   fastapi
     #   faststream
     #   httpx2
     #   starlette
@@ -53,7 +54,7 @@ certifi==2026.10.19
     #   requests
 charset-normalizer==3.4.6
     # via requests
-coverage==7.17.2
+coverage==7.17.3
     # via pytest-cov
 dnspython==2.9.2
     # via
@@ -67,7 +68,7 @@ faker==40.54.0
     # via -r requirements/_test.in
 fast-depends==3.0.11
     # via faststream
-fastapi==0.162.3
+fastapi==0.165.0
     # via
     #   -r requirements/_test.in
     #   fastapi-lifespan-manager
@@ -75,7 +76,7 @@ fastapi-lifespan-manager==0.1.4
     # via -r requirements/_test.in
 faststream==0.7.8
     # via -r requirements/../../../packages/service-library/requirements/_base.in
-filelock==4.2.10
+filelock==4.3.3
     # via -r requirements/_test.in
 flaky==3.8.1
     # via -r requirements/_test.in
@@ -95,9 +96,9 @@ h2==4.4.1
     # via httpx2
 hpack==4.2.0
     # via h2
-httpcore2==2.16.0
+httpcore2==2.16.2
     # via httpx2
-httpx2==2.16.0
+httpx2==2.16.2
     # via -r requirements/../../../packages/service-library/requirements/_base.in
 hyperframe==6.1.0
     # via h2
@@ -239,7 +240,7 @@ psutil==7.2.2
     # via -r requirements/../../../packages/service-library/requirements/_base.in
 pycryptodome==3.23.0
     # via stream-zip
-pydantic==2.14.3
+pydantic==2.14.4
     # via
     #   -r requirements/../../../packages/common-library/requirements/_base.in
     #   -r requirements/../../../packages/models-library/requirements/_base.in
@@ -250,13 +251,13 @@ pydantic==2.14.3
     #   pydantic-extra-types
     #   pydantic-settings
     #   typer
-pydantic-core==2.50.4
+pydantic-core==2.50.5
     # via pydantic
 pydantic-extra-types==2.11.1
     # via
     #   -r requirements/../../../packages/common-library/requirements/_base.in
     #   -r requirements/../../../packages/models-library/requirements/_base.in
-pydantic-settings==2.16.2
+pydantic-settings==2.16.3
     # via
     #   -r requirements/../../../packages/models-library/requirements/_base.in
     #   -r requirements/../../../packages/settings-library/requirements/_base.in
@@ -272,7 +273,7 @@ pytest==9.2.0
     #   pytest-asyncio
     #   pytest-cov
     #   pytest-mock
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
     # via -r requirements/_test.in
 pytest-cov==7.1.0
     # via -r requirements/_test.in

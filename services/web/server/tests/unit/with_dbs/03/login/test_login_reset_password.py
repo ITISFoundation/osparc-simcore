@@ -4,6 +4,7 @@
 # pylint: disable=too-many-arguments
 
 
+import logging
 from collections.abc import Callable
 
 import pytest
@@ -120,11 +121,41 @@ async def test_reset_password_code_is_not_an_invitation_code(
 
         with pytest.raises(web.HTTPForbidden):
             await _invitations_service.check_and_consume_invitation(
-                invitation_code=confirmation.code,
+                invitation_code=confirmation.code.get_secret_value(),
                 guest_email="guest@example.com",
                 product=products[default_product_name],
                 app=client.app,
             )
+
+
+async def test_invalid_invitation_code_never_logged(
+    client: TestClient,
+    default_product_name: ProductName,
+    caplog: pytest.LogCaptureFixture,
+    create_webserver_log_text: Callable[[], str],
+):
+    assert client.app
+    caplog.set_level(logging.DEBUG)
+
+    async with NewUser(app=client.app) as user:
+        confirmation_service = client.app[CONFIRMATION_SERVICE_APPKEY]
+        confirmation = await confirmation_service.create_confirmation(
+            user_id=UserID(user["id"]), action="INVITATION", data="not-json"
+        )
+        code = confirmation.code.get_secret_value()
+        products = {p.name: p for p in products_service.list_products(client.app)}
+
+        with pytest.raises(web.HTTPForbidden):
+            await _invitations_service.check_and_consume_invitation(
+                invitation_code=code,
+                guest_email="guest@example.com",
+                product=products[default_product_name],
+                app=client.app,
+            )
+
+        logged = create_webserver_log_text()
+        assert "associated with an invalid" in logged, "the invalid-code warning stopped being logged"
+        assert code not in logged, "invitation code leaked into the logs"
 
 
 async def test_two_steps_action_confirmation_workflow(
@@ -195,6 +226,40 @@ async def test_two_steps_action_confirmation_workflow(
 
         # Ensure there are no warnings
         assert not any(record.levelname == "WARNING" for record in caplog.records), "Unexpected warnings found"
+
+
+async def test_reset_password_link_uses_product_base_url_not_request_host(
+    client: TestClient,
+    default_product_name: ProductName,
+    mocked_notifications_service_send_message_from_template: MockType,
+):
+    assert client.app
+
+    async with NewUser(app=client.app) as user:
+        reset_url = client.app.router["initiate_reset_password"].url_for()
+        response = await client.post(
+            f"{reset_url}",
+            json={"email": user["email"]},
+            headers={
+                X_PRODUCT_NAME_HEADER: default_product_name,
+                "Host": "other.example",
+                "X-Forwarded-Proto": "http",
+            },
+        )
+        await assert_status(response, status.HTTP_200_OK, MSG_EMAIL_SENT.format(**user))
+
+        notification_context = mocked_notifications_service_send_message_from_template.call_args.kwargs["context"]
+        assert notification_context["success"] is True
+        link = notification_context["link"]
+        assert link is not None
+
+        product = products_service.get_product(client.app, product_name=default_product_name)
+        link_origin = str(URL(link).origin())
+        product_origin = str(URL(str(product.base_url)).origin())
+
+        assert link_origin == product_origin, "confirmation link must carry the product canonical origin"
+        assert "other.example" not in link
+        assert notification_context["host"] == product.base_url.host
 
 
 async def test_weak_new_password_does_not_consume_confirmation_code(

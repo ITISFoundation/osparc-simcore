@@ -7,23 +7,14 @@ from dataclasses import dataclass
 from typing import cast
 
 import httpx2
-from fastapi import FastAPI, status
+from fastapi import FastAPI
 from fastapi_lifespan_manager import LifespanManager
-from models_library.api_schemas_resource_usage_tracker.pricing_plans import (
-    RutPricingPlanGet,
-    RutPricingUnitGet,
-)
+from models_library.api_schemas_resource_usage_tracker.pricing_plans import RutPricingUnitGet
 from models_library.products import ProductName
-from models_library.resource_tracker import (
-    PricingAndHardwareInfoTuple,
-    PricingPlanId,
-    PricingUnitId,
-)
-from models_library.services import ServiceKey, ServiceVersion
+from models_library.resource_tracker import PricingPlanId, PricingUnitId
 from servicelib.fastapi.tracing import get_tracing_config
 from servicelib.tracing import setup_httpx_client_tracing
 
-from ..core.errors import PricingPlanUnitNotFoundError
 from ..core.settings import AppSettings
 
 _logger = logging.getLogger(__name__)
@@ -77,48 +68,6 @@ class ResourceUsageTrackerClient:
     #
     # pricing plans methods
     #
-
-    async def get_default_service_pricing_plan(
-        self,
-        product_name: ProductName,
-        service_key: ServiceKey,
-        service_version: ServiceVersion,
-    ) -> RutPricingPlanGet:
-        response = await self.client.get(
-            f"/services/{service_key}/{service_version}/pricing-plan",
-            params={
-                "product_name": product_name,
-            },
-        )
-        if response.status_code == status.HTTP_404_NOT_FOUND:
-            msg = "No pricing plan defined"
-            raise PricingPlanUnitNotFoundError(msg=msg)
-
-        response.raise_for_status()
-        return RutPricingPlanGet.model_validate(response.json())
-
-    async def get_default_pricing_and_hardware_info(
-        self,
-        product_name: ProductName,
-        service_key: ServiceKey,
-        service_version: ServiceVersion,
-    ) -> PricingAndHardwareInfoTuple:
-        service_pricing_plan_get = await self.get_default_service_pricing_plan(
-            product_name=product_name,
-            service_key=service_key,
-            service_version=service_version,
-        )
-        assert service_pricing_plan_get.pricing_units  # nosec
-        for unit in service_pricing_plan_get.pricing_units:
-            if unit.default:
-                return PricingAndHardwareInfoTuple(
-                    service_pricing_plan_get.pricing_plan_id,
-                    unit.pricing_unit_id,
-                    unit.current_cost_per_unit_id,
-                    unit.specific_info.aws_ec2_instances,
-                )
-        msg = "Default pricing plan and unit does not exist"
-        raise PricingPlanUnitNotFoundError(msg=msg)
 
     async def get_pricing_unit(
         self,
