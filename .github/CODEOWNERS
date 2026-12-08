@@ -69,6 +69,7 @@ scripts/maintenance/autoscaled-monitor/*               @sanderegg
 /api/tests/requirements.txt                            @sanderegg @pcrespov @GitHK @giancarloromeo
 **/Dockerfile*                                         @sanderegg @pcrespov @GitHK @giancarloromeo
 **/docker-compose*.yml                                 @sanderegg @pcrespov @GitHK @giancarloromeo
+/.pre-commit-config.yaml                               @sanderegg @pcrespov @GitHK @giancarloromeo
 /.python-version                                       @sanderegg @pcrespov @GitHK @giancarloromeo
 /package.json                                          @sanderegg @pcrespov @GitHK @giancarloromeo
 /package-lock.json                                     @sanderegg @pcrespov @GitHK @giancarloromeo
