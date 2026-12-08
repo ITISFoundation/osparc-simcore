@@ -189,3 +189,20 @@ These rules apply when modifying application lifecycle or instrumentation code.
 
 - Use `# type: ignore[code]` only for a narrow typing limitation, with the most
   specific code and a reason when non-obvious.
+- A module that re-exports names only inside `__all__` strings needs
+  `# nopycln: file`, or pycln deletes the imports behind them. Write it on the
+  line that closes the tuple, as
+  `services/director-v2/src/simcore_service_director_v2/modules/db/tables.py`
+  does:
+
+  ```python
+  __all__: tuple[str, ...] = (
+      "comp_tasks",
+      "projects_nodes",
+  )  # nopycln: file
+  ```
+
+  On a line of its own, ERA001 (`found commented-out code`) reports it and the
+  line then needs `# noqa: ERA001` as well. Ruff selects ERA001 repo-wide and
+  ignores it under `tests/` and `pytest_simcore/`, so it reports in the `src`
+  trees where these modules live.

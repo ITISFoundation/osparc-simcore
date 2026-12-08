@@ -9,6 +9,9 @@ from simcore_postgres_database.models.groups_extra_properties import (
 )
 from simcore_postgres_database.models.projects import projects
 from simcore_postgres_database.models.projects_networks import projects_networks
+from simcore_postgres_database.models.projects_node_to_pricing_unit import (
+    projects_node_to_pricing_unit,
+)
 from simcore_postgres_database.models.projects_nodes import projects_nodes
 
 __all__: tuple[str, ...] = (
@@ -21,7 +24,6 @@ __all__: tuple[str, ...] = (
     "groups_extra_properties",
     "projects",
     "projects_networks",
+    "projects_node_to_pricing_unit",
     "projects_nodes",
-)
-
-# nopycln: file
+)  # nopycln: file
