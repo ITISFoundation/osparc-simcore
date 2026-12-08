@@ -456,8 +456,10 @@ async def create_or_update_or_start_computation(
         min_computation_nodes: list[NodeID] = [NodeID(n) for n in minimal_computational_dag.nodes()]
         published_nodes: list[NodeID] = min_computation_nodes if computation.start_pipeline else []
 
-        # the catalog and the resource-usage tracker are asked here, before anything is written: a
-        # start rejected on pricing (404) or credits must leave no half-written pipeline behind
+        # the catalog and the resource-usage tracker are asked here, before anything is written, so a
+        # start rejected for a missing pricing link (404) leaves no pipeline behind. A start without
+        # credits still writes the pipeline and its ABORTED tasks, and answers 402 after the writes
+        # in `_start_pipeline_if_requested`
         prepared_tasks, insufficient_credits = await generate_tasks_list_from_project(
             project=project,
             project_nodes_with_pricing=project_nodes_with_pricing,
