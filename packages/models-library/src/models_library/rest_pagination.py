@@ -34,7 +34,7 @@ PageOffsetInt: TypeAlias = Annotated[
     int,
     Field(
         ge=0,
-        description="The number of items to skip before starting to collect the items for the current pag",
+        description="The number of items to skip before starting to collect the items for the current page",
     ),
 ]
 PageTotalCount: TypeAlias = NonNegativeInt
@@ -70,18 +70,16 @@ class PageQueryParameters(RequestParameters):
 
 
 class PageMetaInfoLimitOffset(BaseModel):
+    """Pagination meta: count reflects the returned chunk size.
+
+    An offset at or beyond total is a valid empty page: totals change between
+    requests, so paging past the end must not be an error.
+    """
+
     limit: PositiveInt = DEFAULT_NUMBER_OF_ITEMS_PER_PAGE
     total: PageTotalCount
     offset: NonNegativeInt = 0
     count: NonNegativeInt
-
-    @field_validator("offset")
-    @classmethod
-    def _check_offset(cls, v, info: ValidationInfo):
-        if v > 0 and v >= info.data["total"]:
-            msg = f"offset {v} cannot be equal or bigger than total {info.data['total']}, please check"
-            raise ValueError(msg)
-        return v
 
     @field_validator("count")
     @classmethod
@@ -92,7 +90,7 @@ class PageMetaInfoLimitOffset(BaseModel):
         if v > info.data["total"]:
             msg = f"count {v} bigger than expected total {info.data['total']}, please check"
             raise ValueError(msg)
-        if "offset" in info.data and (info.data["offset"] + v) > info.data["total"]:
+        if v > 0 and "offset" in info.data and (info.data["offset"] + v) > info.data["total"]:
             msg = f"offset {info.data['offset']} + count {v} is bigger than allowed total {info.data['total']}, please check"
             raise ValueError(msg)
         return v
