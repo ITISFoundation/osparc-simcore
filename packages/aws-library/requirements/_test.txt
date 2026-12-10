@@ -104,11 +104,11 @@ h11==0.16.0
     # via
     #   -c requirements/_base.txt
     #   httpcore2
-httpcore2==2.16.2
+httpcore2==2.17.0
     # via
     #   -c requirements/_base.txt
     #   httpx2
-httpx2==2.16.2
+httpx2==2.17.0
     # via
     #   -c requirements/_base.txt
     #   -r requirements/_test.in
@@ -171,7 +171,7 @@ openapi-schema-validator==0.6.3
     # via openapi-spec-validator
 openapi-spec-validator==0.7.2
     # via moto
-opentelemetry-api==1.45.2
+opentelemetry-api==1.45.3
     # via
     #   -c requirements/_base.txt
     #   fastapi

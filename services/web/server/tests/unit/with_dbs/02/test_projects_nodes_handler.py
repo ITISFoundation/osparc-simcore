@@ -14,7 +14,7 @@ from pathlib import Path
 from random import choice
 from typing import Any, Final
 from unittest import mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import socketio
@@ -396,7 +396,6 @@ async def test_create_node(
     body = {
         "service_key": f"simcore/services/{node_class}/{faker.pystr().lower()}",
         "service_version": faker.numerify("%.#.#"),
-        "service_id": None,
     }
     response = await client.post(url.path, json=body)
     data, error = await assert_status(response, expected.created)
@@ -433,6 +432,37 @@ def standard_user_role() -> tuple[str, tuple]:
     all_roles = standard_role_response()
 
     return (all_roles[0], (pytest.param(*all_roles[1][2], id="standard user role"),))
+
+
+@pytest.mark.parametrize(*standard_user_role())
+async def test_create_node_ignores_client_supplied_service_id(
+    mock_dynamic_scheduler: None,
+    client: TestClient,
+    user_project: ProjectDict,
+    expected: ExpectedResponse,
+    faker: Faker,
+    mocked_dynamic_services_interface: dict[str, mock.MagicMock],
+    mock_catalog_api: dict[str, mock.Mock],
+    mock_service_resources: ServiceResourcesDict,
+    mock_rut_default_pricing_unit: RutPricingUnitGet,
+    mocked_director_v2_node_sizing: mock.AsyncMock,
+):
+    assert client.app
+    url = client.app.router["create_node"].url_for(project_id=user_project["uuid"])
+
+    client_supplied_node_id = f"{uuid4()}"
+    body = {
+        "service_key": f"simcore/services/comp/{faker.pystr().lower()}",
+        "service_version": faker.numerify("%.#.#"),
+        "service_id": client_supplied_node_id,
+    }
+    response = await client.post(url.path, json=body)
+    data, _ = await assert_status(response, expected.created)
+
+    assert data
+    node_id = data["node_id"]
+    assert node_id != client_supplied_node_id
+    assert UUID(node_id)
 
 
 @pytest.mark.parametrize(*standard_user_role())
@@ -493,7 +523,6 @@ async def test_create_and_delete_many_nodes_in_parallel(
     body = {
         "service_key": f"simcore/services/dynamic/{faker.pystr().lower()}",
         "service_version": faker.numerify("%.#.#"),
-        "service_id": None,
     }
     NUM_DY_SERVICES = 150
     responses = await asyncio.gather(*(client.post(f"{url}", json=body) for _ in range(NUM_DY_SERVICES)))
@@ -550,7 +579,6 @@ async def test_create_node_does_not_start_dynamic_node_if_there_are_already_too_
     body = {
         "service_key": f"simcore/services/dynamic/{faker.pystr().lower()}",
         "service_version": faker.numerify("%.#.#"),
-        "service_id": None,
     }
     response = await client.post(f"{url}", json=body)
     await assert_status(response, expected.created)
@@ -608,7 +636,6 @@ async def test_create_many_nodes_in_parallel_still_is_limited_to_the_defined_max
     body = {
         "service_key": f"simcore/services/dynamic/{faker.pystr().lower()}",
         "service_version": faker.numerify("%.#.#"),
-        "service_id": None,
     }
     NUM_DY_SERVICES: Final[NonNegativeInt] = 150
     responses = await asyncio.gather(*(client.post(f"{url}", json=body) for _ in range(NUM_DY_SERVICES)))
@@ -649,12 +676,9 @@ async def test_create_node_does_start_dynamic_node_if_max_num_set_to_0(
         {"service_uuid": service_uuid} for service_uuid in all_service_uuids
     ]
     url = client.app.router["create_node"].url_for(project_id=project["uuid"])
-
-    # Use-case 1.: not passing a service UUID will generate a new one on the fly
     body = {
         "service_key": f"simcore/services/dynamic/{faker.pystr().lower()}",
         "service_version": faker.numerify("%.#.#"),
-        "service_id": None,
     }
     response = await client.post(f"{url}", json=body)
     await assert_status(response, expected.created)
@@ -680,11 +704,9 @@ async def test_creating_deprecated_node_returns_406_not_acceptable(
     assert client.app
     url = client.app.router["create_node"].url_for(project_id=user_project["uuid"])
 
-    # Use-case 1.: not passing a service UUID will generate a new one on the fly
     body = {
         "service_key": f"simcore/services/{node_class}/{faker.pystr().lower()}",
         "service_version": f"{faker.random_int()}.{faker.random_int()}.{faker.random_int()}",
-        "service_id": None,
     }
     response = await client.post(url.path, json=body)
     data, error = await assert_status(response, expected.not_acceptable)
