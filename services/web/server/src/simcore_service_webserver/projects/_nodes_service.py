@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import logging
 import mimetypes
 import urllib.parse
@@ -32,7 +32,7 @@ from .exceptions import NodeNotFoundError, ProjectStartsTooManyDynamicNodesError
 
 _logger = logging.getLogger(__name__)
 
-_NODE_START_INTERVAL_S: Final[datetime.timedelta] = datetime.timedelta(seconds=15)
+_NODE_START_INTERVAL_S: Final[dt.timedelta] = dt.timedelta(seconds=15)
 
 _SUPPORTED_THUMBNAIL_EXTENSIONS: set[str] = {".png", ".jpeg", ".jpg"}
 _SUPPORTED_PREVIEW_FILE_EXTENSIONS: set[str] = {".gltf", ".png", ".jpeg", ".jpg"}
@@ -87,7 +87,7 @@ async def check_node_in_project(app: web.Application, *, project_id: ProjectID, 
     Raises:
         NodeNotFoundError: if 'node_id' is not a node of 'project_id'
     """
-    if node_id not in await _nodes_repository.get_project_nodes_map(app, project_id=project_id):
+    if not await _nodes_repository.is_node_in_project(app, project_id=project_id, node_id=node_id):
         raise NodeNotFoundError(project_uuid=f"{project_id}", node_uuid=f"{node_id}")
 
 
