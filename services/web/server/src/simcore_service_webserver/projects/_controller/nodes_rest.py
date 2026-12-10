@@ -29,7 +29,7 @@ from models_library.api_schemas_webserver.projects_nodes import (
 from models_library.basic_types import IDStr
 from models_library.groups import EVERYONE_GROUP_ID, Group, GroupID, GroupType
 from models_library.projects import Project, ProjectID
-from models_library.projects_nodes_io import NodeID, NodeIDStr
+from models_library.projects_nodes_io import NodeID
 from models_library.rest_error import ErrorGet
 from models_library.services import ServiceKeyVersion
 from models_library.services_resources import ServiceResourcesDict
@@ -124,7 +124,6 @@ async def create_node(request: web.Request) -> web.Response:
             get_api_base_url(request),
             body.service_key,
             body.service_version,
-            body.service_id,
             client_session_id=header_params.client_session_id,
         )
     }
@@ -706,7 +705,7 @@ async def get_project_node_preview(request: web.Request) -> web.Response:
 
     project = Project.model_validate(project_data)
 
-    node = project.workbench.get(NodeIDStr(path_params.node_id))
+    node = project.workbench.get(f"{path_params.node_id}")
     if node is None:
         raise NodeNotFoundError(
             project_uuid=f"{path_params.project_id}",
