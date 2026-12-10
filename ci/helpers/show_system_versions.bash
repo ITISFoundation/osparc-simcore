@@ -5,9 +5,6 @@ set -o nounset  # abort on unbound variable
 set -o pipefail # don't hide errors within pipes
 IFS=$'\n\t'
 
-echo "------------------------------ environs -----------------------------------"
-env | sort
-
 echo "------------------------------ uname -----------------------------------"
 uname -a
 lsb_release -a

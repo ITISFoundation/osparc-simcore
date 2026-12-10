@@ -16,11 +16,8 @@ print_info() {
 print_info "Booting in ${SC_BOOT_MODE} mode ..."
 print_info "  User    :$(id "$(whoami)")"
 print_info "  Workdir :$(pwd)"
-print_info "  env     :$(env)"
 
 if [ "${SC_BUILD_TARGET}" = "development" ]; then
-  print_info "Environment :"
-  printenv | sed 's/=/: /' | sed 's/^/    /' | sort
   print_info "Python :"
   python --version | sed 's/^/    /'
   command -v python | sed 's/^/    /'
@@ -61,7 +58,7 @@ distributed:
     worker-saturation: ${DASK_WORKER_SATURATION:-inf}
 EOF
 
-# Check if DASK_TLS_CA_FILE is present and add the necesary configs
+# Check if DASK_TLS_CA_FILE is present and add the necessary configs
 if [ -n "${DASK_TLS_CA_FILE:-}" ]; then
   print_info "TLS authentication enabled"
   cat >>/home/scu/.config/dask/distributed.yaml <<EOF
