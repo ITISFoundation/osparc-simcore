@@ -1252,3 +1252,45 @@ async def test_node_lifecycle_routes_raise_if_called_with_node_not_in_project(
     mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].assert_not_called()
     restart_user_services.assert_not_called()
     retrieve_inputs.assert_not_called()
+
+
+@pytest.mark.parametrize("router_name", ["stop_node", "restart_node", "retrieve_node"])
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_node_lifecycle_routes_raise_if_called_with_node_from_another_project(
+    router_name: str,
+    user_role: UserRole,
+    client: TestClient,
+    user_project: ProjectDict,
+    osparc_product_name: str,
+    tests_data_dir: Path,
+    mocked_dynamic_services_interface: dict[str, mock.MagicMock],
+    mocker: MockerFixture,
+):
+    retrieve_inputs = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.retrieve_inputs", autospec=True, return_value={}
+    )
+    restart_user_services = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.restart_user_services", autospec=True, return_value=None
+    )
+
+    assert client.app
+    async with (
+        NewUser({}, client.app) as other_user,
+        NewProject(
+            {"name": "other-project"},
+            client.app,
+            user_id=other_user["id"],
+            product_name=osparc_product_name,
+            tests_data_dir=tests_data_dir,
+        ) as other_project,
+    ):
+        # the node exists but belongs to another project: a membership check that
+        # ignored project_id would let it through and dispatch to that other service
+        node_id = next(iter(other_project["workbench"]))
+        url = client.app.router[router_name].url_for(project_id=user_project["uuid"], node_id=node_id)
+        response = await client.post(f"{url}", json={})
+        await assert_status(response, status.HTTP_404_NOT_FOUND)
+
+    mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].assert_not_called()
+    restart_user_services.assert_not_called()
+    retrieve_inputs.assert_not_called()
