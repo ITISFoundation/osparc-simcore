@@ -14,13 +14,17 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterator
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, Final, cast
 from unittest import mock
 
 import arrow
 import distributed
 import pytest
 from aws_library.ec2 import Resources
+from aws_library.ec2._errors import (
+    EC2InsufficientCapacityError,
+    EC2SubnetsNotEnoughIPsError,
+)
 from dask_task_models_library.resource_constraints import (
     DASK_WORKER_THREAD_RESOURCE_NAME,
     create_ec2_resource_constraint_key,
@@ -34,7 +38,7 @@ from models_library.generated_models.docker_rest_api import (
     NodeStatus,
 )
 from models_library.generated_models.docker_rest_api import Node as DockerNode
-from models_library.rabbitmq_messages import RabbitAutoscalingStatusMessage
+from models_library.rabbitmq_messages import LoggerRabbitMessage, RabbitAutoscalingStatusMessage
 from models_library.services_metadata_runtime import (
     DOCKER_TASK_EC2_INSTANCE_TYPE_PLACEMENT_CONSTRAINT_KEY,
 )
@@ -56,6 +60,7 @@ from simcore_service_autoscaling.modules.cluster_scaling._provider_computational
 )
 from simcore_service_autoscaling.modules.dask import DaskTaskResources
 from simcore_service_autoscaling.modules.docker import get_docker_client
+from simcore_service_autoscaling.modules.ec2 import get_ec2_client
 from simcore_service_autoscaling.utils.utils_docker import (
     _OSPARC_NODE_EMPTY_DATETIME_LABEL_KEY,
     _OSPARC_NODE_TERMINATION_PROCESS_LABEL_KEY,
@@ -135,6 +140,20 @@ def _assert_rabbit_autoscaling_message_sent(
     ]
     assert len(autoscaling_status_messages) == 1, "too many messages sent"
     assert autoscaling_status_messages[0] == expected_message
+
+
+_MSG_NO_MACHINE_AVAILABLE: Final[str] = (
+    "Waiting for machine availability. Your job will start automatically when a machine "
+    "becomes available. You can cancel it in the Task Manager."
+)
+
+
+def _get_rabbit_log_messages(mock_rabbitmq_post_message: mock.Mock) -> list[LoggerRabbitMessage]:
+    return [
+        call_args.args[1]
+        for call_args in mock_rabbitmq_post_message.call_args_list
+        if isinstance(call_args.args[1], LoggerRabbitMessage)
+    ]
 
 
 @pytest.fixture
@@ -1601,3 +1620,95 @@ async def test_cluster_adapts_machines_on_the_fly(  # noqa: PLR0915
     for instance in reservation2["Instances"]:
         assert "InstanceType" in instance
         assert instance["InstanceType"] == scale_up_params2.expected_instance_type
+
+
+@pytest.mark.parametrize(
+    "with_docker_join_drained",
+    ["with_AUTOSCALING_DOCKER_JOIN_DRAINED"],
+    indirect=True,
+)
+@pytest.mark.parametrize(
+    "with_drain_nodes_labelled",
+    ["without_AUTOSCALING_DRAIN_NODES_WITH_LABELS"],
+    indirect=True,
+)
+@pytest.mark.parametrize(
+    "ec2_launch_error",
+    [
+        pytest.param(
+            EC2InsufficientCapacityError(availability_zones="us-east-1a", instance_type="r5n.4xlarge"),
+            id="AWS has no capacity",
+        ),
+        pytest.param(
+            EC2SubnetsNotEnoughIPsError(
+                subnet_ids=["subnet-not-enough-free-ips"],
+                instance_type="r5n.4xlarge",
+                available_ips=0,
+            ),
+            id="subnets have no free IPs",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "scale_up_params",
+    [
+        pytest.param(
+            _ScaleUpParams(
+                imposed_instance_type=None,
+                task_resources=Resources(cpus=1, ram=TypeAdapter(ByteSize).validate_python("115Gib")),
+                num_tasks=1,
+                expected_instance_type="r5n.4xlarge",
+                expected_num_instances=1,
+            ),
+            id="No explicit instance defined",
+        )
+    ],
+)
+async def test_cluster_scaling_up_without_machines_available_tells_user_to_wait(
+    minimal_configuration: None,
+    with_disabled_hot_buffers: EnvVarsDict,
+    app_settings: ApplicationSettings,
+    initialized_app: FastAPI,
+    create_tasks_batch: Callable[[_ScaleUpParams], Awaitable[list[distributed.Future]]],
+    ec2_client: EC2Client,
+    ec2_launch_error: Exception,
+    scale_up_params: _ScaleUpParams,
+    mock_rabbitmq_post_message: mock.Mock,
+    mocker: MockerFixture,
+    dask_spec_local_cluster: distributed.SpecCluster,
+):
+    """A pending task must not be reported as an unexpected issue when AWS has no
+    machine to launch: it stays queued and starts by itself on a later cycle.
+
+    Instrumentation replaces launch_instances on the client instance, so the patch
+    targets that instance instead of SimcoreEC2API.
+    """
+    mocker.patch.object(
+        get_ec2_client(initialized_app),
+        "launch_instances",
+        autospec=True,
+        side_effect=ec2_launch_error,
+    )
+
+    dask_futures = await create_tasks_batch(scale_up_params)
+    assert dask_futures
+
+    await auto_scale_cluster(app=initialized_app, auto_scaling_mode=ComputationalAutoscalingProvider())
+
+    assert not (await ec2_client.describe_instances())["Reservations"]
+    assert all(not future.done() for future in dask_futures)
+    _assert_rabbit_autoscaling_message_sent(
+        mock_rabbitmq_post_message,
+        app_settings,
+        initialized_app,
+        dask_spec_local_cluster.scheduler_address,
+    )
+
+    log_messages = _get_rabbit_log_messages(mock_rabbitmq_post_message)
+    waiting_messages = [msg for msg in log_messages if _MSG_NO_MACHINE_AVAILABLE in msg.messages[0]]
+    assert waiting_messages, f"no message telling the user to wait in {log_messages}"
+    assert all(msg.log_level == logging.INFO for msg in waiting_messages)
+    assert not any("Unexpected issues detected" in message for msg in log_messages for message in msg.messages)
+    assert not any("new machines launched" in message for msg in log_messages for message in msg.messages), (
+        f"nothing was launched but {log_messages} announces it"
+    )
