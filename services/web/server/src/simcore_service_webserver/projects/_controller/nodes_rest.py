@@ -73,7 +73,6 @@ from ...web_requests_validation import (
 from .. import _access_rights_service as access_rights_service
 from .. import _nodes_service, _projects_service, nodes_utils
 from .._nodes_service import NodeScreenshot, get_node_screenshots
-from ..api import has_user_project_access_rights
 from ..exceptions import (
     NodeNotFoundError,
     ProjectNodeResourcesInsufficientRightsError,
@@ -226,8 +225,20 @@ async def delete_node(request: web.Request) -> web.Response:
 @handle_plugin_requests_exceptions
 async def retrieve_node(request: web.Request) -> web.Response:
     """Has only effect on nodes associated to dynamic services"""
+    req_ctx = AuthenticatedRequestContext.model_validate(request)
     path_params = parse_request_path_parameters_as(NodePathParams, request)
     retrieve = await parse_request_body_as(NodeRetrieve, request)
+
+    await access_rights_service.check_user_project_permission(
+        request.app,
+        product_name=req_ctx.product_name,
+        user_id=req_ctx.user_id,
+        project_id=path_params.project_id,
+        permission="write",
+    )
+    await _nodes_service.check_node_in_project(
+        request.app, project_id=path_params.project_id, node_id=path_params.node_id
+    )
 
     return web.json_response(
         await dynamic_scheduler_service.retrieve_inputs(request.app, path_params.node_id, retrieve.port_keys),
@@ -354,16 +365,19 @@ async def stop_node(request: web.Request) -> web.Response:
     req_ctx = AuthenticatedRequestContext.model_validate(request)
     path_params = parse_request_path_parameters_as(NodePathParams, request)
 
-    save_state = await has_user_project_access_rights(
+    await access_rights_service.check_user_project_permission(
         request.app,
-        project_id=path_params.project_id,
+        product_name=req_ctx.product_name,
         user_id=req_ctx.user_id,
+        project_id=path_params.project_id,
         permission="write",
+    )
+    await _nodes_service.check_node_in_project(
+        request.app, project_id=path_params.project_id, node_id=path_params.node_id
     )
 
     user_role = await users_service.get_user_role(request.app, user_id=req_ctx.user_id)
-    if user_role is None or user_role <= UserRole.GUEST:
-        save_state = False
+    save_state = user_role is not None and user_role > UserRole.GUEST
 
     return await start_long_running_task(
         request,
@@ -391,8 +405,19 @@ async def stop_node(request: web.Request) -> web.Response:
 @handle_plugin_requests_exceptions
 async def restart_node(request: web.Request) -> web.Response:
     """Has only effect on nodes associated to dynamic services"""
-
+    req_ctx = AuthenticatedRequestContext.model_validate(request)
     path_params = parse_request_path_parameters_as(NodePathParams, request)
+
+    await access_rights_service.check_user_project_permission(
+        request.app,
+        product_name=req_ctx.product_name,
+        user_id=req_ctx.user_id,
+        project_id=path_params.project_id,
+        permission="write",
+    )
+    await _nodes_service.check_node_in_project(
+        request.app, project_id=path_params.project_id, node_id=path_params.node_id
+    )
 
     await dynamic_scheduler_service.restart_user_services(request.app, node_id=path_params.node_id)
 
