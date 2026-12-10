@@ -377,7 +377,6 @@ async def stop_node(request: web.Request) -> web.Response:
         request.app, project_id=path_params.project_id, node_id=path_params.node_id
     )
 
-    # guest accounts are garbage-collected, their service state is throwaway
     user_role = await users_service.get_user_role(request.app, user_id=req_ctx.user_id)
     save_state = user_role is not None and user_role > UserRole.GUEST
 
