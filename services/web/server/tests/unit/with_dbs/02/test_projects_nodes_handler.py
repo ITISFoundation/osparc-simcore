@@ -1226,7 +1226,7 @@ async def test_node_lifecycle_routes_allowed_for_project_owner(
         retrieve_inputs.assert_called_once_with(client.app, UUID(node_id), [])
 
 
-@pytest.mark.parametrize("router_name", ["stop_node", "restart_node", "retrieve_node"])
+@pytest.mark.parametrize("router_name", ["start_node", "stop_node", "restart_node", "retrieve_node"])
 @pytest.mark.parametrize("user_role", [UserRole.USER])
 async def test_node_lifecycle_routes_raise_if_called_with_node_not_in_project(
     router_name: str,
@@ -1249,12 +1249,13 @@ async def test_node_lifecycle_routes_raise_if_called_with_node_not_in_project(
     response = await client.post(f"{url}", json={})
     await assert_status(response, status.HTTP_404_NOT_FOUND)
 
+    mocked_dynamic_services_interface["dynamic_scheduler.api.run_dynamic_service"].assert_not_called()
     mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].assert_not_called()
     restart_user_services.assert_not_called()
     retrieve_inputs.assert_not_called()
 
 
-@pytest.mark.parametrize("router_name", ["stop_node", "restart_node", "retrieve_node"])
+@pytest.mark.parametrize("router_name", ["start_node", "stop_node", "restart_node", "retrieve_node"])
 @pytest.mark.parametrize("user_role", [UserRole.USER])
 async def test_node_lifecycle_routes_raise_if_called_with_node_from_another_project(
     router_name: str,
@@ -1303,6 +1304,7 @@ async def test_node_lifecycle_routes_raise_if_called_with_node_from_another_proj
         response = await client.post(f"{url}", json={})
         await assert_status(response, status.HTTP_404_NOT_FOUND)
 
+    mocked_dynamic_services_interface["dynamic_scheduler.api.run_dynamic_service"].assert_not_called()
     mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].assert_not_called()
     restart_user_services.assert_not_called()
     retrieve_inputs.assert_not_called()
