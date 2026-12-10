@@ -1115,6 +1115,49 @@ async def test_node_lifecycle_routes_of_foreign_project_are_forbidden(
     retrieve_inputs.assert_not_called()
 
 
+@pytest.mark.parametrize("router_name", ["stop_node", "restart_node", "retrieve_node"])
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_node_lifecycle_routes_forbidden_for_read_only_project_member(
+    router_name: str,
+    user_role: UserRole,
+    logged_user: UserInfoDict,
+    client: TestClient,
+    osparc_product_name: str,
+    tests_data_dir: Path,
+    mocked_dynamic_services_interface: dict[str, mock.MagicMock],
+    mocker: MockerFixture,
+):
+    retrieve_inputs = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.retrieve_inputs", autospec=True, return_value={}
+    )
+    restart_user_services = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.restart_user_services", autospec=True, return_value=None
+    )
+
+    assert client.app
+    async with (
+        NewUser({}, client.app) as other_user,
+        NewProject(
+            {
+                "name": "read-only-shared-project",
+                "access_rights": {f"{logged_user['primary_gid']}": {"read": True, "write": False, "delete": False}},
+            },
+            client.app,
+            user_id=other_user["id"],
+            product_name=osparc_product_name,
+            tests_data_dir=tests_data_dir,
+        ) as other_project,
+    ):
+        node_id = next(iter(other_project["workbench"]))
+        url = client.app.router[router_name].url_for(project_id=other_project["uuid"], node_id=node_id)
+        response = await client.post(f"{url}", json={})
+        await assert_status(response, status.HTTP_403_FORBIDDEN)
+
+    mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].assert_not_called()
+    restart_user_services.assert_not_called()
+    retrieve_inputs.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "router_name,expected_status",
     [
@@ -1130,7 +1173,6 @@ async def test_node_lifecycle_routes_allowed_for_project_owner(
     user_role: UserRole,
     client: TestClient,
     user_project: ProjectDict,
-    faker: Faker,
     mocked_dynamic_services_interface: dict[str, mock.MagicMock],
     mocker: MockerFixture,
 ):
@@ -1142,7 +1184,7 @@ async def test_node_lifecycle_routes_allowed_for_project_owner(
     )
 
     assert client.app
-    node_id = faker.uuid4()
+    node_id = next(iter(user_project["workbench"]))
     url = client.app.router[router_name].url_for(project_id=user_project["uuid"], node_id=node_id)
     response = await client.post(f"{url}", json={})
     await assert_status(response, expected_status)
@@ -1160,3 +1202,31 @@ async def test_node_lifecycle_routes_allowed_for_project_owner(
         restart_user_services.assert_called_once_with(client.app, node_id=UUID(node_id))
     else:
         retrieve_inputs.assert_called_once_with(client.app, UUID(node_id), [])
+
+
+@pytest.mark.parametrize("router_name", ["stop_node", "restart_node", "retrieve_node"])
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_node_lifecycle_routes_raise_if_called_with_node_not_in_project(
+    router_name: str,
+    user_role: UserRole,
+    client: TestClient,
+    user_project: ProjectDict,
+    faker: Faker,
+    mocked_dynamic_services_interface: dict[str, mock.MagicMock],
+    mocker: MockerFixture,
+):
+    retrieve_inputs = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.retrieve_inputs", autospec=True, return_value={}
+    )
+    restart_user_services = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.restart_user_services", autospec=True, return_value=None
+    )
+
+    assert client.app
+    url = client.app.router[router_name].url_for(project_id=user_project["uuid"], node_id=faker.uuid4())
+    response = await client.post(f"{url}", json={})
+    await assert_status(response, status.HTTP_404_NOT_FOUND)
+
+    mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].assert_not_called()
+    restart_user_services.assert_not_called()
+    retrieve_inputs.assert_not_called()
