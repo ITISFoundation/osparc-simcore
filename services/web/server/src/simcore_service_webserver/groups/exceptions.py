@@ -1,5 +1,7 @@
 """Defines the different exceptions that may arise in the projects subpackage"""
 
+from models_library.groups import GroupID
+
 from ..errors import WebServerBaseError
 
 
@@ -9,6 +11,10 @@ class GroupsError(WebServerBaseError):
 
 class GroupNotFoundError(GroupsError):
     msg_template = "Group with id {gid} not found"
+
+    def __init__(self, *, gid: GroupID, **ctx):
+        super().__init__(**ctx)
+        self.gid = gid
 
 
 class UserInsufficientRightsError(GroupsError):
