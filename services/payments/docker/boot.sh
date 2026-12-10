@@ -17,8 +17,6 @@ echo "$INFO" "Workdir : $(pwd)"
 # - installs requirements in mounted volume
 #
 if [ "${SC_BUILD_TARGET}" = "development" ]; then
-  echo "$INFO" "Environment :"
-  printenv | sed 's/=/: /' | sed 's/^/    /' | sort
   echo "$INFO" "Python :"
   python --version | sed 's/^/    /'
   command -v python | sed 's/^/    /'
