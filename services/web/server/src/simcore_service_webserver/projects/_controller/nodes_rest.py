@@ -123,7 +123,6 @@ async def create_node(request: web.Request) -> web.Response:
             get_api_base_url(request),
             body.service_key,
             body.service_version,
-            body.service_id,
             client_session_id=header_params.client_session_id,
         )
     }
