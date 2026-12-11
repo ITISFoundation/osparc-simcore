@@ -21,6 +21,7 @@ qx.Class.define("osparc.form.tag.TagItem", {
   },
 
   statics: {
+    NAME_COLUMN_WIDTH: 220,
     modes: {
       DISPLAY: "display",
       EDIT: "edit"
@@ -75,6 +76,7 @@ qx.Class.define("osparc.form.tag.TagItem", {
       check: "String",
       init: "display",
       nullable: false,
+      event: "changeMode",
       apply: "__applyMode"
     },
 
@@ -92,6 +94,11 @@ qx.Class.define("osparc.form.tag.TagItem", {
 
   members: {
     __validationManager: null,
+    __actions: null,
+
+    getActions: function() {
+      return this.__actions;
+    },
 
     _createChildControlImpl: function(id) {
       let control;
@@ -102,6 +109,7 @@ qx.Class.define("osparc.form.tag.TagItem", {
           });
           this.bind("name", control, "value");
           this.bind("color", control, "color");
+          control.bind("value", control, "toolTipText");
           break;
         case "description":
           control = new osparc.ui.basic.SafeLabel().set({
@@ -168,6 +176,7 @@ qx.Class.define("osparc.form.tag.TagItem", {
      */
     __renderLayout: function() {
       this._removeAll();
+      this.__actions = null;
       if (this.getMode() === this.self().modes.EDIT) {
         this.__renderEditMode();
       } else if (this.getMode() === this.self().modes.DISPLAY) {
@@ -201,11 +210,21 @@ qx.Class.define("osparc.form.tag.TagItem", {
     },
 
     __renderDisplayMode: function() {
-      this._add(this.getChildControl("tag"));
+      const tag = this.getChildControl("tag");
+      const nameColumn = new qx.ui.container.Composite(new qx.ui.layout.HBox()).set({
+        width: this.self().NAME_COLUMN_WIDTH
+      });
+      tag.set({
+        maxWidth: this.self().NAME_COLUMN_WIDTH,
+        allowGrowX: false
+      });
+      nameColumn.add(tag);
+      this._add(nameColumn);
       this._add(this.getChildControl("description"), {
         flex: 1
       });
-      this._add(this.__tagItemButtons());
+      this.__actions = this.__tagItemButtons();
+      this._add(this.__actions);
       this.resetBackgroundColor();
     },
 

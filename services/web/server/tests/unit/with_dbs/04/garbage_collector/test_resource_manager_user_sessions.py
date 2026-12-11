@@ -126,6 +126,33 @@ async def test_redis_registry_hashes(redis_enabled_app: web.Application, user_se
     assert UserSession.from_redis_hash_key(f"{key}:{ALIVE_SUFFIX}") == user_session
 
 
+async def test_scan_decodes_and_removes_key_poisoned_by_colon_in_client_session_id(
+    redis_registry: RedisResourceRegistry,
+    redis_client: aioredis.Redis,
+):
+    """Key written with a ``:``-bearing session id (ingress pre-validation) must not abort
+    scan-based consumers, and the garbage-collector must be able to remove it."""
+    poisoned = UserSession(user_id=UserID(42), client_session_id="a:b")
+    await redis_client.hset(
+        f"{poisoned.to_redis_hash_key()}:{RESOURCE_SUFFIX}",
+        mapping={"project_id": str(uuid4()), "socket_id": "socket-1"},
+    )
+    await redis_client.set(f"{poisoned.to_redis_hash_key()}:{ALIVE_SUFFIX}", 1, ex=60)
+
+    alive_keys, dead_keys = await redis_registry.get_all_resource_keys()
+    assert poisoned in alive_keys
+    assert poisoned not in dead_keys
+
+    # find_keys (the open/close path) resolves the same key without raising
+    scanned_project_id = (await redis_registry.get_resources(poisoned))["project_id"]
+    assert await redis_registry.find_keys(("project_id", scanned_project_id)) == [poisoned]
+
+    # removal rebuilds the exact key name
+    await redis_registry.remove_key(poisoned)
+    assert not await redis_client.exists(f"{poisoned.to_redis_hash_key()}:{RESOURCE_SUFFIX}")
+    assert not await redis_client.exists(f"{poisoned.to_redis_hash_key()}:{ALIVE_SUFFIX}")
+
+
 @pytest.fixture
 def create_user_session(faker: Faker) -> Callable[[], UserSession]:
     def _() -> UserSession:

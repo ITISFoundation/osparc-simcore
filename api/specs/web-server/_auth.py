@@ -61,12 +61,18 @@ async def check_registration_invitation(check: InvitationCheck):
     response_model=Envelope[Log],
     operation_id="auth_register",
     responses={
+        status.HTTP_202_ACCEPTED: {
+            "model": Envelope[LoginNextPage],
+            "description": "the email already exists: the password was checked and the second factor is required",
+        },
         status.HTTP_429_TOO_MANY_REQUESTS: {"model": EnvelopedError},
         status.HTTP_503_SERVICE_UNAVAILABLE: {"model": EnvelopedError},
     },
 )
 async def register(_body: RegisterBody):
-    """User registration"""
+    """User registration. An email that already exists authenticates the account and,
+    when the product requires 2FA, answers with the same 202 `LoginNextPage` as the login
+    """
 
 
 @router.post(

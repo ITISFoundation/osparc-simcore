@@ -37,10 +37,12 @@ def _discover_product_by_request_header(request: web.Request) -> str | None:
     return None
 
 
-def _get_debug_msg(request: web.Request):
+def _get_debug_msg(request: web.Request) -> str:
+    resource = request.match_info.route.resource
+    route_template = resource.canonical if resource else "<unmatched-route>"
     return "\n".join(
         [
-            f"{request.url=}",
+            f"{request.method} {route_template}",
             f"{request.host=}",
             f"{request.remote=}",
             *[f"{k}:{request.headers[k][:20]}" for k in request.headers],

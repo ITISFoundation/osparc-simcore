@@ -99,11 +99,6 @@ def room_name(user_id: UserID) -> SocketIORoomStr:
     return SocketIORoomStr.from_user_id(user_id)
 
 
-@pytest.fixture
-def wallet_id(faker: Faker) -> WalletID:
-    return faker.pyint()
-
-
 def _get_on_no_more_credits_event(
     socketio_client: socketio.AsyncClient,
 ) -> AsyncMock:

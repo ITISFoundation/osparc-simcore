@@ -10,6 +10,7 @@ from decimal import Decimal
 from http import HTTPStatus
 from pathlib import Path
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -378,7 +379,5 @@ async def test_open_project_denied_when_claimed_product_mismatches_project_produ
         tests_data_dir=tests_data_dir,
     ) as project:
         base_url = client.app.router["open_project"].url_for(project_id=project["uuid"])
-        resp = await client.post(
-            f"{base_url}", json="a-client-session-id", headers={X_PRODUCT_NAME_HEADER: s4l_products_db}
-        )
+        resp = await client.post(f"{base_url}", json=f"{uuid4()}", headers={X_PRODUCT_NAME_HEADER: s4l_products_db})
         await assert_status(resp, expected)

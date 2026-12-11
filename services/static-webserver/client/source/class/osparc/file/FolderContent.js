@@ -75,7 +75,6 @@ qx.Class.define("osparc.file.FolderContent", {
         maxWidth: 100,
         maxHeight: 33 // two lines
       });
-      osparc.wrapper.DOMPurify.sanitizeLabel(toggleLabel);
       osparc.utils.Utils.setIdToWidget(item, "FolderViewerItem");
       return item;
     },

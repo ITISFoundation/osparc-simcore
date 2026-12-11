@@ -102,7 +102,7 @@ class ConfirmationRepository(BaseRepository):
         confirmation: Confirmation,
     ) -> None:
         """Delete a confirmation token."""
-        query = sa.delete(confirmations).where(confirmations.c.code == confirmation.code)
+        query = sa.delete(confirmations).where(confirmations.c.code == confirmation.code.get_secret_value())
 
         async with transaction_context(self.engine, connection) as conn:
             await conn.execute(query)
@@ -117,7 +117,9 @@ class ConfirmationRepository(BaseRepository):
         """Atomically delete confirmation and user."""
         async with transaction_context(self.engine, connection) as conn:
             # Delete confirmation
-            await conn.execute(sa.delete(confirmations).where(confirmations.c.code == confirmation.code))
+            await conn.execute(
+                sa.delete(confirmations).where(confirmations.c.code == confirmation.code.get_secret_value())
+            )
 
             # Delete user
             await conn.execute(sa.delete(users).where(users.c.id == user_id))
@@ -133,7 +135,9 @@ class ConfirmationRepository(BaseRepository):
         """Atomically delete confirmation and update user."""
         async with transaction_context(self.engine, connection) as conn:
             # Delete confirmation
-            await conn.execute(sa.delete(confirmations).where(confirmations.c.code == confirmation.code))
+            await conn.execute(
+                sa.delete(confirmations).where(confirmations.c.code == confirmation.code.get_secret_value())
+            )
 
             # Update user
             await conn.execute(sa.update(users).where(users.c.id == user_id).values(**updates))

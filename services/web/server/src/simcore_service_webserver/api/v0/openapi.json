@@ -7,7 +7,7 @@
       "name": "MIT",
       "url": "https://github.com/ITISFoundation/osparc-simcore/blob/master/LICENSE"
     },
-    "version": "0.92.0"
+    "version": "0.94.0"
   },
   "servers": [
     {
@@ -90,7 +90,7 @@
           "auth"
         ],
         "summary": "Register",
-        "description": "User registration",
+        "description": "User registration. An email that already exists authenticates the account and,\nwhen the product requires 2FA, answers with the same 202 `LoginNextPage` as the login",
         "operationId": "auth_register",
         "requestBody": {
           "content": {
@@ -109,6 +109,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope_Log_"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "the email already exists: the password was checked and the second factor is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_LoginNextPage_"
                 }
               }
             }
@@ -5163,6 +5173,9 @@
           "409": {
             "description": "Project already started or contains deprecated services"
           },
+          "422": {
+            "description": "A node's pricing unit or required resources are invalid"
+          },
           "503": {
             "description": "Service not available or configuration error"
           }
@@ -8386,6 +8399,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-fA-F\\-]{36}$",
               "title": "Client Session Id"
             }
           }
@@ -10948,8 +10964,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "string",
-                "title": "Client Session Id"
+                "$ref": "#/components/schemas/ClientSessionID"
               }
             }
           }
@@ -11013,8 +11028,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "string",
-                "title": "Client Session Id"
+                "$ref": "#/components/schemas/ClientSessionID"
               }
             }
           }
@@ -15873,6 +15887,12 @@
         ],
         "title": "Channel",
         "description": "Defines the supported notification channels.\nThis is used to route messages to the appropriate handlers and templates."
+      },
+      "ClientSessionID": {
+        "type": "string",
+        "maxLength": 36,
+        "minLength": 36,
+        "pattern": "^[0-9a-fA-F\\-]{36}$"
       },
       "CodePageParams": {
         "properties": {
@@ -22264,13 +22284,12 @@
           "client_session_id": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ClientSessionID"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Client Session Id"
+            ]
           }
         },
         "additionalProperties": false,
@@ -23434,17 +23453,6 @@
             "type": "string",
             "pattern": "^(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(0|[1-9]\\d*|\\d*[-a-zA-Z][-\\da-zA-Z]*)(\\.(0|[1-9]\\d*|\\d*[-a-zA-Z][-\\da-zA-Z]*))*)?(\\+[-\\da-zA-Z]+(\\.[-\\da-zA-Z-]+)*)?$",
             "title": "Service Version"
-          },
-          "service_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Service Id"
           }
         },
         "type": "object",
@@ -24216,7 +24224,8 @@
           "total",
           "count"
         ],
-        "title": "PageMetaInfoLimitOffset"
+        "title": "PageMetaInfoLimitOffset",
+        "description": "Pagination meta: count reflects the returned chunk size.\n\nAn offset at or beyond total is a valid empty page: totals change between\nrequests, so paging past the end must not be an error."
       },
       "Page_CatalogLatestServiceGet_": {
         "properties": {

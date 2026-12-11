@@ -1,12 +1,11 @@
 import contextlib
-import json
 import logging
 
 from aiohttp import web
 from common_library.user_messages import user_message
 from models_library.api_schemas_webserver.projects import ProjectGet
 from models_library.api_schemas_webserver.socketio import SocketIORoomStr
-from pydantic import BaseModel
+from pydantic import BaseModel, RootModel
 from servicelib.aiohttp import status
 from servicelib.aiohttp.web_exceptions_extension import HTTPLockedError
 from servicelib.common_headers import (
@@ -21,6 +20,7 @@ from ..._meta import API_VTAG as VTAG
 from ...application_settings import get_application_settings
 from ...director_v2.exceptions import DirectorV2ServiceError
 from ...login.decorators import login_required
+from ...models import ClientSessionID
 from ...notifications import project_logs
 from ...products import products_web
 from ...products.models import Product
@@ -29,7 +29,11 @@ from ...security.decorators import permission_required
 from ...socketio.server import get_socket_server
 from ...users import users_service
 from ...utils_aiohttp import envelope_json_response, get_api_base_url
-from ...web_requests_validation import parse_request_path_parameters_as, parse_request_query_parameters_as
+from ...web_requests_validation import (
+    parse_request_body_as,
+    parse_request_path_parameters_as,
+    parse_request_query_parameters_as,
+)
 from .. import _projects_service, projects_wallets_service
 from ..exceptions import ProjectStartsTooManyDynamicNodesError
 from ._rest_exceptions import handle_plugin_requests_exceptions
@@ -50,6 +54,10 @@ class _OpenProjectQuery(BaseModel):
     disable_service_auto_start: bool = False
 
 
+class _ClientSessionIdBody(RootModel[ClientSessionID]):
+    """Body of ``:open``/``:close``: a bare JSON string with the UUID session id"""
+
+
 @routes.post(f"/{VTAG}/projects/{{project_id}}:open", name="open_project")
 @login_required
 @permission_required("project.open")
@@ -58,12 +66,7 @@ async def open_project(request: web.Request) -> web.Response:
     req_ctx = AuthenticatedRequestContext.model_validate(request)
     path_params = parse_request_path_parameters_as(ProjectPathParams, request)
     query_params: _OpenProjectQuery = parse_request_query_parameters_as(_OpenProjectQuery, request)
-
-    try:
-        client_session_id = await request.json()
-
-    except json.JSONDecodeError as exc:
-        raise web.HTTPBadRequest(text="Invalid request body") from exc
+    client_session_id = (await parse_request_body_as(_ClientSessionIdBody, request)).root
 
     try:
         project_type: ProjectType = await _projects_service.get_project_type(request.app, path_params.project_id)
@@ -173,12 +176,7 @@ async def open_project(request: web.Request) -> web.Response:
 async def close_project(request: web.Request) -> web.Response:
     req_ctx = AuthenticatedRequestContext.model_validate(request)
     path_params = parse_request_path_parameters_as(ProjectPathParams, request)
-
-    try:
-        client_session_id = await request.json()
-
-    except json.JSONDecodeError as exc:
-        raise web.HTTPBadRequest(text="Invalid request body") from exc
+    client_session_id = (await parse_request_body_as(_ClientSessionIdBody, request)).root
 
     # ensure the project exists
     await _projects_service.get_project_for_user(

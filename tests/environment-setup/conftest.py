@@ -19,9 +19,14 @@ pytest_plugins = [
 
 
 @pytest.fixture(scope="session")
-def renovate_constraints(osparc_simcore_root_dir: Path) -> dict[str, str]:
-    """Versions of the tools Renovate installs (`constraints` in .renovaterc.jsonc)"""
+def renovate_config(osparc_simcore_root_dir: Path) -> dict:
+    """The repository configuration of Renovate (.renovaterc.jsonc)"""
     text = (osparc_simcore_root_dir / ".renovaterc.jsonc").read_text()
     # only whole-line comments are stripped: "//" also occurs inside URL strings
-    config = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.MULTILINE))
-    return config["constraints"]
+    return json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.MULTILINE))
+
+
+@pytest.fixture(scope="session")
+def renovate_constraints(renovate_config: dict) -> dict[str, str]:
+    """Versions of the tools Renovate installs (`constraints` in .renovaterc.jsonc)"""
+    return renovate_config["constraints"]

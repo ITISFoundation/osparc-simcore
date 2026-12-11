@@ -9,13 +9,13 @@ import asyncio
 import uuid as uuidlib
 from collections.abc import Awaitable, Callable, Iterator
 from http import HTTPStatus
-from math import ceil
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
 import pytest
 import sqlalchemy as sa
+from _projects_list_common import assert_page_meta_and_links
 from aiohttp import web
 from aiohttp.test_utils import TestClient
 from aioresponses import aioresponses
@@ -61,7 +61,6 @@ from simcore_service_webserver.tags import tags_service
 from simcore_service_webserver.tags.schemas import TagGet
 from simcore_service_webserver.user_preferences import user_preferences_service
 from simcore_service_webserver.utils import to_datetime
-from yarl import URL
 
 pytest_simcore_core_services_selection = [
     "postgres",
@@ -121,37 +120,8 @@ async def _list_and_assert_projects(
         assert errors is None
         assert meta is not None
         assert isinstance(data, list)
-
-        # see [api/specs/webserver/openapi-projects.yaml] for defaults
-        exp_offset = max(int(query_parameters.get("offset", 0)), 0)
-        exp_limit = max(1, min(int(query_parameters.get("limit", 20)), 50))
-        assert meta["offset"] == exp_offset
-        assert meta["limit"] == exp_limit
-        exp_last_page = ceil(meta["total"] / meta["limit"] - 1)
         assert links is not None
-        complete_url = client.make_url(f"{url}")
-        assert links["self"] == str(URL(complete_url).update_query({"offset": exp_offset, "limit": exp_limit}))
-        assert links["first"] == str(URL(complete_url).update_query({"offset": 0, "limit": exp_limit}))
-        assert links["last"] == str(
-            URL(complete_url).update_query({"offset": exp_last_page * exp_limit, "limit": exp_limit})
-        )
-        if exp_offset <= 0:
-            assert links["prev"] is None
-        else:
-            assert links["prev"] == str(
-                URL(complete_url).update_query({"offset": max(exp_offset - exp_limit, 0), "limit": exp_limit})
-            )
-        if exp_offset >= (exp_last_page * exp_limit):
-            assert links["next"] is None
-        else:
-            assert links["next"] == str(
-                URL(complete_url).update_query(
-                    {
-                        "offset": min(exp_offset + exp_limit, exp_last_page * exp_limit),
-                        "limit": exp_limit,
-                    }
-                )
-            )
+        assert_page_meta_and_links(meta, links, client.make_url(f"{url}"), query_parameters)
     else:
         assert meta is None
         assert links is None

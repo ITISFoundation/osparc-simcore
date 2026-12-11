@@ -71,11 +71,6 @@ qx.Class.define("osparc.Application", {
         this.__updateMetaTags();
         this.__setDeviceSpecificIcons();
       }
-      if (qx.core.Environment.get("product.name") === "s4lengine") {
-        const view = new osparc.auth.BlurredLoginPageS4LEngineering();
-        this.__loadView(view);
-        return;
-      }
 
       // libs
       await Promise.all([

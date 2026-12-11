@@ -14,7 +14,7 @@ from aiohttp.test_utils import TestClient
 from common_library.users_enums import UserStatus
 from faker import Faker
 from models_library.basic_types import IDStr
-from pytest_mock import MockerFixture
+from pytest_mock import MockerFixture, MockType
 from pytest_simcore.helpers.monkeypatch_envs import EnvVarsDict, setenvs_from_dict
 from pytest_simcore.helpers.webserver_users import NewUser, UserInfoDict
 from simcore_postgres_database.models.products import ProductLoginSettingsDict, products
@@ -179,6 +179,17 @@ def cleanup_db_tables(postgres_db: sa.engine.Engine) -> Iterator[None]:
     with postgres_db.connect() as conn:
         conn.execute(wallets.delete())
         conn.execute(users.delete())
+
+
+@pytest.fixture
+def mocked_twilio_service(mocker: MockerFixture) -> dict[str, MockType]:
+    """Mocks SMS delivery in the login and registration flows
+
+    Every call site resolves send_sms_code on the shared _twofa_service module
+    object at call time, so patching it there covers all of them
+    """
+    mock = mocker.patch("simcore_service_webserver.login._twofa_service.send_sms_code", autospec=True)
+    return {"send_sms_code": mock}
 
 
 @pytest.fixture

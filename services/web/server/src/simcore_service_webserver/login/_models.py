@@ -24,7 +24,7 @@ class ConfirmationTokenDict(BaseConfirmationTokenDict):
 
 
 class Confirmation(BaseModel):
-    code: str
+    code: SecretStr
     user_id: UserID
     action: ActionLiteralStr
     data: str | None = None

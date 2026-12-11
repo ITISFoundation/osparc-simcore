@@ -13,11 +13,11 @@ certifi==2026.10.19
     #   requests
 charset-normalizer==3.4.6
     # via requests
-coverage==7.17.2
+coverage==7.17.3
     # via pytest-cov
 docker==7.2.0
     # via -r requirements/_test.in
-filelock==4.2.10
+filelock==4.3.3
     # via -r requirements/_test.in
 idna==3.19
     # via requests
@@ -50,7 +50,7 @@ pytest==9.2.0
     #   pytest-cov
     #   pytest-docker
     #   pytest-mock
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
     # via -r requirements/_test.in
 pytest-cov==7.1.0
     # via -r requirements/_test.in
@@ -76,7 +76,7 @@ rpds-py==0.30.0
     # via
     #   jsonschema
     #   referencing
-sqlalchemy==2.1.8
+sqlalchemy==2.1.9
     # via
     #   -c requirements/../../../requirements/constraints.txt
     #   -r requirements/_test.in

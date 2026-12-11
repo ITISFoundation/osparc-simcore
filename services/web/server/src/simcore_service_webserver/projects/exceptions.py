@@ -240,6 +240,13 @@ class InvalidEC2TypeInResourcesSpecsError(ProjectNodeResourcesInvalidError):
     msg_template = "Invalid EC2 type name selected {ec2_types}. TIP: adjust product configuration"
 
 
+class ProjectNodeResourcesCannotBeSizedError(ProjectNodeResourcesInvalidError):
+    msg_template = (
+        "The resources of node '{node_uuid}' in project '{project_uuid}' cannot be sized for the machine "
+        "of its pricing unit"
+    )
+
+
 class ProjectNodeResourcesInsufficientRightsError(BaseProjectError): ...
 
 
@@ -298,6 +305,12 @@ class DefaultPricingUnitNotFoundError(BaseProjectError):
         super().__init__(**ctxs)
         self.node_uuid = node_uuid
         self.project_uuid = project_uuid
+
+
+class PricingLinkUnknownInProductError(BaseProjectError):
+    msg_template = (
+        "Pricing plan '{pricing_plan_id}'/unit '{pricing_unit_id}' does not exist in product '{product_name}'"
+    )
 
 
 class ClustersKeeperNotAvailableError(BaseProjectError):

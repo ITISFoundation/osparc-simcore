@@ -7,10 +7,12 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 from math import ceil
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from _projects_list_common import assert_page_meta_and_links
 from aiohttp.test_utils import TestClient
 from aioresponses import aioresponses
 from models_library.api_schemas_directorv2.comp_runs import (
@@ -22,6 +24,7 @@ from models_library.projects_state import RunningState
 from pytest_simcore.helpers.assert_checks import assert_status
 from pytest_simcore.helpers.webserver_parametrizations import (
     ExpectedResponse,
+    MockedStorageSubsystem,
     standard_role_response,
 )
 from pytest_simcore.helpers.webserver_projects import NewProject
@@ -105,38 +108,10 @@ async def _list_projects(
         include_meta=True,
         include_links=True,
     )
-    if data:
+    if data is not None:
         assert meta is not None
-        # see [api/specs/webserver/openapi-projects.yaml] for defaults
-        exp_offset = max(int(query_parameters.get("offset", 0)), 0)
-        exp_limit = max(1, min(int(query_parameters.get("limit", 20)), 50))
-        assert meta["offset"] == exp_offset
-        assert meta["limit"] == exp_limit
-        exp_last_page = ceil(meta["total"] / meta["limit"] - 1)
         assert links is not None
-        complete_url = client.make_url(url)
-        assert links["self"] == str(URL(complete_url).update_query({"offset": exp_offset, "limit": exp_limit}))
-        assert links["first"] == str(URL(complete_url).update_query({"offset": 0, "limit": exp_limit}))
-        assert links["last"] == str(
-            URL(complete_url).update_query({"offset": exp_last_page * exp_limit, "limit": exp_limit})
-        )
-        if exp_offset <= 0:
-            assert links["prev"] is None
-        else:
-            assert links["prev"] == str(
-                URL(complete_url).update_query({"offset": max(exp_offset - exp_limit, 0), "limit": exp_limit})
-            )
-        if exp_offset >= (exp_last_page * exp_limit):
-            assert links["next"] is None
-        else:
-            assert links["next"] == str(
-                URL(complete_url).update_query(
-                    {
-                        "offset": min(exp_offset + exp_limit, exp_last_page * exp_limit),
-                        "limit": exp_limit,
-                    }
-                )
-            )
+        assert_page_meta_and_links(meta, links, client.make_url(url), query_parameters)
     else:
         assert meta is None
         assert links is None
@@ -177,6 +152,43 @@ async def test_list_projects_with_invalid_pagination_parameters(
         expected_error_msg=expected_error_msg,
         expected_error_code="greater_than_equal",
     )
+
+
+@pytest.mark.parametrize(*standard_user_role())
+async def test_list_projects_offset_past_total_returns_empty_page(
+    use_in_memory_redis: RedisSettings,
+    mock_dynamic_scheduler: None,
+    client: TestClient,
+    logged_user: dict[str, Any],
+    primary_group: dict[str, str],
+    osparc_product_name: ProductName,
+    expected: ExpectedResponse,
+    storage_subsystem_mock: MockedStorageSubsystem,
+    director_v2_service_mock: aioresponses,
+    project_db_cleaner: None,
+    mock_batch_get_computations_latest_states: AsyncMock,
+    tests_data_dir: Path,
+):
+    """An offset at or beyond total is a valid empty page, not an error
+
+    Totals change between requests, so a client can page past the end.
+    """
+    assert client.app
+    async with NewProject(
+        {"name": "offset-past-total"},
+        client.app,
+        user_id=logged_user["id"],
+        product_name=osparc_product_name,
+        tests_data_dir=tests_data_dir,
+    ):
+        data, meta, _ = await _list_projects(
+            client,
+            HTTPStatus(expected.ok),
+            query_parameters={"limit": 10, "offset": 1},
+        )
+
+    assert data == []
+    assert meta == {"total": 1, "count": 0, "limit": 10, "offset": 1}
 
 
 @pytest.mark.parametrize("limit", [7, 20, 43])

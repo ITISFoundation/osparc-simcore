@@ -3,6 +3,8 @@
 # pylint: disable=too-many-arguments
 # pylint: disable=unused-argument
 # pylint: disable=unused-variable
+from uuid import uuid4
+
 import pytest
 import socketio
 from aiohttp.test_utils import TestClient, TestServer
@@ -73,7 +75,7 @@ async def test_socketio_session_client_to_server(
 
     # emulates front-end client
     sio = socketio.AsyncClient(http_session=client.session)
-    client_session_id = "abcd"
+    client_session_id = f"{uuid4()}"
 
     url = URL.build(
         scheme=client.server.scheme,

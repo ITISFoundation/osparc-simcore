@@ -16,12 +16,14 @@ from models_library.products import ProductName
 from models_library.projects import ProjectID
 from models_library.socketio import SocketMessageDict
 from models_library.users import UserID, UserIDAdapter
+from pydantic import TypeAdapter, ValidationError
 from servicelib.aiohttp.observer import emit
 from servicelib.aiohttp.request_keys import RQT_USERID_KEY
 from servicelib.logging_utils import log_context
 
 from ..groups.groups_service import list_user_groups_ids_with_read_access
 from ..login.decorators import login_required
+from ..models import ClientSessionID
 from ..products import products_web
 from ..resource_manager.resource_manager_service import PROJECT_ID_KEY, managed_resource
 from ..signals import SIGNAL_USER_CONNECTED, SIGNAL_USER_DISCONNECTED
@@ -43,24 +45,29 @@ _MSG_UNAUTHORIZED_MISSING_SESSION_INFO = "Sorry, we cannot identify you. Please 
 # the previous implementation was not working as expected
 _EMIT_INTERVAL_S: Final[int] = 2
 
+_CLIENT_SESSION_ID_ADAPTER: Final[TypeAdapter[ClientSessionID]] = TypeAdapter(ClientSessionID)
+
 
 def auth_user_factory(socket_id: SocketID):
     @login_required
-    async def _handler(request: web.Request) -> tuple[UserID, ProductName, str]:
+    async def _handler(request: web.Request) -> tuple[UserID, ProductName, ClientSessionID]:
         """
         Raises:
             web.HTTPUnauthorized: when the user is not recognized. Keeps the original request
         """
         app = request.app
         user_id = UserIDAdapter.validate_python(request.get(RQT_USERID_KEY, _ANONYMOUS_USER_ID))
-        client_session_id = request.query.get("client_session_id", None)
         product = products_web.get_current_product(request)
+        client_session_id_raw = request.query.get("client_session_id")
 
-        _logger.debug("client %s,%s authenticated", f"{user_id=}", f"{client_session_id=}")
+        _logger.debug("client %s,%s authenticated", f"{user_id=}", f"{client_session_id_raw=}")
 
-        if not client_session_id:
-            _logger.error("Tab ID is missing", extra=get_log_record_extra(user_id=user_id))
-            raise web.HTTPUnauthorized(text=_MSG_UNAUTHORIZED_MISSING_SESSION_INFO)
+        try:
+            client_session_id = _CLIENT_SESSION_ID_ADAPTER.validate_python(client_session_id_raw)
+        except ValidationError as err:
+            # missing or malformed tab ID: never interpolated into Redis session keys
+            _logger.warning("Invalid Tab ID", extra=get_log_record_extra(user_id=user_id))
+            raise web.HTTPUnauthorized(text=_MSG_UNAUTHORIZED_MISSING_SESSION_INFO) from err
 
         # here we keep the original HTTP request in the socket session storage
         sio = get_socket_server(app)
@@ -92,7 +99,7 @@ async def _set_user_in_group_rooms(app: web.Application, user_id: UserID, socket
 
 
 async def _set_user_in_project_rooms(
-    app: web.Application, user_id: UserID, client_session_id: str, socket_id: SocketID
+    app: web.Application, user_id: UserID, client_session_id: ClientSessionID, socket_id: SocketID
 ) -> None:
     """Adds user in project rooms in case he has any project open"""
     project_ids = []

@@ -24,7 +24,21 @@ def test_page_response_limit_offset_models(cls_model: BaseModel, examples: list[
         assert model_instance
 
 
-def test_invalid_offset():
+@pytest.mark.parametrize(
+    "total, limit, offset",
+    [
+        pytest.param(72, 50, 72, id="offset equal to total"),
+        pytest.param(72, 10, 80, id="offset beyond total"),
+        pytest.param(0, 10, 5, id="offset beyond empty collection"),
+    ],
+)
+def test_page_past_the_end_is_a_valid_empty_page(total: int, limit: int, offset: int):
+    example = {"total": total, "count": 0, "limit": limit, "offset": offset}
+    meta = PageMetaInfoLimitOffset.model_validate(example)
+    assert meta.model_dump() == example
+
+
+def test_items_past_the_end_are_invalid():
     with pytest.raises(ValidationError):
         PageMetaInfoLimitOffset(limit=6, total=5, offset=5, count=2)
 

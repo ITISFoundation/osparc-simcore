@@ -136,8 +136,10 @@ async def _run_computational_sidecar_async(
     task_publishers = TaskPublisher(task_owner=task_parameters.task_owner)
 
     _logger.info(
-        "run_computational_sidecar %s",
-        f"{task_parameters.model_dump()=}, {docker_auth=}, {log_file_url=}, {s3_settings=}, {encryption=}",
+        "run_computational_sidecar %s, s3_access=%s, encryption=%s",
+        task_parameters.model_dump(include={"image", "tag", "boot_mode", "task_owner"}, mode="json"),
+        "yes" if s3_settings else "no",
+        "enabled" if encryption else "disabled",
     )
     current_task = asyncio.current_task()
     assert current_task  # nosec
@@ -154,7 +156,7 @@ async def _run_computational_sidecar_async(
             task_publishers=task_publishers,
         ) as sidecar:
             output_data = await sidecar.run(command=task_parameters.command)
-        _logger.info("completed run of sidecar with result %s", f"{output_data=}")
+        _logger.info("completed run of sidecar with output keys %s", sorted(output_data.keys()))
         return output_data
 
 

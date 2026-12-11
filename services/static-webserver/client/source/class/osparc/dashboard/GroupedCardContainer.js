@@ -106,7 +106,6 @@ qx.Class.define("osparc.dashboard.GroupedCardContainer", {
             rich: true,
             wrap: true
           });
-          osparc.wrapper.DOMPurify.sanitizeLabel(atomLabel);
           control.getContentElement().setStyles({
             "border-top-left-radius": "4px",
             "border-top-right-radius": "4px"

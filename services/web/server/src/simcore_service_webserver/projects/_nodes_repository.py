@@ -1,3 +1,4 @@
+import sqlalchemy as sa
 from aiohttp import web
 from models_library.projects import ProjectID
 from models_library.projects_nodes import Node, PartialNode
@@ -9,6 +10,7 @@ from simcore_postgres_database.utils_repos import (
     pass_or_acquire_connection,
     transaction_context,
 )
+from simcore_postgres_database.webserver_models import projects_nodes
 
 from ..db.plugin import get_asyncpg_engine
 from . import _nodes_models_adapters
@@ -37,6 +39,19 @@ async def get_project_nodes_map(app: web.Application, *, project_id: ProjectID) 
         for project_node in project_nodes
     }
     return TypeAdapter(dict[NodeID, Node]).validate_python(workbench)
+
+
+async def is_node_in_project(app: web.Application, *, project_id: ProjectID, node_id: NodeID) -> bool:
+    stmt = (
+        sa.select(sa.literal(1))
+        .where(
+            projects_nodes.c.project_uuid == f"{project_id}",
+            projects_nodes.c.node_id == f"{node_id}",
+        )
+        .limit(1)
+    )
+    async with pass_or_acquire_connection(get_asyncpg_engine(app)) as conn:
+        return await conn.scalar(stmt) is not None
 
 
 async def update_project_nodes_map(

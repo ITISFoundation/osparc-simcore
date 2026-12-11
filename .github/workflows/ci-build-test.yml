@@ -138,6 +138,9 @@ jobs:
               - 'services/docker-compose*'
               - 'scripts/mypy/*'
               - 'mypy.ini'
+              - 'charts/**'
+              - 'services/**/helmfile*'
+              - 'services/**/helm-values*'
             service-integration:
               - 'packages/models-library/**'
               - 'packages/pytest-simcore/**'
@@ -181,6 +184,9 @@ jobs:
               - 'services/docker-compose*'
               - 'scripts/mypy/*'
               - 'mypy.ini'
+              - 'charts/**'
+              - 'services/**/helmfile*'
+              - 'services/**/helm-values*'
             autoscaling:
               - 'packages/**'
               - 'services/autoscaling/**'
@@ -436,13 +442,16 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.api-server == 'true' || github.event_name == 'push' || github.event.inputs.force_all_builds == 'true' }}
     timeout-minutes: 20 # if this timeout gets too small, then split the tests
-    name: "[unit] api-server"
+    name: "[unit] api-server (${{ matrix.cluster-orchestrator }})"
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         python: ["3.14"]
         os: [ubuntu-24.04]
+        cluster-orchestrator: [docker_swarm, k8s]
       fail-fast: false
+    env:
+      SIMCORE_CLUSTER_ORCHESTRATOR: ${{ matrix.cluster-orchestrator }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -453,20 +462,26 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache-dependency-glob: "**/api-server/requirements/ci.txt"
+      - name: Setup k8s toolchain
+        if: ${{ matrix.cluster-orchestrator == 'k8s' }}
+        uses: $/.github/actions/setup-k8s-toolchain
       - name: install
         run: ./ci/github/unit-testing/api-server.bash install
       - name: typecheck
+        if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
         run: ./ci/github/unit-testing/api-server.bash typecheck
       - name: test
         run: ./ci/github/unit-testing/api-server.bash test
       - name: OAS backwards compatibility check
+        if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
         run: ./ci/github/unit-testing/api-server.bash openapi-diff
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           flags: unittests # optional
           token: ${{ secrets.CODECOV_TOKEN }}
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.cluster-orchestrator == 'docker_swarm' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           report_type: test_results
@@ -1196,13 +1211,16 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.postgres-database == 'true' || github.event_name == 'push' || github.event.inputs.force_all_builds == 'true' }}
     timeout-minutes: 18 # if this timeout gets too small, then split the tests
-    name: "[unit] postgres-database"
+    name: "[unit] postgres-database (${{ matrix.cluster-orchestrator }})"
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         python: ["3.14"]
         os: [ubuntu-24.04]
+        cluster-orchestrator: [docker_swarm, k8s]
       fail-fast: false
+    env:
+      SIMCORE_CLUSTER_ORCHESTRATOR: ${{ matrix.cluster-orchestrator }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1213,18 +1231,23 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache-dependency-glob: "**/postgres-database/requirements/ci.txt"
+      - name: Setup k8s toolchain
+        if: ${{ matrix.cluster-orchestrator == 'k8s' }}
+        uses: $/.github/actions/setup-k8s-toolchain
       - name: install
         run: ./ci/github/unit-testing/postgres-database.bash install
       - name: typecheck
+        if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
         run: ./ci/github/unit-testing/postgres-database.bash typecheck
       - name: test
         run: ./ci/github/unit-testing/postgres-database.bash test
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           flags: unittests # optional
           token: ${{ secrets.CODECOV_TOKEN }}
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.cluster-orchestrator == 'docker_swarm' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           report_type: test_results

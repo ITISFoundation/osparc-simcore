@@ -66,27 +66,6 @@ def postgres_db(postgres_db_with_2fa_enabled_for_osparc: sa.engine.Engine) -> sa
     return postgres_db_with_2fa_enabled_for_osparc
 
 
-@pytest.fixture
-def mocked_twilio_service(mocker: MockerFixture) -> dict[str, MockType]:
-    mock = mocker.patch(
-        "simcore_service_webserver.login._controller.rest.registration._twofa_service.send_sms_code",
-        autospec=True,
-    )
-
-    mock_same_submodule = mocker.patch(
-        "simcore_service_webserver.login._controller.rest.auth._twofa_service.send_sms_code",
-        # NOTE: When importing the full submodule, we are mocking _twofa_service
-        #  from .. import _twofa_service
-        #  _twofa_service.send_sms_code(...)
-        new=mock,
-    )
-
-    return {
-        "send_sms_code_for_registration": mock,
-        "send_sms_code_for_login": mock_same_submodule,
-    }
-
-
 async def test_2fa_code_operations(client: TestClient):
     assert client.app
 
@@ -358,8 +337,8 @@ async def test_workflow_register_and_login_with_2fa(  # noqa: PLR0915
     await assert_status(response, status.HTTP_202_ACCEPTED)
 
     # check code generated and SMS sent
-    assert mocked_twilio_service["send_sms_code_for_registration"].called
-    kwargs = mocked_twilio_service["send_sms_code_for_registration"].call_args.kwargs
+    assert mocked_twilio_service["send_sms_code"].called
+    kwargs = mocked_twilio_service["send_sms_code"].call_args.kwargs
     phone, received_code = kwargs["phone_number"], kwargs["code"]
     assert phone == user_phone_number
 
@@ -405,7 +384,7 @@ async def test_workflow_register_and_login_with_2fa(  # noqa: PLR0915
     assert data["parameters"]["expiration_2fa"]
 
     # assert SMS was sent
-    kwargs = mocked_twilio_service["send_sms_code_for_login"].call_args.kwargs
+    kwargs = mocked_twilio_service["send_sms_code"].call_args.kwargs
     phone, received_code = kwargs["phone_number"], kwargs["code"]
     assert phone == user_phone_number
 
@@ -651,7 +630,7 @@ async def test_phone_reconfirmation_cannot_take_over_another_account(
             json={"email": first_account["email"], "password": first_account["raw_password"]},
         )
         await assert_status(response, status.HTTP_202_ACCEPTED)
-        code = mocked_twilio_service["send_sms_code_for_login"].call_args.kwargs["code"]
+        code = mocked_twilio_service["send_sms_code"].call_args.kwargs["code"]
         response = await client.post(
             f"{client.app.router['auth_login_2fa'].url_for()}",
             json={"email": first_account["email"], "code": code},
@@ -666,7 +645,7 @@ async def test_phone_reconfirmation_cannot_take_over_another_account(
         await assert_status(response, status.HTTP_202_ACCEPTED)
 
         # the OTP was minted for the session's own account, not for the named email
-        registration_code = mocked_twilio_service["send_sms_code_for_registration"].call_args.kwargs["code"]
+        registration_code = mocked_twilio_service["send_sms_code"].call_args.kwargs["code"]
         assert await has_2fa_code(client.app, second_account["email"]) is False
         # existence only: consuming the code here would leave nothing to confirm below
         assert await has_2fa_code(client.app, first_account["email"]) is True
@@ -719,7 +698,7 @@ async def test_phone_reconfirmation_of_account_with_phone_requires_second_factor
         assert MSG_PHONE_REGISTER_2FA_REQUIRED.split(".")[0] in error["message"]
 
         # no SMS went to the new phone and the account's phone is untouched
-        sms_calls = mocked_twilio_service["send_sms_code_for_registration"].call_args_list
+        sms_calls = mocked_twilio_service["send_sms_code"].call_args_list
         assert all(c.kwargs["phone_number"] != new_phone for c in sms_calls)
 
         got_account = await _auth_service.get_user_or_none(client.app, email=first_account["email"])
@@ -767,7 +746,7 @@ async def test_email_2fa_login_cannot_switch_code_delivery_to_new_phone(
         assert MSG_PHONE_REGISTER_2FA_REQUIRED.split(".")[0] in error["message"]
 
         # no SMS went to the new phone and no phone was registered
-        sms_calls = mocked_twilio_service["send_sms_code_for_registration"].call_args_list
+        sms_calls = mocked_twilio_service["send_sms_code"].call_args_list
         assert all(c.kwargs["phone_number"] != new_phone for c in sms_calls)
 
         got_account = await _auth_service.get_user_or_none(client.app, email=first_account["email"])
@@ -843,7 +822,7 @@ async def test_resend_2fa_code_uses_session_email_not_body(
 
         # the new code was sent to the session's own account and no code exists
         # for the named email
-        last_sms = mocked_twilio_service["send_sms_code_for_login"].call_args
+        last_sms = mocked_twilio_service["send_sms_code"].call_args
         assert last_sms.kwargs["phone_number"] == first_phone
         assert await has_2fa_code(client.app, second_account["email"]) is False
         assert (
@@ -874,7 +853,7 @@ async def test_login_continuation_in_authenticated_session_acts_on_pending_login
             json={"email": first_account["email"], "password": first_account["raw_password"]},
         )
         await assert_status(response, status.HTTP_202_ACCEPTED)
-        code = mocked_twilio_service["send_sms_code_for_login"].call_args.kwargs["code"]
+        code = mocked_twilio_service["send_sms_code"].call_args.kwargs["code"]
         response = await client.post(
             f"{client.app.router['auth_login_2fa'].url_for()}",
             json={"email": first_account["email"], "code": code},
@@ -887,7 +866,7 @@ async def test_login_continuation_in_authenticated_session_acts_on_pending_login
             json={"email": second_account["email"], "password": second_account["raw_password"]},
         )
         await assert_status(response, status.HTTP_202_ACCEPTED)
-        second_code = mocked_twilio_service["send_sms_code_for_login"].call_args.kwargs["code"]
+        second_code = mocked_twilio_service["send_sms_code"].call_args.kwargs["code"]
 
         # the continuation belongs to the pending login, not to the session's
         # existing identity
@@ -942,7 +921,7 @@ async def test_successful_login_clears_an_abandoned_pending_login(
         )
         await assert_status(response, status.HTTP_200_OK)
 
-        last_sms = mocked_twilio_service["send_sms_code_for_login"].call_args
+        last_sms = mocked_twilio_service["send_sms_code"].call_args
         assert last_sms.kwargs["phone_number"] == second_phone
 
 
@@ -969,7 +948,7 @@ async def test_login_2fa_ignores_a_code_valid_for_another_account(
             json={"email": first_account["email"], "password": first_account["raw_password"]},
         )
         await assert_status(response, status.HTTP_202_ACCEPTED)
-        first_code = mocked_twilio_service["send_sms_code_for_login"].call_args.kwargs["code"]
+        first_code = mocked_twilio_service["send_sms_code"].call_args.kwargs["code"]
 
         # a code valid for the second account, minted outside this session with
         # a fixed value: a random one could equal first_code, and then
@@ -1030,7 +1009,7 @@ async def test_2fa_trial_limit_survives_session_cookie_replay(
             json={"email": account["email"], "password": account["raw_password"]},
         )
         await assert_status(response, status.HTTP_202_ACCEPTED)
-        code = mocked_twilio_service["send_sms_code_for_login"].call_args.kwargs["code"]
+        code = mocked_twilio_service["send_sms_code"].call_args.kwargs["code"]
         wrong_code = "000000" if code != "000000" else "111111"
         stored = await get_redis_validation_code_client(client.app).get(account["email"])
 
@@ -1084,7 +1063,7 @@ async def test_2fa_trial_limit_survives_session_cookie_replay(
             json={"email": account["email"], "via": "SMS"},
         )
         await assert_status(response, status.HTTP_200_OK)
-        resent_code = mocked_twilio_service["send_sms_code_for_login"].call_args.kwargs["code"]
+        resent_code = mocked_twilio_service["send_sms_code"].call_args.kwargs["code"]
 
         response = await client.post(
             url,
@@ -1111,7 +1090,7 @@ async def test_resend_recovers_validation_after_exhausted_trials(
             json={"email": account["email"], "password": account["raw_password"]},
         )
         await assert_status(response, status.HTTP_202_ACCEPTED)
-        code = mocked_twilio_service["send_sms_code_for_login"].call_args.kwargs["code"]
+        code = mocked_twilio_service["send_sms_code"].call_args.kwargs["code"]
         wrong_code = "000000" if code != "000000" else "111111"
 
         url = f"{client.app.router['auth_login_2fa'].url_for()}"
@@ -1130,7 +1109,7 @@ async def test_resend_recovers_validation_after_exhausted_trials(
             json={"email": account["email"], "via": "SMS"},
         )
         await assert_status(response, status.HTTP_200_OK)
-        resent_code = mocked_twilio_service["send_sms_code_for_login"].call_args.kwargs["code"]
+        resent_code = mocked_twilio_service["send_sms_code"].call_args.kwargs["code"]
 
         response = await client.post(
             url,

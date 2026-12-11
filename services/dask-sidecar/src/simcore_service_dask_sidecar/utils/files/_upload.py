@@ -69,8 +69,8 @@ async def _push_file_to_remote(
     s3_settings: S3Settings | None,
     encryption: TransferEncryptionSettings | None,
 ) -> None:
-    _logger.debug("Uploading %s to %s...", file_to_upload, dst_url)
     assert dst_url.path  # nosec
+    _logger.debug("Uploading %s to %s...", file_to_upload, dst_url.path)
 
     storage_kwargs: S3FsSettingsDict | dict[str, Any] = {}
     if s3_settings:
@@ -133,7 +133,7 @@ async def push_file_to_remote(
                 logging.INFO,
             )
 
-        await log_publishing_cb(f"Uploading '{file_to_upload.name}' to '{dst_url}'...", logging.INFO)
+        await log_publishing_cb(f"Uploading '{file_to_upload.name}' to '{dst_url.path.strip('/')}...'", logging.INFO)
 
         if dst_url.scheme in HTTP_FILE_SYSTEM_SCHEMES:
             if encryption is not None:

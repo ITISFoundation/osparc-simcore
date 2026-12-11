@@ -38,7 +38,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: flower
-          image: mher/flower:2.0.1
+          image: mher/flower:2.2.0
           envFrom:
             - secretRef:
                 name: flower

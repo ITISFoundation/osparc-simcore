@@ -35,7 +35,8 @@ _logger = logging.getLogger(__name__)
 # redis `resources` db has composed-keys formatted as '${user_id=}:${client_session_id=}:{suffix}'
 #    Example:
 #        Key: user_id=1:client_session_id=7f40353b-db02-4474-a44d-23ce6a6e428c:alive = 1
-#        Key: user_id=1:client_session_id=7f40353b-db02-4474-a44d-23ce6a6e428c:resources = {project_id: ... , socket_id: ...}
+#        Key: user_id=1:client_session_id=<uuid>:resources
+#             = {project_id: ... , socket_id: ...}
 #
 
 
@@ -47,7 +48,8 @@ class RedisResourceRegistry:
 
     Example:
         Key: user_id=1:client_session_id=7f40353b-db02-4474-a44d-23ce6a6e428c:alive = 1
-        Key: user_id=1:client_session_id=7f40353b-db02-4474-a44d-23ce6a6e428c:resources = {project_id: ... , socket_id: ...}
+        Key: user_id=1:client_session_id=<uuid>:resources
+             = {project_id: ... , socket_id: ...}
     """
 
     def __init__(self, app: web.Application):
@@ -59,13 +61,7 @@ class RedisResourceRegistry:
 
     @classmethod
     def _decode_hash_key(cls, hash_key: str) -> UserSession:
-        tmp_key = (
-            hash_key[: -len(f":{RESOURCE_SUFFIX}")]
-            if hash_key.endswith(f":{RESOURCE_SUFFIX}")
-            else hash_key[: -len(f":{ALIVE_SUFFIX}")]
-        )
-        key = dict(x.split("=") for x in tmp_key.split(":"))
-        return UserSession(**key)  # type: ignore
+        return UserSession.from_redis_hash_key(hash_key)
 
     @property
     def client(self) -> aioredis.Redis:

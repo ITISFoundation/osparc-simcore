@@ -45,7 +45,7 @@ async def _is_storage_responsive(storage_auth_settings: StorageAuthSettings) -> 
     with log_context(
         _logger,
         logging.DEBUG,
-        msg=f"checking storage connection at {url=} {auth=}",
+        msg=f"checking storage connection at {url=} auth_required={storage_auth_settings.auth_required}",
     ):
         async with AsyncClient(
             auth=auth, timeout=_LIVENESS_TIMEOUT.total_seconds(), verify=get_shared_ssl_context()

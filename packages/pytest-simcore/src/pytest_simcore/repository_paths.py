@@ -77,6 +77,27 @@ def env_devel_file(osparc_simcore_root_dir: Path) -> Path:
 
 
 @pytest.fixture(scope="session")
+def osparc_simcore_k8s_dir(osparc_simcore_root_dir: Path) -> Path:
+    k8s_dir = osparc_simcore_root_dir / "k8s"
+    assert k8s_dir.exists()
+    return k8s_dir
+
+
+@pytest.fixture(scope="session")
+def env_devel_k8s_override_file(osparc_simcore_k8s_dir: Path) -> Path:
+    override_fpath = osparc_simcore_k8s_dir / ".env-devel-k8s-override"
+    assert override_fpath.exists()
+    return override_fpath
+
+
+@pytest.fixture(scope="session")
+def k8s_cluster_env_file(osparc_simcore_k8s_dir: Path) -> Path:
+    k8s_env_fpath = osparc_simcore_k8s_dir / "k8s-cluster.env"
+    assert k8s_env_fpath.exists()
+    return k8s_env_fpath
+
+
+@pytest.fixture(scope="session")
 def services_docker_compose_file(services_dir: Path) -> Path:
     dcpath = services_dir / "docker-compose.yml"
     assert dcpath.exists()

@@ -6,9 +6,6 @@ from uuid import uuid4
 
 import aiodocker
 import pytest
-from models_library.api_schemas_resource_usage_tracker.pricing_plans import (
-    RutPricingPlanGet,
-)
 from models_library.projects_networks import ProjectsNetworks
 from models_library.services_resources import (
     SERVICE_RESOURCES_DICT_EXAMPLES,
@@ -71,16 +68,4 @@ def mock_projects_networks_repository(mocker: MockerFixture) -> None:
 def service_resources() -> ServiceResourcesDict:
     return TypeAdapter[ServiceResourcesDict](ServiceResourcesDict).validate_python(
         SERVICE_RESOURCES_DICT_EXAMPLES[0],
-    )
-
-
-@pytest.fixture
-def mock_resource_usage_tracker(mocker: MockerFixture) -> None:
-    base_module = "simcore_service_director_v2.modules.resource_usage_tracker_client"
-    service_pricing_plan = RutPricingPlanGet.model_validate(RutPricingPlanGet.model_json_schema()["examples"][1])
-    for unit in service_pricing_plan.pricing_units:
-        unit.specific_info.aws_ec2_instances.clear()
-    mocker.patch(
-        f"{base_module}.ResourceUsageTrackerClient.get_default_service_pricing_plan",
-        return_value=service_pricing_plan,
     )
