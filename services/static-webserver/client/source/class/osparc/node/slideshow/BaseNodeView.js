@@ -61,7 +61,9 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
     // Two consecutive snapshots can be compared to tell which outputs appeared or changed,
     // regardless of whether the payloads are new object instances with equal content.
     getOutputsSignature: function(outputs) {
-      const signature = {};
+      // null-prototype map: port keys come from service metadata and must never
+      // hit Object.prototype setters (e.g. a "__proto__" key)
+      const signature = Object.create(null);
       if (outputs) {
         outputs.forEach(output => {
           const outValue = output.getValue();
@@ -120,6 +122,7 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
   destruct: function() {
     this.__detachOutputsWatcher();
     this.__detachStatusWatcher();
+    this.closeInstructionsWindow();
   },
 
   members: {
