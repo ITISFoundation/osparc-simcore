@@ -63,7 +63,7 @@ async def upload_file_part(
         },
     )
     if response.status_code >= status.HTTP_400_BAD_REQUEST:
-        # httpx's raise_for_status() embeds the full presigned URL (query = credential) in its message
+        # httpx2's raise_for_status() embeds the full presigned URL (query = credential) in its message
         msg = f"upload of part {part_index} of {file} failed with status {response.status_code}"
         raise httpx2.HTTPStatusError(msg, request=response.request, response=response)
     # NOTE: the response from minio does not contain a json body
