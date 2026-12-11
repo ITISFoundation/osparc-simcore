@@ -7,7 +7,7 @@
       "name": "MIT",
       "url": "https://github.com/ITISFoundation/osparc-simcore/blob/master/LICENSE"
     },
-    "version": "0.93.0"
+    "version": "0.94.0"
   },
   "servers": [
     {
@@ -23453,17 +23453,6 @@
             "type": "string",
             "pattern": "^(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(0|[1-9]\\d*|\\d*[-a-zA-Z][-\\da-zA-Z]*)(\\.(0|[1-9]\\d*|\\d*[-a-zA-Z][-\\da-zA-Z]*))*)?(\\+[-\\da-zA-Z]+(\\.[-\\da-zA-Z-]+)*)?$",
             "title": "Service Version"
-          },
-          "service_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Service Id"
           }
         },
         "type": "object",
@@ -24235,7 +24224,8 @@
           "total",
           "count"
         ],
-        "title": "PageMetaInfoLimitOffset"
+        "title": "PageMetaInfoLimitOffset",
+        "description": "Pagination meta: count reflects the returned chunk size.\n\nAn offset at or beyond total is a valid empty page: totals change between\nrequests, so paging past the end must not be an error."
       },
       "Page_CatalogLatestServiceGet_": {
         "properties": {

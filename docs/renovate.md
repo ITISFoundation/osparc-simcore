@@ -1,9 +1,17 @@
 # Dependency updates (Renovate)
 
-A self-hosted Renovate updates the dependencies in this repository: Python
-lockfiles, Docker images, GitHub Actions, `uv`, the Python patch version,
-Kubernetes tools. Neither the Mend-hosted app nor Dependabot opens them.
-Dependabot alerts stay on as a vulnerability source only.
+A self-hosted Renovate updates the dependencies in this repository:
+
+- Python lockfiles
+- Docker images
+- GitHub Actions
+- pre-commit hooks
+- `uv`
+- the Python patch version
+- Kubernetes tools
+
+Neither the Mend-hosted app nor Dependabot opens them. Dependabot alerts stay
+on as a vulnerability source only.
 
 | What | Where |
 | --- | --- |
@@ -51,9 +59,26 @@ pull request.
   at a time. The Dependency Dashboard holds the rest. It is also where you tick
   Docker image majors and the monthly `lockFileMaintenance` runs; majors of
   Python packages, GitHub Actions and `uv` arrive as regular pull requests.
-- **Cool-downs.** 14 days for every dependency: pip-compile lockfiles, GitHub
-  Actions, `uv`, Helm charts, and tools installed with mise.
-  Security fixes skip them.
+- **Cool-downs.** 14 days on Python lockfiles, GitHub Actions, pre-commit
+  hooks, `uv`, and Kubernetes tools (Helm charts and tools installed with
+  mise). Docker image updates and the Python patch bumps have none; for the
+  latter, Docker Hub gives the `python` tags no release date, so the wait
+  could never end. Security fixes skip the cool-down.
+- **A release inside its cool-down gets no branch and no pull request.**
+  `prCreation: "not-pending"` holds the update back while
+  `renovate/stability-days` is pending, so it waits on the Dashboard under
+  *Pending Status Checks* without taking one of the four open slots. Once the
+  release has aged, the next run creates the branch and opens the pull request;
+  ticking the entry on the Dashboard does it early. An update whose branch
+  already exists keeps its pull request.
+- **pre-commit hooks.** Renovate ships its `pre-commit` manager disabled; the
+  repository enables it, so the `rev:` of every hook of
+  [.pre-commit-config.yaml](../.pre-commit-config.yaml) moves under the same
+  cool-down and the same code owners as the rest. A `rev:` is independent of
+  the ruff that a `requirements/_tools.txt` lockfile pins. No CI job runs the
+  hooks, so no hook bump takes the fast lane, patches included: each one waits
+  for a code-owner review. The lychee hook also repeats its version as
+  `LYCHEE_VERSION=` in its arguments; both move in the same pull request.
 - **One PR per dependency.** A pip-compile package gets a single PR that moves
   its pin in every `requirements/` directory at once (the resync post-upgrade
   task propagates it). No PRs grouped per directory or per area. The
@@ -70,10 +95,11 @@ pull request.
 
 How each kind of pull request reaches `master`:
 
+<!-- markdownlint-disable MD013 -->
 ```mermaid
 flowchart TD
     human["Human PR"]
-    fast["Renovate: patch, pin, digest,<br/>Python minor, security fix<br/>(🤖-renovate-fast-lane)"]
+    fast["Renovate: patch, pin,<br/>digest except hooks,<br/>Python minor, security fix<br/>(🤖-renovate-fast-lane)"]
     other["Renovate: major,<br/>non-Python minor"]
     gate{"review gate, every 15 min:<br/>checks of the draft"}
     ready["ready: GitHub requests<br/>the code owners"]
@@ -93,6 +119,7 @@ flowchart TD
     fastq --> merge
     defq --> merge
 ```
+<!-- markdownlint-enable MD013 -->
 
 Every commit runs CI Build Test. Chore Rerun Flaky Jobs retries the failed jobs
 of a run once, when it is the first attempt on a pull request from a fork, a
@@ -126,13 +153,14 @@ only after the checks have finished:
 2. The `review-gate` job polls the drafts every 15 minutes. Once all
    checks of the head commit are done, it marks the pull request ready — and the
    ready transition makes GitHub request the code owners itself:
-   - **all passed, `🤖-renovate-fast-lane` label** (patch, pin and digest bumps,
-     Python minors, and every security fix): the `renovate-fast` Mergify queue
+   - **all passed, `🤖-renovate-fast-lane` label** (patch, pin and digest bumps
+     other than pre-commit hooks, Python minors, and every security fix): the
+     `renovate-fast` Mergify queue
      merges it without waiting for that review — the request goes out, nothing
      blocks on it. GitHub does not let anyone withdraw a code-owner request, so
      it stays until the merge;
-   - **all passed, no label** (majors, other minors): the requested
-     code-owner review is what the pull request then waits for;
+   - **all passed, no label** (majors, other minors, pre-commit hooks): the
+     requested code-owner review is what the pull request then waits for;
    - **failing**: nothing for 3 h so Renovate can push its own fix. If the last
      commit is still failing, the pull request loses `🤖-renovate-fast-lane` and
      gets `🙋-needs-takeover`, one of its owners is assigned, it is marked ready
@@ -154,9 +182,10 @@ only after the checks have finished:
    approve twice, request no changes, leave no thread open, and a code owner
    approves. For the files Renovate writes, the owners are the people in
    the last block of `.github/CODEOWNERS`. They own *only* version manifests:
-   `**/requirements/**`, Dockerfiles, `docker-compose*.yml`, `.python-version`,
-   `k8s/.mise.toml`, `scripts/makefiles/k8s.mk`, `charts/ops-local/**`,
-   `services/helmfile*`, and the Actions pinned under `.github/workflows/**`. One
+   `**/requirements/**`, Dockerfiles, `docker-compose*.yml`,
+   `.pre-commit-config.yaml`, `.python-version`, `k8s/.mise.toml`,
+   `scripts/makefiles/k8s.mk`, `charts/ops-local/**`, `services/helmfile*`,
+   and the Actions pinned under `.github/workflows/**`. One
    dependency bump rewrites dozens of directories at once, so leaving those files
    to the per-service rules would make every security fix wait on six or seven
    reviewers.
@@ -325,13 +354,13 @@ stops following `master`. Instead:
    `(taken over from #<number>)`, and carries the `⬆️` gitmoji. [PR
    #10037](https://github.com/ITISFoundation/osparc-simcore/pull/10037) is an
    example. Then close Renovate's with a comment `replaced by #<number>`: the
-   reference is the traceable link, and it reads as a handover rather than a
-   declined version. Bring the fix along with the update, because closing hands
-   the update over: Renovate matches a pull
-   request by branch name and title, and takes a closed one whose title names a
-   single version to mean the version is unwanted, so it does not propose it
-   again. This is also the option when the fix is only correct with the new
-   version, like dropping a `# type: ignore` the new version made unused — on
+   reference is the traceable link, and it reads as a handover. Bring the fix
+   along with the update, because closing hands the update over: Renovate
+   matches a pull request by branch name and title, and takes a closed one
+   whose title names a single version to mean the version is unwanted, so it
+   does not propose it again. This is also the option when the fix is only
+   correct with the new version, like dropping a `# type: ignore` the new
+   version made unused — on
    `master` that fails the type check of the version still pinned there.
 4. **The version cannot be used for now**: close the pull request, or exclude
    the version in `.renovaterc.jsonc` (`allowedVersions`, `ignoreDeps`).

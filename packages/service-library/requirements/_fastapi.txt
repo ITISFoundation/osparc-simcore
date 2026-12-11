@@ -47,7 +47,7 @@ email-validator==2.3.0
     #   -c requirements/_base.txt
     #   fastapi
     #   pydantic
-fastapi==0.165.0
+fastapi==0.165.2
     # via
     #   -r requirements/_fastapi.in
     #   fastapi-lifespan-manager
@@ -73,7 +73,7 @@ h11==0.16.0
     #   uvicorn
 httpcore==1.0.9
     # via httpx
-httpcore2==2.16.2
+httpcore2==2.17.0
     # via
     #   -c requirements/_base.txt
     #   httpx2
@@ -84,7 +84,7 @@ httpx==0.28.1
     #   -c requirements/../../../requirements/constraints.txt
     #   fastapi
     #   fastapi-cloud-cli
-httpx2==2.16.2
+httpx2==2.17.0
     # via
     #   -c requirements/_base.txt
     #   fastapi
@@ -110,7 +110,7 @@ mdurl==0.1.2
     # via
     #   -c requirements/_base.txt
     #   markdown-it-py
-opentelemetry-api==1.45.2
+opentelemetry-api==1.45.3
     # via
     #   -c requirements/_base.txt
     #   fastapi
@@ -121,50 +121,50 @@ opentelemetry-api==1.45.2
     #   opentelemetry-instrumentation-fastapi
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
-opentelemetry-exporter-http-transport==0.66b2
+opentelemetry-exporter-http-transport==0.66b3
     # via
     #   -c requirements/_base.txt
     #   opentelemetry-exporter-otlp-proto-http
-opentelemetry-exporter-otlp-common==0.66b2
+opentelemetry-exporter-otlp-common==0.66b3
     # via
     #   -c requirements/_base.txt
     #   opentelemetry-exporter-otlp-proto-http
-opentelemetry-exporter-otlp-proto-common==1.45.2
+opentelemetry-exporter-otlp-proto-common==1.45.3
     # via
     #   -c requirements/_base.txt
     #   opentelemetry-exporter-otlp-proto-http
-opentelemetry-exporter-otlp-proto-http==1.45.2
+opentelemetry-exporter-otlp-proto-http==1.45.3
     # via
     #   -c requirements/_base.txt
     #   fastapi
-opentelemetry-instrumentation==0.66b2
+opentelemetry-instrumentation==0.66b3
     # via
     #   -c requirements/_base.txt
     #   opentelemetry-instrumentation-asgi
     #   opentelemetry-instrumentation-fastapi
-opentelemetry-instrumentation-asgi==0.66b2
+opentelemetry-instrumentation-asgi==0.66b3
     # via opentelemetry-instrumentation-fastapi
-opentelemetry-instrumentation-fastapi==0.66b2
+opentelemetry-instrumentation-fastapi==0.66b3
     # via -r requirements/_fastapi.in
-opentelemetry-proto==1.45.2
+opentelemetry-proto==1.45.3
     # via
     #   -c requirements/_base.txt
     #   opentelemetry-exporter-otlp-proto-common
     #   opentelemetry-exporter-otlp-proto-http
-opentelemetry-sdk==1.45.2
+opentelemetry-sdk==1.45.3
     # via
     #   -c requirements/_base.txt
     #   fastapi
     #   opentelemetry-exporter-otlp-common
     #   opentelemetry-exporter-otlp-proto-http
-opentelemetry-semantic-conventions==0.66b2
+opentelemetry-semantic-conventions==0.66b3
     # via
     #   -c requirements/_base.txt
     #   opentelemetry-instrumentation
     #   opentelemetry-instrumentation-asgi
     #   opentelemetry-instrumentation-fastapi
     #   opentelemetry-sdk
-opentelemetry-util-http==0.66b2
+opentelemetry-util-http==0.66b3
     # via
     #   -c requirements/_base.txt
     #   opentelemetry-instrumentation-asgi

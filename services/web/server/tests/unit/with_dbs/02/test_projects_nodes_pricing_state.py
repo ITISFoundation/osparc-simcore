@@ -821,7 +821,7 @@ async def test_node_creation_links_default_unit_and_sizes_it(
     """
     assert client.app
     create_url = client.app.router["create_node"].url_for(project_id=user_project["uuid"])
-    body = {"service_key": _WORKBENCH[_COMP_NODE_ID]["key"], "service_version": "2.1.7", "service_id": None}
+    body = {"service_key": _WORKBENCH[_COMP_NODE_ID]["key"], "service_version": "2.1.7"}
 
     resp = await client.post(f"{create_url}", json=body)
     data, _ = await assert_status(resp, status.HTTP_201_CREATED)

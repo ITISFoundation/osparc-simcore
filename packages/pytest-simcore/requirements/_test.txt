@@ -60,7 +60,7 @@ email-validator==2.3.0
     # via pydantic
 faker==40.54.0
     # via -r requirements/_test.in
-fastapi==0.165.0
+fastapi==0.165.2
     # via -r requirements/_test.in
 filelock==4.3.3
     # via -r requirements/_test.in
@@ -114,7 +114,7 @@ mypy==2.4.1
     # via sqlalchemy
 mypy-extensions==1.1.0
     # via mypy
-opentelemetry-api==1.45.2
+opentelemetry-api==1.45.3
     # via fastapi
 orjson==3.13.0
     # via
