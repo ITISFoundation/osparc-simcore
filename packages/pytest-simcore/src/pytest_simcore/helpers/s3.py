@@ -62,10 +62,7 @@ async def upload_file_part(
             "Content-Length": f"{this_file_chunk_size}",
         },
     )
-    if response.status_code >= status.HTTP_400_BAD_REQUEST:
-        # httpx2's raise_for_status() embeds the full presigned URL (query = credential) in its message
-        msg = f"upload of part {part_index} of {file} failed with status {response.status_code}"
-        raise httpx2.HTTPStatusError(msg, request=response.request, response=response)
+    response.raise_for_status()
     # NOTE: the response from minio does not contain a json body
     assert response.status_code == status.HTTP_200_OK
     assert response.headers
@@ -80,7 +77,7 @@ async def upload_file_to_presigned_link(
 ) -> list[UploadedPart]:
     file_size = file.stat().st_size
 
-    with log_context(logging.INFO, msg=f"uploading {file} via {len(file_upload_link.urls)} presigned links"):
+    with log_context(logging.INFO, msg=f"uploading {file} via {file_upload_link=}"):
         async with httpx2.AsyncClient() as session:
             file_chunk_size = int(file_upload_link.chunk_size)
             num_urls = len(file_upload_link.urls)
