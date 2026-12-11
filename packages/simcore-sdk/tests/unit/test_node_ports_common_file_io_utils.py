@@ -49,7 +49,10 @@ A_SIGNED_LINK: Final[str] = (
 
 @pytest.mark.parametrize("link_factory", [URL, AnyUrl], ids=["yarl", "pydantic"])
 @pytest.mark.parametrize("error_cls", [InvalidDownloadLinkError, TransferError])
-def test_presigned_link_never_reaches_error_message(error_cls, link_factory):
+def test_presigned_link_never_reaches_error_message(
+    error_cls: type[InvalidDownloadLinkError | TransferError],
+    link_factory: type[URL | AnyUrl],
+):
     exc = error_cls(link_factory(A_SIGNED_LINK))
     message = f"{exc}"
     assert "X-Amz-Signature" not in message
