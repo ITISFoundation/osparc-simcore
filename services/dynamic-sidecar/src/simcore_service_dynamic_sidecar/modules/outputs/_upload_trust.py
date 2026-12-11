@@ -6,7 +6,8 @@ from typing import Final
 
 from models_library.services_types import ServicePortKey
 
-from ._content_monitor import Fingerprint, PortContentMonitor
+from ._content_interface import Fingerprint
+from ._content_monitor import PortContentMonitor
 
 _logger: Final[logging.Logger] = logging.getLogger(__name__)
 

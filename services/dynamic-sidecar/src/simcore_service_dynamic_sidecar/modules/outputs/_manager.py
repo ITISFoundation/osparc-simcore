@@ -30,13 +30,13 @@ from ...core.rabbitmq import post_log_message, post_progress_message
 from ...core.settings import ApplicationSettings
 from ...modules.notifications._notifications_ports import PortNotifier
 from ..nodeports import upload_outputs
-from ._content_monitor import (
+from ._content_interface import (
     EMPTY_PORT_FINGERPRINT,
     HASH_EXECUTOR_MAX_WORKERS,
     Fingerprint,
-    PortContentMonitor,
     StabilityOutcome,
 )
+from ._content_monitor import PortContentMonitor
 from ._context import OutputsContext
 from ._upload_trust import PortUploadTrust
 

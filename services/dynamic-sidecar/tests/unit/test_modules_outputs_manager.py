@@ -36,6 +36,7 @@ from simcore_service_dynamic_sidecar.modules.notifications._notifications_ports 
 )
 from simcore_service_dynamic_sidecar.modules.outputs import _content_monitor as monitor_module
 from simcore_service_dynamic_sidecar.modules.outputs import configure_outputs
+from simcore_service_dynamic_sidecar.modules.outputs._content_interface import EMPTY_PORT_FINGERPRINT
 from simcore_service_dynamic_sidecar.modules.outputs._content_monitor import _ScanResult
 from simcore_service_dynamic_sidecar.modules.outputs._context import (
     OutputsContext,
@@ -585,7 +586,7 @@ async def test_deleting_an_uploaded_port_directory_clears_it_in_the_background(
 
     assert pausable_upload.calls.count(["output_1"]) >= 2
     watch = outputs_manager._port_watches["output_1"]  # noqa: SLF001
-    assert watch.trust.is_certified(monitor_module.EMPTY_PORT_FINGERPRINT)
+    assert watch.trust.is_certified(EMPTY_PORT_FINGERPRINT)
 
 
 async def test_deleting_the_directory_during_the_put_still_clears_the_remote(
@@ -609,9 +610,7 @@ async def test_deleting_the_directory_during_the_put_still_clears_the_remote(
     watch = outputs_manager._port_watches["output_1"]  # noqa: SLF001
     async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
         with attempt:
-            assert watch.trust.is_certified(monitor_module.EMPTY_PORT_FINGERPRINT), (
-                "the empty clear was never certified"
-            )
+            assert watch.trust.is_certified(EMPTY_PORT_FINGERPRINT), "the empty clear was never certified"
 
 
 async def test_safety_sweep_finds_a_port_that_never_delivered_an_event(

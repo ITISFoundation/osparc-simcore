@@ -4,12 +4,10 @@ import asyncio
 import logging
 import os
 import stat as stat_module
-from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import timedelta
-from enum import Enum, auto
 from pathlib import Path
 from typing import Annotated, Final, NamedTuple
 from uuid import uuid4
@@ -19,15 +17,14 @@ from annotated_types import doc
 from models_library.services_types import ServicePortKey
 from pydantic import ByteSize, PositiveInt, TypeAdapter
 
-_logger: Final[logging.Logger] = logging.getLogger(__name__)
-
-HASH_EXECUTOR_MAX_WORKERS: Final[
-    Annotated[int, doc("threads of the executor that hashes port files, shared by all ports")]
-] = 4
-
-EMPTY_PORT_FINGERPRINT: Final[Annotated[Fingerprint, doc("fingerprint of a port whose scan found no entries")]] = (
-    xxhash.xxh3_64().hexdigest()
+from ._content_interface import (
+    ContentCheckResult,
+    Fingerprint,
+    OnStableContentCB,
+    StabilityOutcome,
 )
+
+_logger: Final[logging.Logger] = logging.getLogger(__name__)
 
 _NO_EVENTS_COOLDOWN: Final[
     Annotated[timedelta, doc("time without filesystem events after which a port's content is checked")]
@@ -50,22 +47,6 @@ _NON_FILE_SEEN_VALUE: Final[
         ),
     ]
 ] = -1
-
-type Fingerprint = str
-
-type OnStableContentCB = Annotated[
-    Callable[[ServicePortKey, Fingerprint], Awaitable[None]], doc("called once content settles")
-]
-
-
-class StabilityOutcome(Enum):
-    STABLE = auto()  # two finished scans agreed and no hash is pending
-    UNSTABLE = auto()  # no two finished scans agreed before the check ended
-
-
-class ContentCheckResult(NamedTuple):
-    outcome: StabilityOutcome
-    fingerprint: Annotated[Fingerprint | None, doc("the proven fingerprint when STABLE, None otherwise")]
 
 
 @dataclass(slots=True)

@@ -19,11 +19,12 @@ from annotated_types import doc
 from pydantic import PositiveFloat
 from pytest_mock import MockerFixture
 from simcore_service_dynamic_sidecar.modules.outputs import _content_monitor as monitor_module
-from simcore_service_dynamic_sidecar.modules.outputs._content_monitor import (
+from simcore_service_dynamic_sidecar.modules.outputs._content_interface import (
+    EMPTY_PORT_FINGERPRINT,
     ContentCheckResult,
-    PortContentMonitor,
     StabilityOutcome,
 )
+from simcore_service_dynamic_sidecar.modules.outputs._content_monitor import PortContentMonitor
 from simcore_service_dynamic_sidecar.modules.outputs._upload_trust import PortUploadTrust
 from tenacity.asyncio import AsyncRetrying
 from tenacity.retry import retry_if_exception_type
@@ -496,7 +497,7 @@ async def test_missing_port_directory_scans_as_empty_content(
     result = await monitor.check_now()
 
     assert result.outcome is StabilityOutcome.STABLE
-    assert result.fingerprint == monitor_module.EMPTY_PORT_FINGERPRINT
+    assert result.fingerprint == EMPTY_PORT_FINGERPRINT
 
 
 async def test_deleting_the_port_directory_reports_empty_content(
@@ -510,7 +511,7 @@ async def test_deleting_the_port_directory_reports_empty_content(
     result = await monitor.check_now()
 
     assert result.outcome is StabilityOutcome.STABLE
-    assert result.fingerprint == monitor_module.EMPTY_PORT_FINGERPRINT
+    assert result.fingerprint == EMPTY_PORT_FINGERPRINT
     assert upload_trust.is_certified(result.fingerprint) is False
 
 
