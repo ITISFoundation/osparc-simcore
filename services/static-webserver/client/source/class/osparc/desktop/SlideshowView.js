@@ -273,6 +273,8 @@ qx.Class.define("osparc.desktop.SlideshowView", {
             if (this.__mainView.getChildren().includes(this.__nodeView)) {
               this.__mainView.remove(this.__nodeView);
             }
+            // release the listeners the view registered on the study's nodes
+            this.__nodeView.destroy();
           }
           this.__mainView.addAt(view, 1, {
             flex: 1
@@ -306,6 +308,7 @@ qx.Class.define("osparc.desktop.SlideshowView", {
         }
       } else if (this.__nodeView) {
         this.__mainView.remove(this.__nodeView);
+        this.__nodeView.destroy();
       }
       this.getStudy().getUi().setCurrentNodeId(nodeId);
     },
