@@ -54,6 +54,8 @@ from pytest_simcore.helpers.webserver_parametrizations import (
     MockedStorageSubsystem,
     standard_role_response,
 )
+from pytest_simcore.helpers.webserver_projects import NewProject
+from pytest_simcore.helpers.webserver_users import NewUser, UserInfoDict
 from servicelib.aiohttp import status
 from settings_library.rabbit import RabbitSettings
 from settings_library.redis import RedisSettings
@@ -995,6 +997,8 @@ async def test_stop_node(
         ):
             with attempt:
                 mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].assert_called_once()
+                stop_call = mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].call_args
+                assert stop_call.kwargs["dynamic_service_stop"].save_state is (user_role != UserRole.GUEST)
     else:
         with suppress(RetryError):
             async for attempt in AsyncRetrying(
@@ -1091,3 +1095,216 @@ async def test_read_project_nodes_previews(
         )
 
         assert _ProjectNodePreview.model_validate(data) == node_preview
+
+
+@pytest.mark.parametrize("router_name", ["stop_node", "restart_node", "retrieve_node"])
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_node_lifecycle_routes_of_foreign_project_are_forbidden(
+    router_name: str,
+    user_role: UserRole,
+    logged_user: UserInfoDict,
+    client: TestClient,
+    faker: Faker,
+    osparc_product_name: str,
+    tests_data_dir: Path,
+    mocked_dynamic_services_interface: dict[str, mock.MagicMock],
+    mocker: MockerFixture,
+):
+    retrieve_inputs = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.retrieve_inputs", autospec=True, return_value={}
+    )
+    restart_user_services = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.restart_user_services", autospec=True, return_value=None
+    )
+
+    assert client.app
+    async with (
+        NewUser({}, client.app) as other_user,
+        NewProject(
+            {"name": "foreign-project"},
+            client.app,
+            user_id=other_user["id"],
+            product_name=osparc_product_name,
+            tests_data_dir=tests_data_dir,
+        ) as other_project,
+    ):
+        url = client.app.router[router_name].url_for(project_id=other_project["uuid"], node_id=faker.uuid4())
+        response = await client.post(f"{url}", json={})
+        await assert_status(response, status.HTTP_403_FORBIDDEN)
+
+    mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].assert_not_called()
+    restart_user_services.assert_not_called()
+    retrieve_inputs.assert_not_called()
+
+
+@pytest.mark.parametrize("router_name", ["stop_node", "restart_node", "retrieve_node"])
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_node_lifecycle_routes_forbidden_for_read_only_project_member(
+    router_name: str,
+    user_role: UserRole,
+    logged_user: UserInfoDict,
+    client: TestClient,
+    osparc_product_name: str,
+    tests_data_dir: Path,
+    mocked_dynamic_services_interface: dict[str, mock.MagicMock],
+    mocker: MockerFixture,
+):
+    retrieve_inputs = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.retrieve_inputs", autospec=True, return_value={}
+    )
+    restart_user_services = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.restart_user_services", autospec=True, return_value=None
+    )
+
+    assert client.app
+    async with (
+        NewUser({}, client.app) as other_user,
+        NewProject(
+            {
+                "name": "read-only-shared-project",
+                "access_rights": {f"{logged_user['primary_gid']}": {"read": True, "write": False, "delete": False}},
+            },
+            client.app,
+            user_id=other_user["id"],
+            product_name=osparc_product_name,
+            tests_data_dir=tests_data_dir,
+        ) as other_project,
+    ):
+        node_id = next(iter(other_project["workbench"]))
+        url = client.app.router[router_name].url_for(project_id=other_project["uuid"], node_id=node_id)
+        response = await client.post(f"{url}", json={})
+        await assert_status(response, status.HTTP_403_FORBIDDEN)
+
+    mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].assert_not_called()
+    restart_user_services.assert_not_called()
+    retrieve_inputs.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "router_name,expected_status",
+    [
+        ("stop_node", status.HTTP_202_ACCEPTED),
+        ("restart_node", status.HTTP_204_NO_CONTENT),
+        ("retrieve_node", status.HTTP_200_OK),
+    ],
+)
+@pytest.mark.parametrize("user_role", [UserRole.GUEST, UserRole.USER])
+async def test_node_lifecycle_routes_allowed_for_project_owner(
+    router_name: str,
+    expected_status: HTTPStatus,
+    user_role: UserRole,
+    client: TestClient,
+    user_project: ProjectDict,
+    mocked_dynamic_services_interface: dict[str, mock.MagicMock],
+    mocker: MockerFixture,
+):
+    restart_user_services = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.restart_user_services", autospec=True, return_value=None
+    )
+    retrieve_inputs = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.retrieve_inputs", autospec=True, return_value={}
+    )
+
+    assert client.app
+    node_id = next(iter(user_project["workbench"]))
+    url = client.app.router[router_name].url_for(project_id=user_project["uuid"], node_id=node_id)
+    response = await client.post(f"{url}", json={})
+    await assert_status(response, expected_status)
+
+    if router_name == "stop_node":
+        async for attempt in AsyncRetrying(
+            wait=wait_fixed(0.1),
+            stop=stop_after_delay(5),
+            retry=retry_if_exception_type(AssertionError),
+            reraise=True,
+        ):
+            with attempt:
+                mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].assert_called_once()
+    elif router_name == "restart_node":
+        restart_user_services.assert_called_once_with(client.app, node_id=UUID(node_id))
+    else:
+        retrieve_inputs.assert_called_once_with(client.app, UUID(node_id), [])
+
+
+@pytest.mark.parametrize("router_name", ["start_node", "stop_node", "restart_node", "retrieve_node"])
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_node_lifecycle_routes_raise_if_called_with_node_not_in_project(
+    router_name: str,
+    user_role: UserRole,
+    client: TestClient,
+    user_project: ProjectDict,
+    faker: Faker,
+    mocked_dynamic_services_interface: dict[str, mock.MagicMock],
+    mocker: MockerFixture,
+):
+    retrieve_inputs = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.retrieve_inputs", autospec=True, return_value={}
+    )
+    restart_user_services = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.restart_user_services", autospec=True, return_value=None
+    )
+
+    assert client.app
+    url = client.app.router[router_name].url_for(project_id=user_project["uuid"], node_id=faker.uuid4())
+    response = await client.post(f"{url}", json={})
+    await assert_status(response, status.HTTP_404_NOT_FOUND)
+
+    mocked_dynamic_services_interface["dynamic_scheduler.api.run_dynamic_service"].assert_not_called()
+    mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].assert_not_called()
+    restart_user_services.assert_not_called()
+    retrieve_inputs.assert_not_called()
+
+
+@pytest.mark.parametrize("router_name", ["start_node", "stop_node", "restart_node", "retrieve_node"])
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_node_lifecycle_routes_raise_if_called_with_node_from_another_project(
+    router_name: str,
+    user_role: UserRole,
+    client: TestClient,
+    user_project: ProjectDict,
+    faker: Faker,
+    osparc_product_name: str,
+    tests_data_dir: Path,
+    mocked_dynamic_services_interface: dict[str, mock.MagicMock],
+    mocker: MockerFixture,
+):
+    retrieve_inputs = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.retrieve_inputs", autospec=True, return_value={}
+    )
+    restart_user_services = mocker.patch(
+        "simcore_service_webserver.dynamic_scheduler.api.restart_user_services", autospec=True, return_value=None
+    )
+
+    assert client.app
+    other_node_id = faker.uuid4()
+    async with (
+        NewUser({}, client.app) as other_user,
+        NewProject(
+            {
+                "name": "other-project",
+                "workbench": {
+                    other_node_id: {
+                        "key": "simcore/services/dynamic/other-project-service",
+                        "version": "1.0.0",
+                        "label": "other-project-node",
+                    }
+                },
+            },
+            client.app,
+            user_id=other_user["id"],
+            product_name=osparc_product_name,
+            tests_data_dir=tests_data_dir,
+        ) as other_project,
+    ):
+        # the node exists but belongs to another project: a membership check that
+        # ignored project_id would let it through and dispatch to that other service
+        node_id = next(iter(other_project["workbench"]))
+        assert node_id == other_node_id
+        url = client.app.router[router_name].url_for(project_id=user_project["uuid"], node_id=node_id)
+        response = await client.post(f"{url}", json={})
+        await assert_status(response, status.HTTP_404_NOT_FOUND)
+
+    mocked_dynamic_services_interface["dynamic_scheduler.api.run_dynamic_service"].assert_not_called()
+    mocked_dynamic_services_interface["dynamic_scheduler.api.stop_dynamic_service"].assert_not_called()
+    restart_user_services.assert_not_called()
+    retrieve_inputs.assert_not_called()
