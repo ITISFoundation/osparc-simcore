@@ -175,6 +175,8 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
             max_workers=HASH_EXECUTOR_MAX_WORKERS, thread_name_prefix="outputs_content"
         )
         self._port_watches: dict[str, _PortWatch] = {}
+        # port keys whose upload was scheduled by a finished quiet check, not by an explicit save
+        self._quiet_decided_port_keys: set[str] = set()
         self._task_uploading: Task | None = None
         self._task_uploading_followup: Task | None = None
         self._task_scheduler_worker: Task | None = None
@@ -233,6 +235,7 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
                 "port %s: new content while an upload is in flight, the post-upload check picks it up", port_key
             )
             return
+        self._quiet_decided_port_keys.add(port_key)
         _logger.info("port %s: quiet content differs from the last upload, scheduling upload", port_key)
 
     async def _uploading_task_start(self) -> None:
@@ -380,9 +383,21 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
             await self._port_key_tracker.move_all_uploading_to_pending()
 
         # pending port keys carry a finished decision (quiet check or save path): schedule them
-        schedulable_port_keys = await self._port_key_tracker.get_pending()
+        schedulable_port_keys = set(await self._port_key_tracker.get_pending())
+        stale_port_keys = {
+            port_key
+            for port_key in schedulable_port_keys & self._quiet_decided_port_keys
+            if (watch := self._port_watches.get(port_key)) is not None and watch.monitor.has_pending_work()
+        }
+        if stale_port_keys:
+            # a newer filesystem event re-armed the quiet check: its decision supersedes this request
+            await self._port_key_tracker.remove_pending(*stale_port_keys)
+            self._quiet_decided_port_keys -= stale_port_keys
+            schedulable_port_keys -= stale_port_keys
+
         if schedulable_port_keys and await self._port_key_tracker.can_schedule_ports_to_upload():
             await self._port_key_tracker.move_to_uploading(*sorted(schedulable_port_keys))
+            self._quiet_decided_port_keys -= schedulable_port_keys
 
             await self._uploading_task_start()
 
@@ -410,6 +425,8 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
 
     async def port_key_content_changed(self, port_key: str) -> None:
         """schedules `port_key` for upload on the next tick; no check is performed here"""
+        # an explicit save request stays dispatchable while a quiet check runs
+        self._quiet_decided_port_keys.discard(port_key)
         await self._port_key_tracker.add_pending(port_key)
 
     async def wait_for_all_uploads_to_finish(self) -> None:

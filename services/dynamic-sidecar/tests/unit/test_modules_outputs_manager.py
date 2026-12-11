@@ -46,7 +46,6 @@ from simcore_service_dynamic_sidecar.modules.outputs._manager import (
     OutputsManager,
     UploadPortsFailedError,
     _cancel_task_warning_on_timeout,
-    _PortKeyTracker,
     configure_outputs_manager,
 )
 from simcore_service_dynamic_sidecar.modules.outputs._upload_trust import PortUploadTrust
@@ -175,11 +174,6 @@ def mock_upload_outputs_raises_error(
     return error_toggle
 
 
-@pytest.fixture(params=[1, 4, 10])
-def port_keys(request: pytest.FixtureRequest) -> list[str]:
-    return [f"port_{i}" for i in range(request.param)]
-
-
 @pytest.fixture
 def outputs_path(tmp_path: Path) -> Path:
     return tmp_path
@@ -200,18 +194,6 @@ def _assert_ports_uploaded(
     uploaded_port_keys = _uploaded_port_keys(mock_upload_outputs)
     assert len(mock_upload_outputs.call_args_list) > 0
     assert set(uploaded_port_keys) == set(port_keys) | set(non_file_type_port_keys)
-
-
-@pytest.fixture
-def port_key_tracker() -> _PortKeyTracker:
-    return _PortKeyTracker()
-
-
-@pytest.fixture
-async def port_key_tracker_with_ports(port_key_tracker: _PortKeyTracker, port_keys: list[str]) -> _PortKeyTracker:
-    for port_key in port_keys:
-        await port_key_tracker.add_pending(port_key)
-    return port_key_tracker
 
 
 @pytest.fixture(
@@ -613,6 +595,113 @@ async def test_deleting_the_directory_during_the_put_still_clears_the_remote(
             assert watch.trust.is_certified(EMPTY_PORT_FINGERPRINT), "the empty clear was never certified"
 
 
+async def test_port_from_a_failed_batch_is_cleared_by_a_later_empty_scan(
+    mock_upload_outputs_raises_error: ToggleErrorRaising,
+    outputs_manager: OutputsManager,
+    port_keys: list[str],
+    outputs_path: Path,
+):
+    """a failed batch may have stored bytes: a later stable empty scan must be allowed to clear them"""
+    port_key = port_keys[0]
+    port_dir = outputs_path / port_key
+    port_dir.mkdir()
+    (port_dir / "f.dat").write_bytes(b"content the failing batch may have stored")
+
+    await outputs_manager.port_key_content_changed(port_key)
+    with pytest.raises(UploadPortsFailedError):
+        await outputs_manager.wait_for_all_uploads_to_finish()
+
+    shutil.rmtree(port_dir)
+    mock_upload_outputs_raises_error.stop_raising_errors()
+    outputs_manager.on_port_key_change(port_key)
+
+    # the port settled empty and the failed PUT counts as stored content: the clear runs
+    async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
+        with attempt:
+            assert port_key in mock_upload_outputs_raises_error.successful_port_keys
+
+
+async def test_reverted_content_after_a_failed_replacement_upload_is_uploaded_again(
+    mock_upload_outputs_raises_error: ToggleErrorRaising,
+    outputs_manager: OutputsManager,
+    port_keys: list[str],
+    outputs_path: Path,
+):
+    """starting a replacement upload voids the previous certification, even when that upload fails"""
+    port_key = port_keys[0]
+    port_dir = outputs_path / port_key
+    v1 = b"v1 certified by the first upload"
+    v2 = b"v2 shipped by the failing replacement upload"
+
+    mock_upload_outputs_raises_error.stop_raising_errors()
+    _write_port_content(port_dir, v1)
+    outputs_manager.on_port_key_change(port_key)
+
+    watch = outputs_manager._get_port_watch(port_key)  # noqa: SLF001
+    assert watch is not None
+    async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
+        with attempt:
+            assert watch.trust._uploaded_fingerprint is not None  # noqa: SLF001
+
+    mock_upload_outputs_raises_error._raise_errors = True  # noqa: SLF001
+    _write_port_content(port_dir, v2)
+    outputs_manager.on_port_key_change(port_key)
+
+    async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
+        with attempt:
+            assert mock_upload_outputs_raises_error.mock.call_count >= 2  # the replacement PUT started
+
+    _write_port_content(port_dir, v1)
+    mock_upload_outputs_raises_error.stop_raising_errors()
+    uploads_before = mock_upload_outputs_raises_error.mock.call_count
+
+    await outputs_manager.wait_for_all_uploads_to_finish()
+
+    assert mock_upload_outputs_raises_error.mock.call_count > uploads_before
+
+
+async def test_pending_background_upload_is_dropped_when_a_newer_event_restarts_the_check(
+    pausable_upload: PausableUpload,
+    outputs_manager: OutputsManager,
+    outputs_path: Path,
+    port_keys: list[str],
+):
+    """a quiet-proven request must not outlive a newer filesystem event on the same port"""
+    if len(port_keys) < 2:
+        pytest.skip("needs one blocked and one quiet port")
+    blocked_key, late_key = port_keys[0], port_keys[1]
+
+    _write_port_content(outputs_path / blocked_key, b"blocked while this upload waits")
+    outputs_manager.on_port_key_change(blocked_key)
+    await asyncio.wait_for(pausable_upload.started.wait(), timeout=10)
+
+    _write_port_content(outputs_path / late_key, b"a1")
+    outputs_manager.on_port_key_change(late_key)
+    await asyncio.sleep(_SHORT_QUIET_S * 2)  # the quiet check schedules the port as pending
+
+    _write_port_content(outputs_path / late_key, b"a2 final content")
+    outputs_manager.on_port_key_change(late_key)  # a newer event re-arms the quiet check
+
+    pausable_upload.release.set()
+    await asyncio.sleep(_SHORT_QUIET_S * 0.6)  # less than a new quiet period since the last write
+    uploaded = [uploaded_key for call in pausable_upload.calls for uploaded_key in call]
+    assert late_key not in uploaded  # the stale request must not be dispatched
+
+    watch = outputs_manager._get_port_watch(blocked_key)  # noqa: SLF001
+    assert watch is not None
+    async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
+        with attempt:
+            assert watch.trust._uploaded_fingerprint is not None  # noqa: SLF001
+
+    async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
+        with attempt:
+            assert pausable_upload.calls.count([late_key]) == 1  # uploaded after a new quiet period
+
+    await outputs_manager.wait_for_all_uploads_to_finish()
+    assert pausable_upload.calls.count([late_key]) == 1
+    assert pausable_upload.calls.count([blocked_key]) == 1
+
+
 async def test_safety_sweep_finds_a_port_that_never_delivered_an_event(
     with_short_sweep: None,
     mock_upload_outputs: AsyncMock,
@@ -660,105 +749,6 @@ async def test_save_uploads_while_output_io_is_disabled(
     await outputs_manager.port_key_content_changed(port_keys[0])
     await outputs_manager.wait_for_all_uploads_to_finish()
     assert port_keys[0] in _uploaded_port_keys(mock_upload_outputs)
-
-
-async def test_port_key_tracker_add_pending(port_key_tracker: _PortKeyTracker, port_keys: list[str]):
-    for key in port_keys:
-        await port_key_tracker.add_pending(key)
-        assert key in port_key_tracker._pending_port_keys  # noqa: SLF001
-    for key in port_keys:
-        assert key not in port_key_tracker._uploading_port_keys  # noqa: SLF001
-
-
-async def test_port_key_tracker_add_pending_unless_uploading(port_key_tracker: _PortKeyTracker):
-    assert await port_key_tracker.add_pending_unless_uploading("port_a") is True
-    assert "port_a" in port_key_tracker._pending_port_keys  # noqa: SLF001
-
-    await port_key_tracker.move_all_ports_to_uploading()
-
-    # the port is uploading: the schedule request is refused inside the same lock
-    assert await port_key_tracker.add_pending_unless_uploading("port_a") is False
-    assert "port_a" not in port_key_tracker._pending_port_keys  # noqa: SLF001
-
-
-async def test_port_key_tracker_are_pending_ports_uploading(
-    port_key_tracker_with_ports: _PortKeyTracker, port_keys: list[str]
-):
-    await port_key_tracker_with_ports.move_all_ports_to_uploading()
-
-    assert await port_key_tracker_with_ports.are_pending_ports_uploading() is False
-
-    for port_key in port_keys:
-        await port_key_tracker_with_ports.add_pending(port_key)
-    assert await port_key_tracker_with_ports.are_pending_ports_uploading() is True
-
-
-async def test_port_key_tracker_can_schedule_ports_to_upload(
-    port_key_tracker_with_ports: _PortKeyTracker,
-):
-    assert await port_key_tracker_with_ports.can_schedule_ports_to_upload() is True
-
-    await port_key_tracker_with_ports.move_all_ports_to_uploading()
-
-    assert await port_key_tracker_with_ports.can_schedule_ports_to_upload() is False
-
-
-async def test_port_key_tracker_move_all_ports_to_uploading(
-    port_key_tracker_with_ports: _PortKeyTracker,
-):
-    previous_pending = set(port_key_tracker_with_ports._pending_port_keys)  # noqa: SLF001
-    assert len(port_key_tracker_with_ports._uploading_port_keys) == 0  # noqa: SLF001
-    await port_key_tracker_with_ports.move_all_ports_to_uploading()
-    assert len(port_key_tracker_with_ports._pending_port_keys) == 0  # noqa: SLF001
-    assert port_key_tracker_with_ports._uploading_port_keys == previous_pending  # noqa: SLF001
-
-
-async def test_port_key_tracker_move_all_uploading_to_pending(
-    port_key_tracker_with_ports: _PortKeyTracker,
-):
-    initial_pending = set(port_key_tracker_with_ports._pending_port_keys)  # noqa: SLF001
-    initial_uploading = set(port_key_tracker_with_ports._uploading_port_keys)  # noqa: SLF001
-
-    assert len(port_key_tracker_with_ports._uploading_port_keys) == 0  # noqa: SLF001
-    await port_key_tracker_with_ports.move_all_uploading_to_pending()
-    assert port_key_tracker_with_ports._pending_port_keys == initial_pending  # noqa: SLF001
-    assert port_key_tracker_with_ports._uploading_port_keys == initial_uploading  # noqa: SLF001
-
-    assert len(port_key_tracker_with_ports._uploading_port_keys) == 0  # noqa: SLF001
-    await port_key_tracker_with_ports.move_all_ports_to_uploading()
-    await port_key_tracker_with_ports.move_all_uploading_to_pending()
-    assert port_key_tracker_with_ports._pending_port_keys == initial_pending  # noqa: SLF001
-    assert port_key_tracker_with_ports._uploading_port_keys == initial_uploading  # noqa: SLF001
-
-
-async def test_port_key_tracker_remove_all_uploading(
-    port_key_tracker_with_ports: _PortKeyTracker,
-):
-    initial_pending = set(port_key_tracker_with_ports._pending_port_keys)  # noqa: SLF001
-    initial_uploading = set(port_key_tracker_with_ports._uploading_port_keys)  # noqa: SLF001
-
-    assert len(initial_uploading) == 0
-    await port_key_tracker_with_ports.move_all_ports_to_uploading()
-    assert len(initial_pending) == len(port_key_tracker_with_ports._uploading_port_keys)  # noqa: SLF001
-
-    await port_key_tracker_with_ports.remove_all_uploading()
-    assert len(port_key_tracker_with_ports._uploading_port_keys) == 0  # noqa: SLF001
-
-
-async def test_port_key_tracker_workflow(port_key_tracker: _PortKeyTracker, port_keys: list[str]):
-    for port_key in port_keys:
-        await port_key_tracker.add_pending(port_key)
-
-    assert await port_key_tracker.are_pending_ports_uploading() is False
-
-    assert await port_key_tracker.can_schedule_ports_to_upload() is True
-    await port_key_tracker.move_all_ports_to_uploading()
-    expected_uploading = set(port_key_tracker._uploading_port_keys)  # noqa: SLF001
-    assert len(expected_uploading) > 0
-
-    assert await port_key_tracker.can_schedule_ports_to_upload() is False
-
-    assert set(await port_key_tracker.get_uploading()) == expected_uploading
 
 
 async def test_regression_io_log_redirect_cb(

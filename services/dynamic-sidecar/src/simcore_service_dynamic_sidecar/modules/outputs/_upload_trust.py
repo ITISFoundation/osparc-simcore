@@ -32,21 +32,23 @@ class PortUploadTrust:
         return fingerprint is not None and self._uploaded_fingerprint == fingerprint
 
     def note_upload_started(self, fingerprint: Fingerprint) -> None:
-        """Records the fingerprint the upload is sending, verified after the PUT."""
+        """Records the fingerprint the PUT is about to send and voids the previous certification"""
         self._upload_candidate = fingerprint
+        self._uploaded_fingerprint = None  # only a verified unchanged upload certifies again
+        self._stored_content = True  # a PUT may store bytes even if it later fails
 
     def note_upload_uncertified(self) -> None:
-        """Clears the certification of an unidentified PUT: its content stays eligible."""
+        """Clears the certification of an unidentified PUT: its content stays eligible"""
         self._upload_candidate = None
         self._uploaded_fingerprint = None
+        self._stored_content = True  # a PUT may store bytes even when no scan identified them
 
     def has_stored_content(self) -> bool:
-        """True once any PUT for this port completed in this process; survives certification invalidation"""
+        """True once a PUT for this port started in this process; survives certification invalidation"""
         return self._stored_content
 
     async def verify_upload_completed(self) -> bool:
         """Rescans after a successful PUT; records the content as certified unless it changed"""
-        self._stored_content = True  # called only for PUTs that completed without error
         fingerprint = await self.monitor.rescan()
         unchanged = fingerprint is not None and fingerprint == self._upload_candidate
         if unchanged:

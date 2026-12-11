@@ -51,6 +51,11 @@ def with_disable_quiet_delay(mocker: MockerFixture) -> None:
     mocker.patch.object(_content_monitor, "_NO_EVENTS_COOLDOWN", timedelta(0))
 
 
+@pytest.fixture(params=[1, 4, 10])
+def port_keys(request: pytest.FixtureRequest) -> list[str]:
+    return [f"port_{i}" for i in range(request.param)]
+
+
 @pytest.fixture
 def mock_outputs_labels() -> dict[str, ServiceOutput]:
     return {
