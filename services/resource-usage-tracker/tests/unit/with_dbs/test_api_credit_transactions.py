@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator, Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any, Final
 
 import httpx2
 import pytest
@@ -18,6 +19,8 @@ from models_library.resource_tracker import (
     CreditTransactionStatus,
     ServiceRunStatus,
 )
+from models_library.users import UserID
+from models_library.wallets import WalletID
 from pytest_simcore.helpers.postgres_products import insert_and_get_product_lifespan
 from servicelib.rabbitmq import RabbitMQClient, RabbitMQRPCClient
 from servicelib.rabbitmq.rpc_interfaces.resource_usage_tracker import (
@@ -60,7 +63,7 @@ def resource_tracker_credit_transactions_db(
         con.execute(resource_tracker_credit_transactions.delete())
 
 
-_WALLET_ID = 1
+_WALLET_ID: Final[WalletID] = WalletID(1)
 
 
 async def test_credit_transactions_workflow(
@@ -141,14 +144,15 @@ async def test_credit_transactions_workflow(
     assert output.available_osparc_credits == _expected_credits
 
 
-_USER_ID_1 = 1
-_USER_ID_2 = 2
+_USER_ID_1: Final[UserID] = UserID(1)
+_USER_ID_2: Final[UserID] = UserID(2)
 _SERVICE_RUN_ID_1 = "1"
 _SERVICE_RUN_ID_2 = "2"
 _SERVICE_RUN_ID_3 = "3"
 _SERVICE_RUN_ID_4 = "4"
-_WALLET_ID_FOR_PAYING_DEBT__NOT_ENOUGH_CREDITS = 2
-_WALLET_ID_FOR_PAYING_DEBT__ENOUGH_CREDITS = 3
+_SERVICE_RUN_ID_OTHER_PROJECT: Final[str] = "5"
+_WALLET_ID_FOR_PAYING_DEBT__NOT_ENOUGH_CREDITS: Final[WalletID] = WalletID(2)
+_WALLET_ID_FOR_PAYING_DEBT__ENOUGH_CREDITS: Final[WalletID] = WalletID(3)
 
 
 @pytest.fixture()
@@ -341,7 +345,7 @@ async def test_pay_project_debt(
     assert output.available_osparc_credits == -100
     _project_debt_amount = output.available_osparc_credits
 
-    # We test situation when new and current wallet transaction amount are not setup properly by the client (ex. webserver)
+    # The client (ex. web-server) did not setup the wallet transaction amounts properly
     new_wallet_transaction = CreditTransactionCreateBody(
         product_name=product_name,
         wallet_id=_WALLET_ID_FOR_PAYING_DEBT__NOT_ENOUGH_CREDITS,
@@ -349,7 +353,7 @@ async def test_pay_project_debt(
         user_id=_USER_ID_1,
         user_email=faker.email(),
         osparc_credits=_project_debt_amount - 50,  # <-- Negative number
-        payment_transaction_id=f"Payment transaction from wallet {_WALLET_ID} to wallet {_WALLET_ID_FOR_PAYING_DEBT__NOT_ENOUGH_CREDITS}",
+        payment_transaction_id=f"wallet {_WALLET_ID} to wallet {_WALLET_ID_FOR_PAYING_DEBT__NOT_ENOUGH_CREDITS}",
         created_at=datetime.now(UTC),
     )
     current_wallet_transaction = CreditTransactionCreateBody(
@@ -359,7 +363,7 @@ async def test_pay_project_debt(
         user_id=_USER_ID_1,
         user_email=faker.email(),
         osparc_credits=-_project_debt_amount,  # <-- Positive number
-        payment_transaction_id=f"Payment transaction from wallet {_WALLET_ID_FOR_PAYING_DEBT__NOT_ENOUGH_CREDITS} to wallet {_WALLET_ID}",
+        payment_transaction_id=f"wallet {_WALLET_ID_FOR_PAYING_DEBT__NOT_ENOUGH_CREDITS} to wallet {_WALLET_ID}",
         created_at=datetime.now(UTC),
     )
 
@@ -379,7 +383,7 @@ async def test_pay_project_debt(
         user_id=_USER_ID_1,
         user_email="test@test.com",
         osparc_credits=_project_debt_amount,  # <-- Negative number
-        payment_transaction_id=f"Payment transaction from wallet {_WALLET_ID} to wallet {_WALLET_ID_FOR_PAYING_DEBT__NOT_ENOUGH_CREDITS}",
+        payment_transaction_id=f"wallet {_WALLET_ID} to wallet {_WALLET_ID_FOR_PAYING_DEBT__NOT_ENOUGH_CREDITS}",
         created_at=datetime.now(UTC),
     )
     current_wallet_transaction = CreditTransactionCreateBody(
@@ -389,7 +393,7 @@ async def test_pay_project_debt(
         user_id=_USER_ID_1,
         user_email="test@test.com",
         osparc_credits=-_project_debt_amount,  # <-- Positive number
-        payment_transaction_id=f"Payment transaction from wallet {_WALLET_ID_FOR_PAYING_DEBT__NOT_ENOUGH_CREDITS} to wallet {_WALLET_ID}",
+        payment_transaction_id=f"wallet {_WALLET_ID_FOR_PAYING_DEBT__NOT_ENOUGH_CREDITS} to wallet {_WALLET_ID}",
         created_at=datetime.now(UTC),
     )
 
@@ -409,7 +413,7 @@ async def test_pay_project_debt(
         user_id=_USER_ID_1,
         user_email="test@test.com",
         osparc_credits=_project_debt_amount,  # <-- Negative number
-        payment_transaction_id=f"Payment transaction from wallet {_WALLET_ID} to wallet {_WALLET_ID_FOR_PAYING_DEBT__ENOUGH_CREDITS}",
+        payment_transaction_id=f"wallet {_WALLET_ID} to wallet {_WALLET_ID_FOR_PAYING_DEBT__ENOUGH_CREDITS}",
         created_at=datetime.now(UTC),
     )
     current_wallet_transaction = CreditTransactionCreateBody(
@@ -419,7 +423,7 @@ async def test_pay_project_debt(
         user_id=_USER_ID_1,
         user_email="test@test.com",
         osparc_credits=-_project_debt_amount,  # <-- Positive number
-        payment_transaction_id=f"Payment transaction from wallet {_WALLET_ID_FOR_PAYING_DEBT__ENOUGH_CREDITS} to wallet {_WALLET_ID}",
+        payment_transaction_id=f"wallet {_WALLET_ID_FOR_PAYING_DEBT__ENOUGH_CREDITS} to wallet {_WALLET_ID}",
         created_at=datetime.now(UTC),
     )
 
@@ -464,6 +468,122 @@ async def test_pay_project_debt(
         == total_wallet_credits_for_wallet_in_debt_in_beginning.available_osparc_credits
         + 100  # <-- 100 was added to the original wallet
     )
+
+
+async def test_pay_project_debt_does_not_change_debt_of_other_projects_in_same_wallet(
+    mocked_redis_server: None,
+    resource_tracker_setup_db: None,
+    sqlalchemy_async_engine: AsyncEngine,
+    rpc_client: RabbitMQRPCClient,
+    project_id: ProjectID,
+    product_name: ProductName,
+    faker: Faker,
+    random_resource_tracker_service_run: Callable[..., dict[str, Any]],
+    random_resource_tracker_credit_transactions: Callable[..., dict[str, Any]],
+):
+    # a second project of the same wallet is also in DEBT
+    other_project_id = ProjectID(faker.uuid4())
+    async with sqlalchemy_async_engine.begin() as conn:
+        await conn.execute(
+            resource_tracker_service_runs.insert().values(
+                random_resource_tracker_service_run(
+                    user_id=_USER_ID_1,
+                    service_run_id=_SERVICE_RUN_ID_OTHER_PROJECT,
+                    product_name=product_name,
+                    started_at=datetime.now(tz=UTC) - timedelta(hours=1),
+                    stopped_at=datetime.now(tz=UTC),
+                    project_id=f"{other_project_id}",  # NOTE: this UUID is stored as str
+                    service_run_status=ServiceRunStatus.SUCCESS,
+                    wallet_id=_WALLET_ID,
+                )
+            )
+        )
+        await conn.execute(
+            resource_tracker_credit_transactions.insert().values(
+                random_resource_tracker_credit_transactions(
+                    user_id=_USER_ID_1,
+                    osparc_credits=-40,
+                    service_run_id=_SERVICE_RUN_ID_OTHER_PROJECT,
+                    product_name=product_name,
+                    payment_transaction_id=None,
+                    transaction_status=CreditTransactionStatus.IN_DEBT,  # <-- IN DEBT
+                    transaction_classification=CreditClassification.DEDUCT_SERVICE_RUN,
+                    wallet_id=_WALLET_ID,
+                )
+            )
+        )
+
+    output = await credit_transactions.get_project_wallet_total_credits(
+        rpc_client,
+        product_name=product_name,
+        wallet_id=_WALLET_ID,
+        project_id=other_project_id,
+        transaction_status=CreditTransactionStatus.IN_DEBT,
+    )
+    assert isinstance(output, WalletTotalCredits)
+    assert output.available_osparc_credits == -40
+
+    output = await credit_transactions.get_project_wallet_total_credits(
+        rpc_client,
+        product_name=product_name,
+        wallet_id=_WALLET_ID,
+        project_id=project_id,
+        transaction_status=CreditTransactionStatus.IN_DEBT,
+    )
+    assert isinstance(output, WalletTotalCredits)
+    assert output.available_osparc_credits == -100
+    _project_debt_amount = output.available_osparc_credits
+
+    # pay the DEBT of `project_id` only
+    new_wallet_transaction = CreditTransactionCreateBody(
+        product_name=product_name,
+        wallet_id=_WALLET_ID_FOR_PAYING_DEBT__ENOUGH_CREDITS,
+        wallet_name="new wallet",
+        user_id=_USER_ID_1,
+        user_email="test@test.com",
+        osparc_credits=_project_debt_amount,  # <-- Negative number
+        payment_transaction_id=f"wallet {_WALLET_ID} to wallet {_WALLET_ID_FOR_PAYING_DEBT__ENOUGH_CREDITS}",
+        created_at=datetime.now(UTC),
+    )
+    current_wallet_transaction = CreditTransactionCreateBody(
+        product_name=product_name,
+        wallet_id=_WALLET_ID,
+        wallet_name="current wallet",
+        user_id=_USER_ID_1,
+        user_email="test@test.com",
+        osparc_credits=-_project_debt_amount,  # <-- Positive number
+        payment_transaction_id=f"wallet {_WALLET_ID_FOR_PAYING_DEBT__ENOUGH_CREDITS} to wallet {_WALLET_ID}",
+        created_at=datetime.now(UTC),
+    )
+
+    await credit_transactions.pay_project_debt(
+        rpc_client,
+        project_id=project_id,
+        current_wallet_transaction=current_wallet_transaction,
+        new_wallet_transaction=new_wallet_transaction,
+    )
+
+    # the paid project is not in the DEBT anymore
+    output = await credit_transactions.get_project_wallet_total_credits(
+        rpc_client,
+        product_name=product_name,
+        wallet_id=_WALLET_ID,
+        project_id=project_id,
+        transaction_status=CreditTransactionStatus.IN_DEBT,
+    )
+    assert isinstance(output, WalletTotalCredits)
+    assert output.available_osparc_credits == 0
+
+    # the other project of the same wallet is still in the DEBT, unpaid
+    output = await credit_transactions.get_project_wallet_total_credits(
+        rpc_client,
+        product_name=product_name,
+        wallet_id=_WALLET_ID,
+        project_id=other_project_id,
+        transaction_status=CreditTransactionStatus.IN_DEBT,
+    )
+    assert isinstance(output, WalletTotalCredits)
+    assert output.available_osparc_credits == -40
 
 
 async def test_list_service_runs_with_transaction_status_filter(

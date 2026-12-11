@@ -147,7 +147,13 @@ async def batch_update_credit_transaction_status_for_in_debt_transactions(
     )
 
     if project_id:
-        update_stmt = update_stmt.where(resource_tracker_service_runs.c.project_id == f"{project_id}")
+        # a transaction belongs to a project through its service run
+        project_service_run_ids = sa.select(resource_tracker_service_runs.c.service_run_id).where(
+            resource_tracker_service_runs.c.project_id == f"{project_id}"
+        )
+        update_stmt = update_stmt.where(
+            resource_tracker_credit_transactions.c.service_run_id.in_(project_service_run_ids)
+        )
     async with transaction_context(engine, connection) as conn:
         result = await conn.execute(update_stmt)
         # NOTE: see https://docs.sqlalchemy.org/en/20/tutorial/data_update.html#getting-affected-row-count-from-update-delete
