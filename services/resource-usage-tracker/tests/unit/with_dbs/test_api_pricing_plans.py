@@ -14,7 +14,11 @@ from unittest import mock
 import httpx2
 import pytest
 import sqlalchemy as sa
-from models_library.resource_tracker import UnitExtraInfoTier
+from models_library.resource_tracker import (
+    PricingPlanId,
+    PricingUnitId,
+    UnitExtraInfoTier,
+)
 from simcore_postgres_database.models.resource_tracker_pricing_plan_to_service import (
     resource_tracker_pricing_plan_to_service,
 )
@@ -47,6 +51,9 @@ _PRICING_UNIT_ID = 2
 _SERVICE_KEY_2 = "simcore/services/comp/itis/sleeper"
 _SERVICE_VERSION_2 = "2.10.1"
 _PRICING_PLAN_ID_2 = 2
+
+_UNKNOWN_PRICING_PLAN_ID = 99
+_UNKNOWN_PRICING_UNIT_ID = 99
 
 
 @pytest.fixture()
@@ -114,7 +121,7 @@ def resource_tracker_pricing_tables_db(postgres_db: sa.engine.Engine) -> Iterato
                 pricing_plan_key="isolve-thermal",
                 pricing_unit_id=2,
                 pricing_unit_name="M",
-                cost_per_unit=Decimal(15.6),
+                cost_per_unit=Decimal("15.6"),
                 valid_from=datetime.now(tz=UTC),
                 valid_to=None,
                 created=datetime.now(tz=UTC),
@@ -139,7 +146,7 @@ def resource_tracker_pricing_tables_db(postgres_db: sa.engine.Engine) -> Iterato
                 pricing_plan_key="isolve-thermal",
                 pricing_unit_id=3,
                 pricing_unit_name="L",
-                cost_per_unit=Decimal(17.7),
+                cost_per_unit=Decimal("17.7"),
                 valid_from=datetime.now(tz=UTC),
                 valid_to=datetime.now(tz=UTC),
                 created=datetime.now(tz=UTC),
@@ -153,7 +160,7 @@ def resource_tracker_pricing_tables_db(postgres_db: sa.engine.Engine) -> Iterato
                 pricing_plan_key="isolve-thermal",
                 pricing_unit_id=3,
                 pricing_unit_name="L",
-                cost_per_unit=Decimal(28.9),
+                cost_per_unit=Decimal("28.9"),
                 valid_from=datetime.now(tz=UTC),
                 valid_to=None,
                 created=datetime.now(tz=UTC),
@@ -272,5 +279,49 @@ async def test_get_default_pricing_plan_for_service(
 
     smaller_version = "1.0.0"
     url = URL(f"/v1/services/{_SERVICE_KEY_2}/{smaller_version}/pricing-plan")
+    response = await async_client.get(f"{url.with_query({'product_name': 'osparc'})}")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+async def test_get_pricing_plan_unit_with_unknown_combination_answers_not_found(
+    mocked_redis_server: None,
+    mocked_setup_rabbitmq: mock.Mock,
+    postgres_db: sa.engine.Engine,
+    active_pricing_plan_with_unit: tuple[PricingPlanId, PricingUnitId],
+    async_client: httpx2.AsyncClient,
+):
+    pricing_plan_id, pricing_unit_id = active_pricing_plan_with_unit
+
+    # the existing combination answers
+    url = URL(f"/v1/pricing-plans/{pricing_plan_id}/pricing-units/{pricing_unit_id}")
+    response = await async_client.get(f"{url.with_query({'product_name': 'osparc'})}")
+    assert response.status_code == status.HTTP_200_OK
+
+    # pricing unit does not exist in the pricing plan
+    url = URL(f"/v1/pricing-plans/{pricing_plan_id}/pricing-units/{_UNKNOWN_PRICING_UNIT_ID}")
+    response = await async_client.get(f"{url.with_query({'product_name': 'osparc'})}")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    # pricing plan does not exist
+    url = URL(f"/v1/pricing-plans/{_UNKNOWN_PRICING_PLAN_ID}/pricing-units/{pricing_unit_id}")
+    response = await async_client.get(f"{url.with_query({'product_name': 'osparc'})}")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    # pricing plan and pricing unit exist, but not in this product
+    url = URL(f"/v1/pricing-plans/{pricing_plan_id}/pricing-units/{pricing_unit_id}")
+    response = await async_client.get(f"{url.with_query({'product_name': 'unknown-product'})}")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+async def test_get_pricing_plan_unit_of_deactivated_plan_answers_not_found(
+    mocked_redis_server: None,
+    mocked_setup_rabbitmq: mock.Mock,
+    postgres_db: sa.engine.Engine,
+    deactivated_pricing_plan_with_unit: tuple[PricingPlanId, PricingUnitId],
+    async_client: httpx2.AsyncClient,
+):
+    pricing_plan_id, pricing_unit_id = deactivated_pricing_plan_with_unit
+
+    url = URL(f"/v1/pricing-plans/{pricing_plan_id}/pricing-units/{pricing_unit_id}")
     response = await async_client.get(f"{url.with_query({'product_name': 'osparc'})}")
     assert response.status_code == status.HTTP_404_NOT_FOUND

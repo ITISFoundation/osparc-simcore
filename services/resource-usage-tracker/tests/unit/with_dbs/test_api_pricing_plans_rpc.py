@@ -13,8 +13,10 @@ from models_library.api_schemas_resource_usage_tracker.pricing_plans import (
 from models_library.resource_tracker import (
     PricingPlanClassification,
     PricingPlanCreate,
+    PricingPlanId,
     PricingPlanUpdate,
     PricingUnitCostUpdate,
+    PricingUnitId,
     PricingUnitWithCostCreate,
     PricingUnitWithCostUpdate,
     SpecificInfo,
@@ -543,3 +545,51 @@ async def test_rpc_pricing_plans_with_units_workflow__for_licenses(
     assert len(result.pricing_units) == 2
     assert result.pricing_units[0].pricing_unit_id == _first_pricing_unit_id
     assert result.pricing_units[1].pricing_unit_id == _second_pricing_unit_id
+
+
+async def test_rpc_update_and_create_pricing_unit_on_deactivated_plan(
+    mocked_redis_server: None,
+    resource_tracker_setup_db: None,
+    rpc_client: RabbitMQRPCClient,
+    deactivated_pricing_plan_with_unit: tuple[PricingPlanId, PricingUnitId],
+    faker: Faker,
+):
+    """Pricing units of a deactivated plan stay manageable by an admin. Only the units
+    a client can be billed on are restricted to active pricing plans."""
+    pricing_plan_id, pricing_unit_id = deactivated_pricing_plan_with_unit
+
+    result = await pricing_units.update_pricing_unit(
+        rpc_client,
+        product_name="osparc",
+        data=PricingUnitWithCostUpdate(
+            pricing_plan_id=pricing_plan_id,
+            pricing_unit_id=pricing_unit_id,
+            unit_name="DEACTIVATED",
+            unit_extra_info=UnitExtraInfoTier.model_config["json_schema_extra"]["examples"][0],
+            default=True,
+            specific_info=SpecificInfo(aws_ec2_instances=[]),
+            pricing_unit_cost_update=PricingUnitCostUpdate(
+                cost_per_unit=Decimal(8),
+                comment=faker.sentence(),
+            ),
+        ),
+    )
+    assert isinstance(result, RutPricingUnitGet)
+    assert result.current_cost_per_unit == Decimal(8)
+
+    result = await pricing_units.create_pricing_unit(
+        rpc_client,
+        product_name="osparc",
+        data=PricingUnitWithCostCreate(
+            pricing_plan_id=pricing_plan_id,
+            unit_name="SECOND",
+            unit_extra_info=UnitExtraInfoTier.model_config["json_schema_extra"]["examples"][0],
+            default=False,
+            specific_info=SpecificInfo(aws_ec2_instances=[]),
+            cost_per_unit=Decimal(9),
+            comment=faker.sentence(),
+        ),
+    )
+    assert isinstance(result, RutPricingUnitGet)
+    assert result.pricing_unit_id != pricing_unit_id
+    assert result.current_cost_per_unit == Decimal(9)
