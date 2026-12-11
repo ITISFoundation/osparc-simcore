@@ -156,7 +156,7 @@ async def test_quiet_period_restarts_on_late_events(
     port_directory: Path, hash_executor: ThreadPoolExecutor, on_stable_content: AsyncMock, mocker: MockerFixture
 ):
     # events arriving before the quiet period ends must postpone the check
-    mocker.patch.object(monitor_module, "_QUIET", _MOVING_QUIET)
+    mocker.patch.object(monitor_module, "_NO_EVENTS_COOLDOWN", _MOVING_QUIET)
     monitor = PortContentMonitor(
         port_key=_PORT_KEY,
         directory=port_directory,
@@ -259,7 +259,7 @@ async def test_stable_but_unrecorded_content_has_a_candidate(monitor: PortConten
 async def test_check_now_cancels_an_armed_check(
     monitor: PortContentMonitor, port_directory: Path, mocker: MockerFixture
 ):
-    mocker.patch.object(monitor_module, "_QUIET", _IDLE_QUIET)
+    mocker.patch.object(monitor_module, "_NO_EVENTS_COOLDOWN", _IDLE_QUIET)
     (port_directory / "a.dat").write_bytes(b"hello")
 
     monitor.record_filesystem_event()
@@ -273,7 +273,7 @@ async def test_cancelling_an_armed_check_stops_it_without_report(
     monitor: PortContentMonitor, on_stable_content: AsyncMock, port_directory: Path, mocker: MockerFixture
 ):
     # cancellation from outside must stop the check before any scan or report
-    mocker.patch.object(monitor_module, "_QUIET", _IDLE_QUIET)
+    mocker.patch.object(monitor_module, "_NO_EVENTS_COOLDOWN", _IDLE_QUIET)
     (port_directory / "a.dat").write_bytes(b"hello")
 
     monitor.record_filesystem_event()
@@ -293,7 +293,7 @@ async def test_check_now_propagates_cancellation_of_its_caller(
     monitor: PortContentMonitor, port_directory: Path, mocker: MockerFixture
 ):
     # a cancellation aimed at check_now must propagate, not end in the armed-check cleanup
-    mocker.patch.object(monitor_module, "_QUIET", _IDLE_QUIET)
+    mocker.patch.object(monitor_module, "_NO_EVENTS_COOLDOWN", _IDLE_QUIET)
     (port_directory / "a.dat").write_bytes(b"hello")
 
     monitor.record_filesystem_event()  # leaves an armed check for check_now to cancel
@@ -338,7 +338,7 @@ async def test_sweep_reports_drift_without_events(
 
 
 async def test_sweep_skips_armed_ports(monitor: PortContentMonitor, port_directory: Path, mocker: MockerFixture):
-    mocker.patch.object(monitor_module, "_QUIET", _IDLE_QUIET)
+    mocker.patch.object(monitor_module, "_NO_EVENTS_COOLDOWN", _IDLE_QUIET)
     (port_directory / "a.dat").write_bytes(b"hello")
 
     monitor.record_filesystem_event()

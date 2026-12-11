@@ -48,7 +48,7 @@ _COMMAND_DELIVERY_SETTLEMENT_S: Final[PositiveFloat] = 0.1
 
 @pytest.fixture
 def with_disable_quiet_delay(mocker: MockerFixture) -> None:
-    mocker.patch.object(_content_monitor, "_QUIET", timedelta(0))
+    mocker.patch.object(_content_monitor, "_NO_EVENTS_COOLDOWN", timedelta(0))
 
 
 @pytest.fixture

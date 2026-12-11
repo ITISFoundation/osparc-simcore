@@ -2,10 +2,9 @@ import asyncio
 import logging
 import os
 import time
-from asyncio import CancelledError, Future, Lock, Task, create_task, wait
+from asyncio import Future, Lock, Task, create_task
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
 from datetime import timedelta
 from functools import partial
 from typing import Annotated, Final, NamedTuple
@@ -32,8 +31,8 @@ from ...core.settings import ApplicationSettings
 from ...modules.notifications._notifications_ports import PortNotifier
 from ..nodeports import upload_outputs
 from ._content_monitor import (
-    DEFAULT_HASH_WORKERS,
     EMPTY_PORT_FINGERPRINT,
+    HASH_EXECUTOR_MAX_WORKERS,
     Fingerprint,
     PortContentMonitor,
     StabilityOutcome,
@@ -48,10 +47,14 @@ _SWEEP_INTERVAL: Final[
 ] = timedelta(minutes=1)
 
 
-async def _cancel_task(task: Task, task_cancellation_timeout_s: PositiveFloat) -> None:
-    task.cancel("cancelling task")
-    with suppress(CancelledError), log_catch(_logger, reraise=False):
-        await wait((task,), timeout=task_cancellation_timeout_s)
+async def _cancel_task_warning_on_timeout(task: Task, task_cancellation_timeout_s: PositiveFloat) -> None:
+    try:
+        await cancel_wait_task(task, max_delay=task_cancellation_timeout_s)
+    except TimeoutError:
+        # cancel_wait_task raises TimeoutError on timeout; a caller cancellation propagates
+        _logger.warning(
+            "task %s did not stop within %s s of cancellation", task.get_name(), task_cancellation_timeout_s
+        )
 
 
 def _log_unawaited_task_exception(future: Task[None]) -> None:
@@ -168,7 +171,9 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
         self.task_progress_cb = progress_cb
 
         self._port_key_tracker = _PortKeyTracker()
-        self._hash_executor = ThreadPoolExecutor(max_workers=DEFAULT_HASH_WORKERS, thread_name_prefix="outputs_content")
+        self._hash_executor = ThreadPoolExecutor(
+            max_workers=HASH_EXECUTOR_MAX_WORKERS, thread_name_prefix="outputs_content"
+        )
         self._port_watches: dict[str, _PortWatch] = {}
         self._task_uploading: Task | None = None
         self._task_uploading_followup: Task | None = None
@@ -321,11 +326,11 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
 
     async def _uploading_task_cancel(self) -> None:
         if self._task_uploading is not None:
-            await _cancel_task(self._task_uploading, self.task_cancellation_timeout_s)
+            await _cancel_task_warning_on_timeout(self._task_uploading, self.task_cancellation_timeout_s)
             await self._port_key_tracker.move_all_uploading_to_pending()
             self._task_uploading = None
         if self._task_uploading_followup is not None:
-            await _cancel_task(self._task_uploading_followup, self.task_cancellation_timeout_s)
+            await _cancel_task_warning_on_timeout(self._task_uploading_followup, self.task_cancellation_timeout_s)
             self._task_uploading_followup = None
 
     def _port_directory_has_content(self, port_key: str) -> bool:
@@ -398,7 +403,7 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
             if self._task_scheduler_worker is not None:
                 await cancel_wait_task(self._task_scheduler_worker, max_delay=self.task_monitor_interval_s)
             if self._task_sweep is not None:
-                await _cancel_task(self._task_sweep, self.task_cancellation_timeout_s)
+                await _cancel_task_warning_on_timeout(self._task_sweep, self.task_cancellation_timeout_s)
             for watch in self._port_watches.values():
                 watch.monitor.shutdown()
             self._hash_executor.shutdown(wait=False, cancel_futures=True)

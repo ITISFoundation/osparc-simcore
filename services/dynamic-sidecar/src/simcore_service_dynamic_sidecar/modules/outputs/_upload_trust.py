@@ -1,6 +1,7 @@
 """Upload certification state for output port content."""
 
 import logging
+from dataclasses import dataclass, field
 
 from models_library.services_types import ServicePortKey
 
@@ -9,6 +10,7 @@ from ._content_monitor import Fingerprint, PortContentMonitor
 _logger = logging.getLogger(__name__)
 
 
+@dataclass(slots=True, kw_only=True)
 class PortUploadTrust:
     """Tracks, for one port, the fingerprint a successful upload certified as stored.
 
@@ -16,12 +18,12 @@ class PortUploadTrust:
     because an upload of exactly that content finished without error in this session.
     """
 
-    def __init__(self, *, port_key: ServicePortKey, monitor: PortContentMonitor) -> None:
-        self._port_key = port_key
-        self._monitor = monitor
-        self._upload_candidate: Fingerprint | None = None
-        self._uploaded_fingerprint: Fingerprint | None = None
-        self._stored_content = False
+    port_key: ServicePortKey
+    monitor: PortContentMonitor
+
+    _upload_candidate: Fingerprint | None = field(default=None, init=False)
+    _uploaded_fingerprint: Fingerprint | None = field(default=None, init=False)
+    _stored_content: bool = field(default=False, init=False)
 
     def is_certified(self, fingerprint: Fingerprint | None) -> bool:
         """True when a completed upload certified exactly this content"""
@@ -43,7 +45,7 @@ class PortUploadTrust:
     async def verify_upload_completed(self) -> bool:
         """Rescans after a successful PUT; records the content as certified unless it changed"""
         self._stored_content = True  # called only for PUTs that completed without error
-        fingerprint = await self._monitor.rescan()
+        fingerprint = await self.monitor.rescan()
         unchanged = fingerprint is not None and fingerprint == self._upload_candidate
         if unchanged:
             self._uploaded_fingerprint = fingerprint

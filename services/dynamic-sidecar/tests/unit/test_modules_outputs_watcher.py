@@ -106,7 +106,7 @@ async def outputs_manager(
     outputs_context: OutputsContext,
     port_notifier: PortNotifier,
 ) -> AsyncIterable[OutputsManager]:
-    mocker.patch.object(monitor_module, "_QUIET", timedelta(seconds=0.1))
+    mocker.patch.object(monitor_module, "_NO_EVENTS_COOLDOWN", timedelta(seconds=0.1))
     outputs_manager = OutputsManager(
         outputs_context=outputs_context,
         port_notifier=port_notifier,

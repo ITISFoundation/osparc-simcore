@@ -33,7 +33,7 @@ _HEART_BEAT_MARK: Final = 1
 _logger = logging.getLogger(__name__)
 
 
-def _get_first_entry_or_none(data: list[str]) -> str | None:
+def _get_first_entry_or_none(data: list[Path]) -> Path | None:
     return next(iter(data), None)
 
 
@@ -54,12 +54,12 @@ class _PortKeysEventHandler(SafeFileSystemEventHandler):
     def handle_toggle_event_propagation(self, *, is_enabled: bool) -> None:
         self._is_event_propagation_enabled = is_enabled
 
-    def _get_relative_path_parents(self, path: bytes | str) -> list[str]:
+    def _get_relative_path_parents(self, path: bytes | str) -> list[Path]:
         try:
             relative_path = Path(os.fsdecode(path)).relative_to(self.outputs_path)
         except ValueError:
             return []
-        return [f"{x}" for x in relative_path.parents]
+        return list(relative_path.parents)
 
     def event_handler(self, event: FileSystemEvent) -> None:
         if not self._is_event_propagation_enabled:
@@ -86,13 +86,13 @@ class _PortKeysEventHandler(SafeFileSystemEventHandler):
         detected_port_key_candidates: set[str] = set()
 
         for port_key_candidate in (src_port_key_candidate, dst_port_key_candidate):
-            if port_key_candidate in self._outputs_port_keys:
+            if port_key_candidate is not None and f"{port_key_candidate}" in self._outputs_port_keys:
                 # messages in this queue (part of the process),
                 # will be consumed by the asyncio thread
-                detected_port_key_candidates.add(port_key_candidate)
+                detected_port_key_candidates.add(f"{port_key_candidate}")
 
-        for port_key_candidate in detected_port_key_candidates:
-            self.port_key_events_queue.put(port_key_candidate)
+        for port_key in detected_port_key_candidates:
+            self.port_key_events_queue.put(port_key)
 
 
 def _thread_worker_update_outputs_port_keys(

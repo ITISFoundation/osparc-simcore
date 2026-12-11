@@ -5,8 +5,10 @@
 import asyncio
 import functools
 import inspect
+import logging
 import shutil
 from collections.abc import AsyncIterator, Iterator
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import timedelta
 from inspect import FullArgSpec
@@ -42,6 +44,7 @@ from simcore_service_dynamic_sidecar.modules.outputs._context import (
 from simcore_service_dynamic_sidecar.modules.outputs._manager import (
     OutputsManager,
     UploadPortsFailedError,
+    _cancel_task_warning_on_timeout,
     _PortKeyTracker,
     configure_outputs_manager,
 )
@@ -113,7 +116,7 @@ def test_configure_outputs_preserves_lifespan_order(mocker: MockerFixture):
 @pytest.fixture
 def with_short_quiet(mocker: MockerFixture) -> None:
     """short quiet period so event-driven tests do not wait for the production delay"""
-    mocker.patch.object(monitor_module, "_QUIET", _SHORT_QUIET)
+    mocker.patch.object(monitor_module, "_NO_EVENTS_COOLDOWN", _SHORT_QUIET)
 
 
 @pytest.fixture
@@ -938,3 +941,57 @@ async def test_slow_safety_sweep_on_one_port_does_not_delay_another_port(
     assert port_keys[0] not in _uploaded_port_keys(mock_upload_outputs)
 
     release.set()
+
+
+async def test_cancelling_a_task_that_ignores_cancellation_logs_a_warning_and_returns(
+    caplog: pytest.LogCaptureFixture,
+):
+    started = asyncio.Event()
+    allow_exit = asyncio.Event()
+
+    async def _ignores_cancellation() -> None:
+        started.set()
+        while not allow_exit.is_set():
+            try:
+                await asyncio.sleep(0.05)
+            except asyncio.CancelledError:
+                continue
+
+    stuck_task = asyncio.create_task(_ignores_cancellation())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=10)
+
+        with caplog.at_level(logging.WARNING, logger="simcore_service_dynamic_sidecar.modules.outputs._manager"):
+            await _cancel_task_warning_on_timeout(stuck_task, task_cancellation_timeout_s=0.1)
+
+        assert any("did not stop" in record.getMessage() for record in caplog.records)
+        assert not stuck_task.done()
+    finally:
+        # stop the stuck task so it does not leak into the next test
+        allow_exit.set()
+        await stuck_task
+
+
+async def test_cancelling_the_caller_while_a_task_is_stopping_propagates_the_cancellation():
+    async def _slow_to_honor_cancellation() -> None:
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            await asyncio.sleep(1)  # cleanup runs here before the cancellation is honored
+            raise
+
+    stuck_task = asyncio.create_task(_slow_to_honor_cancellation())
+    try:
+        caller_task = asyncio.create_task(_cancel_task_warning_on_timeout(stuck_task, task_cancellation_timeout_s=5))
+
+        async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
+            with attempt:
+                assert stuck_task.cancelling() > 0, "the helper has not marked the stuck task for cancellation yet"
+
+        caller_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller_task
+    finally:
+        # the stuck task is still stopping: await it so it does not leak into the next test
+        with suppress(asyncio.CancelledError):
+            await stuck_task

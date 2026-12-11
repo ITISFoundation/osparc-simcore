@@ -21,23 +21,35 @@ from pydantic import ByteSize, PositiveInt, TypeAdapter
 
 _logger = logging.getLogger(__name__)
 
-_QUIET: Final[Annotated[timedelta, doc("time without events after which the content is checked")]] = timedelta(
-    seconds=3
+HASH_EXECUTOR_MAX_WORKERS: Final[
+    Annotated[int, doc("threads of the executor that hashes port files, shared by all ports")]
+] = 4
+
+EMPTY_PORT_FINGERPRINT: Final[Annotated[Fingerprint, doc("fingerprint of a port whose scan found no entries")]] = (
+    xxhash.xxh3_64().hexdigest()
 )
+
+_NO_EVENTS_COOLDOWN: Final[
+    Annotated[timedelta, doc("time without filesystem events after which a port's content is checked")]
+] = timedelta(seconds=3)
 
 _STABILITY_MAX_SCANS: Final[
     Annotated[PositiveInt, doc("scans one stability check may use to prove the content stable")]
 ] = 3
 
 _HASH_CHUNK_SIZE: Final[
-    Annotated[ByteSize, doc("read size per hashing step; a power of two above the OS page size")]
+    Annotated[ByteSize, doc("read size per hashing step; bounds the memory each hashing worker holds")]
 ] = TypeAdapter(ByteSize).validate_python("4MiB")
 
-_NO_METADATA_SENTINEL: Final[
-    Annotated[int, doc("size, mtime and ctime value for records that describe no regular file")]
+_NON_FILE_SEEN_VALUE: Final[
+    Annotated[
+        int,
+        doc(
+            "value stored in the seen_size, seen_mtime_ns and seen_ctime_ns fields"
+            " of a record that describes no regular file"
+        ),
+    ]
 ] = -1
-
-DEFAULT_HASH_WORKERS: Final[Annotated[int, doc("files hashed concurrently by the shared pool")]] = 4
 
 type Fingerprint = str
 
@@ -62,6 +74,11 @@ class _ScanResult:
     pending_hashes: int
 
 
+class _HashedFile(NamedTuple):
+    digest: bytes
+    stat_result: os.stat_result
+
+
 @dataclass(slots=True)
 class _FileRecord:
     digest: Annotated[bytes | None, doc("None until the file is quiet and hashed")]
@@ -74,10 +91,16 @@ class _FileRecord:
         int, doc("ctime observed by the most recent scan; a rewrite bumps it even with a restored mtime")
     ]
 
+    def settle(self, hashed: _HashedFile) -> None:
+        """Records the digest together with the metadata it was computed from"""
+        self.digest = hashed.digest
+        self.digest_size = hashed.stat_result.st_size
+        self.digest_mtime_ns = hashed.stat_result.st_mtime_ns
+        self.digest_ctime_ns = hashed.stat_result.st_ctime_ns
 
-class _HashedFile(NamedTuple):
-    digest: bytes
-    stat_result: os.stat_result
+    def settle_as_changed(self) -> None:
+        """Stores a fresh random digest so no two scans agree while the file cannot be hashed"""
+        self.digest = uuid4().bytes
 
 
 class _ChangedWhileHashingError(OSError):
@@ -109,17 +132,14 @@ def _fill_digest(job: tuple[str, _FileRecord]) -> None:
     except FileNotFoundError:
         # the container deletes files while writing: expected
         _logger.debug("port file %s vanished while hashing, treating it as changed", path_str)
-        record.digest = uuid4().bytes
+        record.settle_as_changed()
         return
     except OSError as err:
         # a fresh random digest keeps the port unstable across scans
         _logger.debug("port file %s cannot be hashed (%s), treating it as changed", path_str, err)
-        record.digest = uuid4().bytes
+        record.settle_as_changed()
         return
-    record.digest = hashed.digest
-    record.digest_size = hashed.stat_result.st_size
-    record.digest_mtime_ns = hashed.stat_result.st_mtime_ns
-    record.digest_ctime_ns = hashed.stat_result.st_ctime_ns
+    record.settle(hashed)
 
 
 def _broken_link_kind(entry: os.DirEntry[str]) -> str:
@@ -137,9 +157,9 @@ def _nonfile_record(kind: str) -> _FileRecord:
         digest_size=None,
         digest_mtime_ns=None,
         digest_ctime_ns=None,
-        seen_size=_NO_METADATA_SENTINEL,
-        seen_mtime_ns=_NO_METADATA_SENTINEL,
-        seen_ctime_ns=_NO_METADATA_SENTINEL,
+        seen_size=_NON_FILE_SEEN_VALUE,
+        seen_mtime_ns=_NON_FILE_SEEN_VALUE,
+        seen_ctime_ns=_NON_FILE_SEEN_VALUE,
     )
 
 
@@ -150,9 +170,9 @@ def _unlistable_record() -> _FileRecord:
         digest_size=None,
         digest_mtime_ns=None,
         digest_ctime_ns=None,
-        seen_size=_NO_METADATA_SENTINEL,
-        seen_mtime_ns=_NO_METADATA_SENTINEL,
-        seen_ctime_ns=_NO_METADATA_SENTINEL,
+        seen_size=_NON_FILE_SEEN_VALUE,
+        seen_mtime_ns=_NON_FILE_SEEN_VALUE,
+        seen_ctime_ns=_NON_FILE_SEEN_VALUE,
     )
 
 
@@ -162,18 +182,13 @@ def _compute_fingerprint(entries: dict[str, _FileRecord]) -> str:
         record = entries[rel_path]
         if record.digest is None:
             entry_text = f"p\x00{rel_path}"  # a pending hash never equals a settled record
-        elif record.seen_size == _NO_METADATA_SENTINEL:  # a non-file record carries its kind in digest
+        elif record.seen_size == _NON_FILE_SEEN_VALUE:  # a non-file record carries its kind in digest
             entry_text = f"{os.fsdecode(record.digest)}\x00{rel_path}"
         else:
             entry_text = f"f\x00{rel_path}\x00{record.digest_size}\x00{record.digest.hex()}"
         hasher.update(os.fsencode(entry_text))
         hasher.update(b"\n")
     return hasher.hexdigest()
-
-
-EMPTY_PORT_FINGERPRINT: Final[Annotated[Fingerprint, doc("fingerprint of a port whose scan found no entries")]] = (
-    _compute_fingerprint({})
-)
 
 
 async def _await_cancelled_task(task: asyncio.Task[None]) -> None:
@@ -208,7 +223,7 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
         self._check_task: asyncio.Task[None] | None = None
 
     def record_filesystem_event(self) -> None:
-        """Records filesystem activity: the stability check runs `_QUIET` after the last event."""
+        """Records filesystem activity: the stability check runs `_NO_EVENTS_COOLDOWN` after the last event."""
         self._check_generation += 1  # invalidates any check already running
         self._cancel_armed_check()
         self._check_task = asyncio.create_task(
@@ -260,7 +275,7 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
 
     async def _arm_stability_check(self, generation: int) -> None:
         # cancellation ends the check before any scan runs
-        await asyncio.sleep(_QUIET.total_seconds())
+        await asyncio.sleep(_NO_EVENTS_COOLDOWN.total_seconds())
         if generation != self._check_generation:
             return  # a newer event took over
         result = await self._run_stability_check(generation)
