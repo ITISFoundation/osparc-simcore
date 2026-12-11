@@ -509,9 +509,7 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
       if (!hasNewOutputs) {
         return;
       }
-      // make button blink
       osparc.utils.Utils.makeButtonBlink(this.__outputsBtn, 2);
-      // and show Flash Message
       const flashMsg = this.tr("New Outputs generated");
       osparc.FlashMessenger.getInstance().logAs(flashMsg, "INFO", 2000);
     },

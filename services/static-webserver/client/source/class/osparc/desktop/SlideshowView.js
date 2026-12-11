@@ -307,6 +307,7 @@ qx.Class.define("osparc.desktop.SlideshowView", {
           this.fireDataEvent("startPartialPipeline", notStartedDependencies);
         }
       } else if (this.__nodeView) {
+        this.__nodeView.closeInstructionsWindow();
         this.__mainView.remove(this.__nodeView);
         this.__nodeView.destroy();
         this.__nodeView = null;
