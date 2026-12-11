@@ -405,9 +405,10 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
       this.__enableIframeContent(!waiting);
     },
 
-    __listenToOutputs: function(node) {
+    __listenToOutputs: function() {
       this.__detachOutputsWatcher();
 
+      const node = this.getNode();
       const updateLabel = () => {
         let outputCounter = 0;
         node.getOutputs().forEach(output => {
@@ -442,14 +443,15 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
       this.__outputsListenerId = null;
     },
 
-    __listenToStatus: function(node) {
+    __listenToStatus: function() {
       this.__detachStatusWatcher();
 
+      const node = this.getNode();
       const status = node.getStatus();
       this.__statusNode = node;
       this.__statusListenerIds = [
-        status.addListener("changeRunning", () => this.__updateProgress(node), this),
-        status.addListener("changeProgress", () => this.__updateProgress(node), this)
+        status.addListener("changeRunning", () => this.__updateProgress(), this),
+        status.addListener("changeProgress", () => this.__updateProgress(), this)
       ];
     },
 
@@ -462,9 +464,9 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
       this.__statusListenerIds = null;
     },
 
-    __updateProgress: function(node) {
-      const running = node.getStatus().getRunning();
-      const progress = node.getStatus().getProgress();
+    __updateProgress: function() {
+      const running = this.getNode().getStatus().getRunning();
+      const progress = this.getNode().getStatus().getProgress();
       if (["PUBLISHED", "PENDING", "WAITING_FOR_RESOURCES", "WAITING_FOR_CLUSTER"].includes(running) ||
         (["STARTED"].includes(running) && progress === 0)) {
         this.__progressBar.setBackgroundColor("busy-orange");
@@ -543,11 +545,11 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
 
       if (this.__progressBar) {
         this.__progressBar.setVisibility(node.isComputational() ? "visible" : "excluded");
-        this.__updateProgress(node);
-        this.__listenToStatus(node);
+        this.__updateProgress();
+        this.__listenToStatus();
       }
 
-      this.__listenToOutputs(node);
+      this.__listenToOutputs();
 
       this._addLogger();
     }
