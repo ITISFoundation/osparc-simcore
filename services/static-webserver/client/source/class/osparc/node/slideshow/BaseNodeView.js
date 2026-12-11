@@ -19,6 +19,9 @@
  *
  */
 
+// A port "holds a value" when its current value is neither missing nor an empty string
+const hasOutputValue = value => ![null, undefined, ""].includes(value);
+
 qx.Class.define("osparc.node.slideshow.BaseNodeView", {
   extend: qx.ui.splitpane.Pane,
   type: "abstract",
@@ -41,6 +44,8 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
     HEADER_HEIGHT: 32,
     CARD_MARGIN: 4,
     BUTTONS_BACKGROUND_COLOR: "background-main-3",
+    // Window used to coalesce the burst of changeOutputs events a single run produces
+    OUTPUTS_NOTIFICATION_DEBOUNCE_MS: 500,
 
     createSettingsGroupBox: function(label) {
       const settingsGroupBox = new qx.ui.groupbox.GroupBox(label).set({
@@ -50,6 +55,30 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
         layout: new qx.ui.layout.VBox(10)
       });
       return settingsGroupBox;
+    },
+
+    // Maps every output port that holds a value to a serialized snapshot of it, keyed by port.
+    // Two consecutive snapshots can be compared to tell which outputs appeared or changed,
+    // regardless of whether the payloads are new object instances with equal content.
+    getOutputsSignature: function(outputs) {
+      // null-prototype map: port keys come from service metadata and must never
+      // hit Object.prototype setters (e.g. a "__proto__" key)
+      const signature = Object.create(null);
+      if (outputs) {
+        outputs.forEach(output => {
+          const outValue = output.getValue();
+          if (hasOutputValue(outValue)) {
+            signature[output.getPortKey()] = JSON.stringify(outValue);
+          }
+        });
+      }
+      return signature;
+    },
+
+    // True when newSignature gained a port or changed a stored value. Ports that disappeared
+    // (e.g. outputs cleared by a new run) are not new outputs.
+    hasNewOutputs: function(prevSignature, newSignature) {
+      return Object.keys(newSignature).some(portKey => prevSignature[portKey] !== newSignature[portKey]);
     },
 
     styleView: function(node, view) {
@@ -90,6 +119,12 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
     "stopPipeline": "qx.event.type.Event"
   },
 
+  destruct: function() {
+    this.__detachOutputsWatcher();
+    this.__detachStatusWatcher();
+    this.closeInstructionsWindow();
+  },
+
   members: {
     __header: null,
     __inputsButton: null,
@@ -104,6 +139,12 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
     _iFrameLayout: null,
     _outputsLayout: null,
     __progressBar: null,
+    __outputsNode: null,
+    __outputsListenerId: null,
+    __outputsSignature: null,
+    __outputsTimerId: null,
+    __statusNode: null,
+    __statusListenerIds: null,
 
     __buildLayout: function() {
       const layout = new qx.ui.container.Composite(new qx.ui.layout.VBox(0));
@@ -364,6 +405,120 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
       this.__enableIframeContent(!waiting);
     },
 
+    __listenToOutputs: function() {
+      this.__detachOutputsWatcher();
+
+      const node = this.getNode();
+      const updateLabel = () => {
+        let outputCounter = 0;
+        node.getOutputs().forEach(output => {
+          const outValue = output.getValue();
+          if (hasOutputValue(outValue)) {
+            outputCounter++;
+          }
+        });
+        this.__outputsBtn.setLabel(this.tr("Outputs (%1)", outputCounter));
+      };
+      updateLabel();
+
+      // Outputs already present when the view is attached are not "new": take them as the
+      // comparison baseline so that opening a study with generated outputs stays silent
+      this.__outputsNode = node;
+      this.__outputsSignature = this.self().getOutputsSignature(node.getOutputs());
+      this.__outputsListenerId = node.addListener("changeOutputs", () => {
+        updateLabel();
+        this.__onOutputsChanged();
+      }, this);
+    },
+
+    __detachOutputsWatcher: function() {
+      if (this.__outputsTimerId) {
+        clearTimeout(this.__outputsTimerId);
+        this.__outputsTimerId = null;
+      }
+      if (this.__outputsNode && this.__outputsListenerId) {
+        this.__outputsNode.removeListenerById(this.__outputsListenerId);
+      }
+      this.__outputsNode = null;
+      this.__outputsListenerId = null;
+    },
+
+    __listenToStatus: function() {
+      this.__detachStatusWatcher();
+
+      const node = this.getNode();
+      const status = node.getStatus();
+      this.__statusNode = node;
+      this.__statusListenerIds = [
+        status.addListener("changeRunning", () => this.__updateProgress(), this),
+        status.addListener("changeProgress", () => this.__updateProgress(), this)
+      ];
+    },
+
+    __detachStatusWatcher: function() {
+      if (this.__statusNode && this.__statusListenerIds) {
+        const status = this.__statusNode.getStatus();
+        this.__statusListenerIds.forEach(listenerId => status.removeListenerById(listenerId));
+      }
+      this.__statusNode = null;
+      this.__statusListenerIds = null;
+    },
+
+    __updateProgress: function() {
+      const running = this.getNode().getStatus().getRunning();
+      const progress = this.getNode().getStatus().getProgress();
+      if (["PUBLISHED", "PENDING", "WAITING_FOR_RESOURCES", "WAITING_FOR_CLUSTER"].includes(running) ||
+        (["STARTED"].includes(running) && progress === 0)) {
+        this.__progressBar.setBackgroundColor("busy-orange");
+        this.__progressBar.getContentElement().setStyles({
+          width: "100%"
+        });
+      } else if (["FAILED", "ABORTED"].includes(running)) {
+        this.__progressBar.setBackgroundColor("failed-red");
+        this.__progressBar.getContentElement().setStyles({
+          width: "100%"
+        });
+      } else if (["SUCCESS"].includes(running)) {
+        this.__progressBar.setBackgroundColor("ready-green");
+        this.__progressBar.getContentElement().setStyles({
+          width: progress + "%"
+        });
+      } else {
+        this.__progressBar.setBackgroundColor("transparent");
+        this.__progressBar.getContentElement().setStyles({
+          width: "100%"
+        });
+      }
+    },
+
+    __onOutputsChanged: function() {
+      // A run writes its outputs port by port, each one firing "changeOutputs":
+      // coalesce the burst into a single notification
+      if (this.__outputsTimerId) {
+        clearTimeout(this.__outputsTimerId);
+      }
+      this.__outputsTimerId = setTimeout(() => {
+        this.__outputsTimerId = null;
+        this.__notifyNewOutputs();
+      }, this.self().OUTPUTS_NOTIFICATION_DEBOUNCE_MS);
+    },
+
+    __notifyNewOutputs: function() {
+      const node = this.getNode();
+      if (node === null) {
+        return;
+      }
+      const signature = this.self().getOutputsSignature(node.getOutputs());
+      const hasNewOutputs = this.self().hasNewOutputs(this.__outputsSignature, signature);
+      this.__outputsSignature = signature;
+      if (!hasNewOutputs) {
+        return;
+      }
+      osparc.utils.Utils.makeButtonBlink(this.__outputsBtn, 2);
+      const flashMsg = this.tr("New Outputs generated");
+      osparc.FlashMessenger.getInstance().logAs(flashMsg, "INFO", 2000);
+    },
+
     __applyNode: function(node) {
       if (this.__nodeStatusUI) {
         this.__nodeStatusUI.setNode(node);
@@ -389,61 +544,12 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
       this._addOutputs();
 
       if (this.__progressBar) {
-        const updateProgress = () => {
-          const running = node.getStatus().getRunning();
-          const progress = node.getStatus().getProgress();
-          if (["PUBLISHED", "PENDING", "WAITING_FOR_RESOURCES", "WAITING_FOR_CLUSTER"].includes(running) ||
-            (["STARTED"].includes(running) && progress === 0)) {
-            this.__progressBar.setBackgroundColor("busy-orange");
-            this.__progressBar.getContentElement().setStyles({
-              width: "100%"
-            });
-          } else if (["FAILED", "ABORTED"].includes(running)) {
-            this.__progressBar.setBackgroundColor("failed-red");
-            this.__progressBar.getContentElement().setStyles({
-              width: "100%"
-            });
-          } else if (["SUCCESS"].includes(running)) {
-            this.__progressBar.setBackgroundColor("ready-green");
-            this.__progressBar.getContentElement().setStyles({
-              width: progress + "%"
-            });
-          } else {
-            this.__progressBar.setBackgroundColor("transparent");
-            this.__progressBar.getContentElement().setStyles({
-              width: "100%"
-            });
-          }
-        };
         this.__progressBar.setVisibility(node.isComputational() ? "visible" : "excluded");
-        updateProgress();
-        node.getStatus().addListener("changeRunning", () => updateProgress(), this);
-        node.getStatus().addListener("changeProgress", () => updateProgress(), this);
+        this.__updateProgress();
+        this.__listenToStatus();
       }
 
-      node.bind("outputs", this.__outputsBtn, "label", {
-        converter: outputs => {
-          let outputCounter = 0;
-          outputs.forEach(output => {
-            const outValue = output.getValue();
-            if (![null, undefined, ""].includes(outValue)) {
-              outputCounter++;
-            }
-          });
-          return this.tr("Outputs (%1)", outputCounter);
-        }
-      });
-      this.__outputsBtn.addListener("changeLabel", () => {
-        // new output received
-        // make button blink
-        osparc.utils.Utils.makeButtonBlink(this.__outputsBtn, 2);
-        // and show Flash Message
-        const outputs = this.getNode().getOutputs();
-        if (outputs && Object.keys(outputs).length > 0) {
-          const flashMsg = this.tr("New Outputs generated");
-          osparc.FlashMessenger.getInstance().logAs(flashMsg, "INFO", 2000);
-        }
-      });
+      this.__listenToOutputs();
 
       this._addLogger();
     }
