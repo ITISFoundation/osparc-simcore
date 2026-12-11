@@ -10,6 +10,7 @@ import aiofiles
 import httpx2
 from aiohttp import ClientConnectionError, ClientError, ClientResponse, ClientResponseError, ClientSession, RequestInfo
 from common_library.json_serialization import json_loads
+from common_library.network import redact_url_query
 from models_library.api_schemas_storage.storage_schemas import ETag, FileUploadSchema, UploadedPart
 from models_library.basic_types import SHA256Str
 from multidict import MultiMapping
@@ -75,7 +76,10 @@ class _ExtendedClientResponseError(ClientResponseError):
         # stacktrace with body. SEE links below for details:
         # - https://docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html
         # - https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingRESTError.html
-        return f"status={self.status}, message={self.message}, url={self.request_info.real_url}, body={self.body}"
+        return (
+            f"status={self.status}, message={self.message}, "
+            f"url={redact_url_query(self.request_info.real_url)}, body={self.body}"
+        )
 
 
 async def _raise_for_status(response: ClientResponse) -> None:
@@ -297,7 +301,7 @@ async def _upload_file_part(
                 file_uploader=file_uploader,
             )
             return (part_index, received_e_tag)
-    msg = f"Unexpected error while transferring {file_to_upload} to {upload_url}"
+    msg = f"Unexpected error while transferring {file_to_upload} to {redact_url_query(upload_url)}"
     raise exceptions.S3TransferError(msg)
 
 

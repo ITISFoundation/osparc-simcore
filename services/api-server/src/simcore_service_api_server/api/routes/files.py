@@ -5,6 +5,7 @@ import logging
 from typing import IO, Annotated, Any
 from uuid import UUID
 
+from common_library.network import redact_url_query
 from fastapi import APIRouter, Body, Depends, Header, Request, UploadFile, status
 from fastapi import File as FileParam
 from fastapi.exceptions import HTTPException
@@ -453,5 +454,10 @@ async def download_file(
         file_name=file_meta.filename,
     )
 
-    _logger.info("Downloading %s to %s ...", file_meta, presigned_download_link.path)
+    _logger.info(
+        "Downloading file_id=%s name=%s from %s ...",
+        file_meta.id,
+        file_meta.filename,
+        redact_url_query(presigned_download_link),
+    )
     return RedirectResponse(f"{presigned_download_link}")
