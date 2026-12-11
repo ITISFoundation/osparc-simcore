@@ -309,6 +309,7 @@ qx.Class.define("osparc.desktop.SlideshowView", {
       } else if (this.__nodeView) {
         this.__mainView.remove(this.__nodeView);
         this.__nodeView.destroy();
+        this.__nodeView = null;
       }
       this.getStudy().getUi().setCurrentNodeId(nodeId);
     },

@@ -31,8 +31,46 @@ qx.Class.define("osparc.ui.basic.NodeStatusUI", {
     }
   },
 
+  destruct: function() {
+    this.__detachFromNode();
+  },
+
   members: {
+    __bindings: null,
+    __listeners: null,
+
+    // The node outlives this widget and qx only unregisters bindings and
+    // listeners from the side being disposed: keep the registrations made on
+    // the node so they can be released from the source side on destruction
+    __trackBinding: function(source, id) {
+      if (this.__bindings === null) {
+        this.__bindings = [];
+      }
+      this.__bindings.push({
+        source,
+        id
+      });
+    },
+
+    __trackListener: function(source, id) {
+      if (this.__listeners === null) {
+        this.__listeners = [];
+      }
+      this.__listeners.push({
+        source,
+        id
+      });
+    },
+
+    __detachFromNode: function() {
+      (this.__bindings || []).forEach(binding => binding.source.removeBinding(binding.id));
+      (this.__listeners || []).forEach(listener => listener.source.removeListenerById(listener.id));
+      this.__bindings = null;
+      this.__listeners = null;
+    },
+
     __applyNode: function(node) {
+      this.__detachFromNode();
       this.show();
       if (node.isFilePicker()) {
         this.__setupFilePicker();
@@ -43,7 +81,7 @@ qx.Class.define("osparc.ui.basic.NodeStatusUI", {
       } else {
         this.exclude();
       }
-      node.bind("errors", this, "toolTipText", {
+      const errorsBindingId = node.bind("errors", this, "toolTipText", {
         converter: errors => {
           const parts = [];
           if (errors) {
@@ -58,10 +96,12 @@ qx.Class.define("osparc.ui.basic.NodeStatusUI", {
           return parts.length ? parts.join("<br>") : null;
         }
       });
+      this.__trackBinding(node, errorsBindingId);
     },
 
     __setupComputational: function() {
-      this.getNode().getStatus().bind("running", this.getChildControl("label"), "value", {
+      const status = this.getNode().getStatus();
+      const labelBindingId = status.bind("running", this.getChildControl("label"), "value", {
         converter: state => {
           if (state) {
             this.show();
@@ -76,8 +116,9 @@ qx.Class.define("osparc.ui.basic.NodeStatusUI", {
           target.setTextColor(osparc.service.StatusUI.getColor(state));
         }
       });
+      this.__trackBinding(status, labelBindingId);
 
-      this.getNode().getStatus().bind("running", this.getChildControl("icon"), "source", {
+      const iconBindingId = status.bind("running", this.getChildControl("icon"), "source", {
         converter: state => osparc.service.StatusUI.getIconSource(state),
         onUpdate: (source, target) => {
           target.show();
@@ -106,18 +147,21 @@ qx.Class.define("osparc.ui.basic.NodeStatusUI", {
           }
         }
       });
+      this.__trackBinding(status, iconBindingId);
     },
 
     __setupInteractive: function() {
-      this.getNode().getStatus().bind("interactive", this.getChildControl("label"), "value", {
+      const status = this.getNode().getStatus();
+      const labelBindingId = status.bind("interactive", this.getChildControl("label"), "value", {
         converter: state => osparc.service.StatusUI.getLabelValue(state),
         onUpdate: (source, target) => {
           const state = source.getInteractive();
           target.setTextColor(osparc.service.StatusUI.getColor(state));
         }
       });
+      this.__trackBinding(status, labelBindingId);
 
-      this.getNode().getStatus().bind("interactive", this.getChildControl("icon"), "source", {
+      const iconBindingId = status.bind("interactive", this.getChildControl("icon"), "source", {
         converter: state => osparc.service.StatusUI.getIconSource(state),
         onUpdate: (source, target) => {
           osparc.service.StatusUI.updateCircleAnimation(this.getChildControl("icon"));
@@ -130,12 +174,14 @@ qx.Class.define("osparc.ui.basic.NodeStatusUI", {
           }
         }
       });
+      this.__trackBinding(status, iconBindingId);
     },
 
     __setupFilePicker: function() {
       this.getChildControl("icon").exclude();
 
-      this.getNode().bind("outputs", this.getChildControl("label"), "value", {
+      const node = this.getNode();
+      const outputsBindingId = node.bind("outputs", this.getChildControl("label"), "value", {
         converter: outputs => {
           if (osparc.file.FilePicker.getOutput(outputs)) {
             let outputLabel = osparc.file.FilePicker.getOutputLabel(outputs);
@@ -147,13 +193,16 @@ qx.Class.define("osparc.ui.basic.NodeStatusUI", {
           return this.tr("Select a file");
         }
       });
+      this.__trackBinding(node, outputsBindingId);
 
-      this.getNode().getStatus().addListener("changeProgress", e => {
+      const status = node.getStatus();
+      const progressListenerId = status.addListener("changeProgress", e => {
         const progress = e.getData();
         if (progress > 0 && progress < 100) {
           this.getChildControl("label").setValue(this.tr("Uploading..."));
         }
       });
+      this.__trackListener(status, progressListenerId);
     }
   }
 });

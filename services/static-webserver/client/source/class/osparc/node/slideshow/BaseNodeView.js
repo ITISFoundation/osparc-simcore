@@ -19,6 +19,9 @@
  *
  */
 
+// A port "holds a value" when its current value is neither missing nor an empty string
+const hasOutputValue = value => ![null, undefined, ""].includes(value);
+
 qx.Class.define("osparc.node.slideshow.BaseNodeView", {
   extend: qx.ui.splitpane.Pane,
   type: "abstract",
@@ -41,6 +44,8 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
     HEADER_HEIGHT: 32,
     CARD_MARGIN: 4,
     BUTTONS_BACKGROUND_COLOR: "background-main-3",
+    // Window used to coalesce the burst of changeOutputs events a single run produces
+    OUTPUTS_NOTIFICATION_DEBOUNCE_MS: 500,
 
     createSettingsGroupBox: function(label) {
       const settingsGroupBox = new qx.ui.groupbox.GroupBox(label).set({
@@ -60,7 +65,7 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
       if (outputs) {
         outputs.forEach(output => {
           const outValue = output.getValue();
-          if (![null, undefined, ""].includes(outValue)) {
+          if (hasOutputValue(outValue)) {
             signature[output.getPortKey()] = JSON.stringify(outValue);
           }
         });
@@ -114,6 +119,7 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
 
   destruct: function() {
     this.__detachOutputsWatcher();
+    this.__detachStatusWatcher();
   },
 
   members: {
@@ -134,6 +140,8 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
     __outputsListenerId: null,
     __outputsSignature: null,
     __outputsTimerId: null,
+    __statusNode: null,
+    __statusListenerIds: null,
 
     __buildLayout: function() {
       const layout = new qx.ui.container.Composite(new qx.ui.layout.VBox(0));
@@ -401,7 +409,7 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
         let outputCounter = 0;
         node.getOutputs().forEach(output => {
           const outValue = output.getValue();
-          if (![null, undefined, ""].includes(outValue)) {
+          if (hasOutputValue(outValue)) {
             outputCounter++;
           }
         });
@@ -431,6 +439,53 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
       this.__outputsListenerId = null;
     },
 
+    __listenToStatus: function(node) {
+      this.__detachStatusWatcher();
+
+      const status = node.getStatus();
+      this.__statusNode = node;
+      this.__statusListenerIds = [
+        status.addListener("changeRunning", () => this.__updateProgress(node), this),
+        status.addListener("changeProgress", () => this.__updateProgress(node), this)
+      ];
+    },
+
+    __detachStatusWatcher: function() {
+      if (this.__statusNode && this.__statusListenerIds) {
+        const status = this.__statusNode.getStatus();
+        this.__statusListenerIds.forEach(listenerId => status.removeListenerById(listenerId));
+      }
+      this.__statusNode = null;
+      this.__statusListenerIds = null;
+    },
+
+    __updateProgress: function(node) {
+      const running = node.getStatus().getRunning();
+      const progress = node.getStatus().getProgress();
+      if (["PUBLISHED", "PENDING", "WAITING_FOR_RESOURCES", "WAITING_FOR_CLUSTER"].includes(running) ||
+        (["STARTED"].includes(running) && progress === 0)) {
+        this.__progressBar.setBackgroundColor("busy-orange");
+        this.__progressBar.getContentElement().setStyles({
+          width: "100%"
+        });
+      } else if (["FAILED", "ABORTED"].includes(running)) {
+        this.__progressBar.setBackgroundColor("failed-red");
+        this.__progressBar.getContentElement().setStyles({
+          width: "100%"
+        });
+      } else if (["SUCCESS"].includes(running)) {
+        this.__progressBar.setBackgroundColor("ready-green");
+        this.__progressBar.getContentElement().setStyles({
+          width: progress + "%"
+        });
+      } else {
+        this.__progressBar.setBackgroundColor("transparent");
+        this.__progressBar.getContentElement().setStyles({
+          width: "100%"
+        });
+      }
+    },
+
     __onOutputsChanged: function() {
       // A run writes its outputs port by port, each one firing "changeOutputs":
       // coalesce the burst into a single notification
@@ -440,7 +495,7 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
       this.__outputsTimerId = setTimeout(() => {
         this.__outputsTimerId = null;
         this.__notifyNewOutputs();
-      }, 500);
+      }, this.self().OUTPUTS_NOTIFICATION_DEBOUNCE_MS);
     },
 
     __notifyNewOutputs: function() {
@@ -486,36 +541,9 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
       this._addOutputs();
 
       if (this.__progressBar) {
-        const updateProgress = () => {
-          const running = node.getStatus().getRunning();
-          const progress = node.getStatus().getProgress();
-          if (["PUBLISHED", "PENDING", "WAITING_FOR_RESOURCES", "WAITING_FOR_CLUSTER"].includes(running) ||
-            (["STARTED"].includes(running) && progress === 0)) {
-            this.__progressBar.setBackgroundColor("busy-orange");
-            this.__progressBar.getContentElement().setStyles({
-              width: "100%"
-            });
-          } else if (["FAILED", "ABORTED"].includes(running)) {
-            this.__progressBar.setBackgroundColor("failed-red");
-            this.__progressBar.getContentElement().setStyles({
-              width: "100%"
-            });
-          } else if (["SUCCESS"].includes(running)) {
-            this.__progressBar.setBackgroundColor("ready-green");
-            this.__progressBar.getContentElement().setStyles({
-              width: progress + "%"
-            });
-          } else {
-            this.__progressBar.setBackgroundColor("transparent");
-            this.__progressBar.getContentElement().setStyles({
-              width: "100%"
-            });
-          }
-        };
         this.__progressBar.setVisibility(node.isComputational() ? "visible" : "excluded");
-        updateProgress();
-        node.getStatus().addListener("changeRunning", () => updateProgress(), this);
-        node.getStatus().addListener("changeProgress", () => updateProgress(), this);
+        this.__updateProgress(node);
+        this.__listenToStatus(node);
       }
 
       this.__listenToOutputs(node);
