@@ -5,13 +5,7 @@
 #
 #
 
-from yarl import URL
-
-
-def _redact_link_for_message(link: object) -> str:
-    # pre-signed links embed credentials (X-Amz-Signature, X-Amz-Credential, ...) in the
-    # query; exception messages travel to logs, task records and the UI
-    return f"{URL(f'{link}').with_query(None)}"
+from common_library.network import redact_url_query
 
 
 class NodeportsError(Exception):
@@ -139,7 +133,7 @@ class InvalidDownloadLinkError(NodeportsError):
     _pickle_args = ("link",)
 
     def __init__(self, link):
-        super().__init__(f"Invalid link [{_redact_link_for_message(link)}]")
+        super().__init__(f"Invalid link [{redact_url_query(link)}]")
         self.link = link
 
 
@@ -149,7 +143,7 @@ class TransferError(NodeportsError):
     _pickle_args = ("link",)
 
     def __init__(self, link):
-        super().__init__(f"Error while transferring to/from [{_redact_link_for_message(link)}]")
+        super().__init__(f"Error while transferring to/from [{redact_url_query(link)}]")
         self.link = link
 
 

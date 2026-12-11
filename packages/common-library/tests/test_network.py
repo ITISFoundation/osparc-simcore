@@ -3,6 +3,7 @@ from common_library.network import (
     extract_email_domain,
     is_ip_address,
     redact_url,
+    redact_url_query,
     replace_email_parts,
 )
 
@@ -84,6 +85,27 @@ def test_is_ip_address(host: str, expected: bool):
 )
 def test_redact_url(url: str, expected: str):
     assert redact_url(url) == expected
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        # pre-signed links carry the credential in the query
+        (
+            "https://bucket.s3.amazonaws.com/key?X-Amz-Credential=AKID/20261211/us-east-1/s3/aws4_request&X-Amz-Signature=deadbeef",
+            "https://bucket.s3.amazonaws.com/key",
+        ),
+        # path and fragment are kept, only the query is dropped
+        ("https://host:8080/a/b?token=secret#frag", "https://host:8080/a/b#frag"),
+        ("https://example.com/path", "https://example.com/path"),
+        ("", ""),
+        # values that are not URLs pass through unchanged
+        ("/srv/data/file.txt", "/srv/data/file.txt"),
+        (None, "None"),
+    ],
+)
+def test_redact_url_query(url: object, expected: str):
+    assert redact_url_query(url) == expected
 
 
 def test_replace_email_local_valid():
