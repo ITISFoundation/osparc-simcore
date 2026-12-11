@@ -23,7 +23,11 @@ from pydantic import AnyUrl, ByteSize, TypeAdapter
 from pytest_mock import MockerFixture
 from servicelib.aiohttp import status
 from servicelib.progress_bar import ProgressBarData
-from simcore_sdk.node_ports_common.exceptions import AwsS3BadRequestRequestTimeoutError
+from simcore_sdk.node_ports_common.exceptions import (
+    AwsS3BadRequestRequestTimeoutError,
+    InvalidDownloadLinkError,
+    TransferError,
+)
 from simcore_sdk.node_ports_common.file_io_utils import (
     _check_for_aws_http_errors,
     _ExtendedClientResponseError,
@@ -31,8 +35,21 @@ from simcore_sdk.node_ports_common.file_io_utils import (
     _raise_for_status,
     upload_file_to_presigned_links,
 )
+from yarl import URL
 
 A_TEST_ROUTE = "http://a-fake-address:1249/test-route"
+
+
+@pytest.mark.parametrize("link_factory", [URL, AnyUrl], ids=["yarl", "pydantic"])
+@pytest.mark.parametrize("error_cls", [InvalidDownloadLinkError, TransferError])
+def test_presigned_link_never_reaches_error_message(error_cls, link_factory):
+    signed = "https://bucket.s3.amazonaws.com/key?X-Amz-Credential=AKID/20261211/us-east-1/s3/aws4_request&X-Amz-Signature=deadbeef"
+    exc = error_cls(link_factory(signed))
+    message = f"{exc}"
+    assert "X-Amz-Signature" not in message
+    assert "deadbeef" not in message
+    assert "bucket.s3.amazonaws.com/key" in message
+    assert f"{exc.link}" == signed  # full link stays available programmatically
 
 
 @pytest.fixture

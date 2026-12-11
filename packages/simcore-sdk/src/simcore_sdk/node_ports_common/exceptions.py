@@ -5,6 +5,14 @@
 #
 #
 
+from yarl import URL
+
+
+def _redact_link_for_message(link: object) -> str:
+    # pre-signed links embed credentials (X-Amz-Signature, X-Amz-Credential, ...) in the
+    # query; exception messages travel to logs, task records and the UI
+    return f"{URL(f'{link}').with_query(None)}"
+
 
 class NodeportsError(Exception):
     """Basic exception for errors raised in nodeports
@@ -131,7 +139,7 @@ class InvalidDownloadLinkError(NodeportsError):
     _pickle_args = ("link",)
 
     def __init__(self, link):
-        super().__init__(f"Invalid link [{link}]")
+        super().__init__(f"Invalid link [{_redact_link_for_message(link)}]")
         self.link = link
 
 
@@ -141,7 +149,7 @@ class TransferError(NodeportsError):
     _pickle_args = ("link",)
 
     def __init__(self, link):
-        super().__init__(f"Error while transferring to/from [{link}]")
+        super().__init__(f"Error while transferring to/from [{_redact_link_for_message(link)}]")
         self.link = link
 
 
