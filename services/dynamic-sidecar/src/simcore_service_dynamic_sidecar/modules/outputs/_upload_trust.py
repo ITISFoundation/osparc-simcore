@@ -2,12 +2,13 @@
 
 import logging
 from dataclasses import dataclass, field
+from typing import Final
 
 from models_library.services_types import ServicePortKey
 
 from ._content_monitor import Fingerprint, PortContentMonitor
 
-_logger = logging.getLogger(__name__)
+_logger: Final[logging.Logger] = logging.getLogger(__name__)
 
 
 @dataclass(slots=True, kw_only=True)

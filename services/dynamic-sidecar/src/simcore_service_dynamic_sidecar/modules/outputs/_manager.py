@@ -40,7 +40,7 @@ from ._content_monitor import (
 from ._context import OutputsContext
 from ._upload_trust import PortUploadTrust
 
-_logger = logging.getLogger(__name__)
+_logger: Final[logging.Logger] = logging.getLogger(__name__)
 
 _SWEEP_INTERVAL: Final[
     Annotated[timedelta, doc("background content re-check period catching lost filesystem events")]

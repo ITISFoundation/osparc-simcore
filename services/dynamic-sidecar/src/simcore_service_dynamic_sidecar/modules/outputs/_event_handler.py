@@ -30,7 +30,7 @@ from ._watchdog_extensions import ExtendedInotifyObserver, SafeFileSystemEventHa
 
 _HEART_BEAT_MARK: Final = 1
 
-_logger = logging.getLogger(__name__)
+_logger: Final[logging.Logger] = logging.getLogger(__name__)
 
 
 def _get_first_entry_or_none(data: list[Path]) -> Path | None:

@@ -2,6 +2,7 @@ import logging
 from asyncio import CancelledError, Task, create_task, to_thread
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
+from typing import Final
 
 from fastapi import FastAPI
 from fastapi_lifespan_manager import LifespanManager
@@ -12,7 +13,7 @@ from ._context import OutputsContext
 from ._event_handler import EventHandlerObserver
 from ._manager import OutputsManager
 
-_logger = logging.getLogger(__name__)
+_logger: Final[logging.Logger] = logging.getLogger(__name__)
 
 
 class OutputsWatcher:

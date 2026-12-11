@@ -19,7 +19,7 @@ from annotated_types import doc
 from models_library.services_types import ServicePortKey
 from pydantic import ByteSize, PositiveInt, TypeAdapter
 
-_logger = logging.getLogger(__name__)
+_logger: Final[logging.Logger] = logging.getLogger(__name__)
 
 HASH_EXECUTOR_MAX_WORKERS: Final[
     Annotated[int, doc("threads of the executor that hashes port files, shared by all ports")]
