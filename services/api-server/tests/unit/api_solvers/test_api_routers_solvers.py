@@ -6,11 +6,13 @@
 
 
 import httpx2
+import pytest
 from fastapi import status
 from pydantic import TypeAdapter
 from pytest_mock import MockType
+from pytest_simcore.helpers.catalog_rpc import ZeroListingCatalogRpcSideEffects
 from simcore_service_api_server._meta import API_VTAG
-from simcore_service_api_server.models.pagination import OnePage
+from simcore_service_api_server.models.pagination import OnePage, Page
 from simcore_service_api_server.models.schemas.solvers import Solver, SolverPort
 
 
@@ -99,6 +101,58 @@ async def test_list_solver_releases(
     solver_key = "simcore/services/comp/itis/sleeper"
     response = await client.get(f"/{API_VTAG}/solvers/{solver_key}/releases", auth=auth)
     assert response.status_code == status.HTTP_200_OK
+
+
+@pytest.mark.parametrize("catalog_rpc_side_effects", [ZeroListingCatalogRpcSideEffects()], indirect=True)
+async def test_list_solver_releases_returns_empty_list_when_history_is_empty(
+    mocked_catalog_rpc_api: dict[str, MockType],
+    client: httpx2.AsyncClient,
+    auth: httpx2.BasicAuth,
+):
+    solver_key = "simcore/services/comp/itis/sleeper"
+    response = await client.get(f"/{API_VTAG}/solvers/{solver_key}/releases", auth=auth)
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == []
+
+
+@pytest.mark.parametrize("catalog_rpc_side_effects", [ZeroListingCatalogRpcSideEffects()], indirect=True)
+async def test_list_solver_releases_page_returns_empty_page_when_history_is_empty(
+    mocked_catalog_rpc_api: dict[str, MockType],
+    client: httpx2.AsyncClient,
+    auth: httpx2.BasicAuth,
+):
+    solver_key = "simcore/services/comp/itis/sleeper"
+    response = await client.get(f"/{API_VTAG}/solvers/{solver_key}/releases/page", auth=auth)
+    assert response.status_code == status.HTTP_200_OK
+
+    page = TypeAdapter(Page[Solver]).validate_python(response.json())
+    assert page.items == []
+    assert page.total == 0
+
+
+async def test_list_solver_releases_page_returns_empty_page_when_offset_past_last_release(
+    mocked_catalog_rpc_api: dict[str, MockType],
+    client: httpx2.AsyncClient,
+    auth: httpx2.BasicAuth,
+):
+    """An offset past the last release is an empty page, not an error."""
+    solver_key = "simcore/services/comp/itis/sleeper"
+
+    first_response = await client.get(f"/{API_VTAG}/solvers/{solver_key}/releases/page", auth=auth)
+    assert first_response.status_code == status.HTTP_200_OK
+    first_page = TypeAdapter(Page[Solver]).validate_python(first_response.json())
+    assert first_page.items, "expected a non-empty first page"
+
+    response = await client.get(
+        f"/{API_VTAG}/solvers/{solver_key}/releases/page",
+        params={"offset": first_page.total},
+        auth=auth,
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    page = TypeAdapter(Page[Solver]).validate_python(response.json())
+    assert page.items == []
+    assert page.total == first_page.total
 
 
 async def test_get_solver_release(
@@ -201,7 +255,8 @@ async def test_solvers_page_pagination_last_page(
     total_items = response.json()["total"]
 
     assert total_items > 1, (
-        "Total items in MOCK examples should be greater than 1 for pagination test since we need 'prev', 'self' and 'prev' links"
+        "Total items in MOCK examples should be greater than 1 for pagination test "
+        "since we need 'prev', 'self' and 'prev' links"
     )
     last_item = total_items - 1
     page_size = 1
