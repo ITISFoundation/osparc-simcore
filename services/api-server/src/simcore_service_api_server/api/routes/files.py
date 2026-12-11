@@ -453,6 +453,5 @@ async def download_file(
         file_name=file_meta.filename,
     )
 
-    # NOTE: pre-signed links carry a replayable credential in the query string: log path only
     _logger.info("Downloading %s to %s ...", file_meta, presigned_download_link.path)
     return RedirectResponse(f"{presigned_download_link}")

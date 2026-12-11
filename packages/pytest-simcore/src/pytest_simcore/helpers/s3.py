@@ -77,7 +77,6 @@ async def upload_file_to_presigned_link(
 ) -> list[UploadedPart]:
     file_size = file.stat().st_size
 
-    # upload URLs are pre-signed PUTs (write credentials): never render in logs
     with log_context(logging.INFO, msg=f"uploading {file} via {len(file_upload_link.urls)} presigned links"):
         async with httpx2.AsyncClient() as session:
             file_chunk_size = int(file_upload_link.chunk_size)

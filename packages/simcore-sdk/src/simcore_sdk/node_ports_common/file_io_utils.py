@@ -159,7 +159,6 @@ async def download_link_to_file(
     io_log_redirect_cb: LogRedirectCB | None,
     progress_bar: ProgressBarData,
 ):
-    # query holds pre-signed credentials: strip it (see TransferError/InvalidDownloadLinkError)
     _logger.debug("Downloading from %s to %s", url.with_query(None), file_path)
     async for attempt in AsyncRetrying(
         reraise=True,
