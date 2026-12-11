@@ -5,6 +5,8 @@
 #
 #
 
+from common_library.network import redact_url_query
+
 
 class NodeportsError(Exception):
     """Basic exception for errors raised in nodeports
@@ -131,7 +133,7 @@ class InvalidDownloadLinkError(NodeportsError):
     _pickle_args = ("link",)
 
     def __init__(self, link):
-        super().__init__(f"Invalid link [{link}]")
+        super().__init__(f"Invalid link [{redact_url_query(link)}]")
         self.link = link
 
 
@@ -141,7 +143,7 @@ class TransferError(NodeportsError):
     _pickle_args = ("link",)
 
     def __init__(self, link):
-        super().__init__(f"Error while transferring to/from [{link}]")
+        super().__init__(f"Error while transferring to/from [{redact_url_query(link)}]")
         self.link = link
 
 

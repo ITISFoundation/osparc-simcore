@@ -38,6 +38,18 @@ def redact_url(url: str) -> str:
     )
 
 
+def redact_url_query(url: object) -> str:
+    """Return a URL with its query removed, for use in logs and messages.
+
+    Pre-signed links carry their credentials in the query string
+    (``X-Amz-Signature``, ``X-Amz-Credential``, ...). The scheme, host, path
+    and fragment are kept so the object stays identifiable; the query is not.
+    ``url`` may be any object that stringifies to a URL.
+    """
+    scheme, netloc, path, _query, fragment = urllib.parse.urlsplit(f"{url}")
+    return urllib.parse.urlunsplit((scheme, netloc, path, "", fragment))
+
+
 def extract_email_domain(email: str) -> str:
     """Return the domain part of an email address.
 
