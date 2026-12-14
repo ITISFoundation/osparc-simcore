@@ -101,10 +101,9 @@ def test_redact_url(url: str, expected: str):
         ("", ""),
         # values that are not URLs pass through unchanged
         ("/srv/data/file.txt", "/srv/data/file.txt"),
-        (None, "None"),
     ],
 )
-def test_redact_url_query(url: object, expected: str):
+def test_redact_url_query(url: str, expected: str):
     assert redact_url_query(url) == expected
 
 

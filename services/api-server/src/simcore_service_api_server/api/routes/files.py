@@ -458,6 +458,6 @@ async def download_file(
         "Downloading file_id=%s name=%s from %s ...",
         file_meta.id,
         file_meta.filename,
-        redact_url_query(presigned_download_link),
+        redact_url_query(f"{presigned_download_link}"),
     )
     return RedirectResponse(f"{presigned_download_link}")

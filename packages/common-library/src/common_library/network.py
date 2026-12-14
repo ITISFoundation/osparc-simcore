@@ -38,13 +38,13 @@ def redact_url(url: str) -> str:
     )
 
 
-def redact_url_query(url: object) -> str:
-    """Return a URL with its query removed, for use in logs and messages.
+def redact_url_query(url: str) -> str:
+    """Return a URL without its query string, for use in logs and messages.
 
-    Pre-signed links carry their credentials in the query string
-    (``X-Amz-Signature``, ``X-Amz-Credential``, ...). The scheme, host, path
-    and fragment are kept so the object stays identifiable; the query is not.
-    ``url`` may be any object that stringifies to a URL.
+    The query string can carry credentials (AWS pre-signed links embed
+    X-Amz-Signature and X-Amz-Credential, other links embed access tokens),
+    so logs must not render it. Scheme, host, path and fragment are kept so
+    the resource stays identifiable.
     """
     scheme, netloc, path, _query, fragment = urllib.parse.urlsplit(f"{url}")
     return urllib.parse.urlunsplit((scheme, netloc, path, "", fragment))

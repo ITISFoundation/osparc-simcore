@@ -78,7 +78,7 @@ class _ExtendedClientResponseError(ClientResponseError):
         # - https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingRESTError.html
         return (
             f"status={self.status}, message={self.message}, "
-            f"url={redact_url_query(self.request_info.real_url)}, body={self.body}"
+            f"url={redact_url_query(f'{self.request_info.real_url}')}, body={self.body}"
         )
 
 
@@ -301,7 +301,7 @@ async def _upload_file_part(
                 file_uploader=file_uploader,
             )
             return (part_index, received_e_tag)
-    msg = f"Unexpected error while transferring {file_to_upload} to {redact_url_query(upload_url)}"
+    msg = f"Unexpected error while transferring {file_to_upload} to {redact_url_query(f'{upload_url}')}"
     raise exceptions.S3TransferError(msg)
 
 
