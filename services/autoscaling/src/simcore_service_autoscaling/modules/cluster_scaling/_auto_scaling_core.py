@@ -5,10 +5,9 @@ import datetime
 import functools
 import itertools
 import logging
-from typing import Annotated, Final, cast
+from typing import Final, cast
 
 import arrow
-from annotated_types import doc
 from aws_library.ec2 import (
     EC2InstanceConfig,
     EC2InstanceData,
@@ -18,12 +17,12 @@ from aws_library.ec2 import (
 from aws_library.ec2._errors import (
     EC2AccessError,
     EC2InsufficientCapacityError,
-    EC2SubnetsNotEnoughIPsError,
     EC2TooManyInstancesError,
 )
 from aws_library.ec2._models import AWSTagKey
 from aws_library.ssm._errors import SSMAccessError
 from common_library.logging.logging_errors import create_troubleshooting_log_kwargs
+from common_library.user_messages import user_message
 from fastapi import FastAPI
 from models_library.docker import DockerLabelKey
 from models_library.generated_models.docker_rest_api import Node
@@ -87,19 +86,9 @@ from ._provider_protocol import AutoscalingProvider
 
 _logger = logging.getLogger(__name__)
 
-_MACHINES_NOT_YET_AVAILABLE_ERRORS: Final[
-    Annotated[
-        tuple[type[Exception], ...],
-        doc("AWS has no machine right now. Tasks stay pending and are retried on the next autoscaling cycle"),
-    ]
-] = (
-    EC2InsufficientCapacityError,
-    EC2SubnetsNotEnoughIPsError,
-)
-
-_MSG_WAITING_FOR_MACHINES: Final[Annotated[str, doc("Task Manager message when no machine could be launched")]] = (
-    "Waiting for machine availability. Your job will start automatically when a machine "
-    "becomes available. You can cancel it in the Task Manager."
+_MSG_INSUFFICIENT_CAPACITY: Final[str] = user_message(
+    "Required machine is currently not available. Your task will automatically start when a machine becomes available.",
+    _version=1,
 )
 
 
@@ -165,7 +154,9 @@ async def _analyze_current_cluster(
 
     # Build adjusted resource map from the already-adjusted allowed_instance_types
     # this accounts for OPS services, sidecar overhead, etc
-    adjusted_resources_by_type = {t.name: t.resources for t in allowed_instance_types}
+    adjusted_resources_by_type: dict[InstanceTypeType, Resources] = {
+        t.name: t.resources for t in allowed_instance_types
+    }
 
     # get the EC2 instances we have
     existing_ec2_instances = _adjust_instances_resources(
@@ -936,7 +927,7 @@ async def _launch_instances(
     )
     # parse results
     last_issue = ""
-    machines_not_yet_available = False
+    insufficient_capacity = False
     new_pending_instances: list[EC2InstanceData] = []
     for r in results:
         if isinstance(r, EC2TooManyInstancesError):
@@ -946,9 +937,9 @@ async def _launch_instances(
                 message="Exceptionally high load on computational cluster, please try again later.",
                 level=logging.ERROR,
             )
-        elif isinstance(r, _MACHINES_NOT_YET_AVAILABLE_ERRORS):
-            _logger.warning("Machines could not be launched, AWS has none available: %s", r)
-            machines_not_yet_available = True
+        elif isinstance(r, EC2InsufficientCapacityError):
+            _logger.error("Machines could not be launched due to insufficient AWS capacity: %s", r)
+            insufficient_capacity = True
         elif isinstance(r, BaseException):
             _logger.error("Unexpected error happened when starting EC2 instance: %s", r)
             last_issue = f"{r}"
@@ -966,11 +957,11 @@ async def _launch_instances(
         )
         await post_tasks_log_message(app, tasks=tasks, message=log_message, level=logging.INFO)
 
-    if machines_not_yet_available:
+    if insufficient_capacity:
         await post_tasks_log_message(
             app,
             tasks=tasks,
-            message=_MSG_WAITING_FOR_MACHINES,
+            message=_MSG_INSUFFICIENT_CAPACITY,
             level=logging.INFO,
         )
 

@@ -14,13 +14,13 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterator
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, Final, cast
+from typing import Any, cast
 from unittest import mock
 
 import arrow
 import distributed
 import pytest
-from aws_library.ec2 import Resources
+from aws_library.ec2 import EC2InstanceType, Resources, SimcoreEC2API
 from aws_library.ec2._errors import (
     EC2InsufficientCapacityError,
     EC2SubnetsNotEnoughIPsError,
@@ -51,14 +51,15 @@ from pytest_simcore.helpers.autoscaling import (
 from pytest_simcore.helpers.aws_ec2 import assert_autoscaled_computational_ec2_instances
 from pytest_simcore.helpers.monkeypatch_envs import EnvVarsDict, setenvs_from_dict
 from simcore_service_autoscaling.core.settings import ApplicationSettings
-from simcore_service_autoscaling.models import EC2InstanceData
+from simcore_service_autoscaling.models import EC2InstanceData, InstanceToLaunch
+from simcore_service_autoscaling.modules.cluster_scaling import _auto_scaling_core
 from simcore_service_autoscaling.modules.cluster_scaling._auto_scaling_core import (
+    _launch_instances,
     auto_scale_cluster,
 )
 from simcore_service_autoscaling.modules.cluster_scaling._provider_computational import (
     ComputationalAutoscalingProvider,
 )
-from simcore_service_autoscaling.modules.dask import DaskTaskResources
 from simcore_service_autoscaling.modules.docker import get_docker_client
 from simcore_service_autoscaling.modules.ec2 import get_ec2_client
 from simcore_service_autoscaling.utils.utils_docker import (
@@ -69,6 +70,8 @@ from simcore_service_autoscaling.utils.utils_docker import (
 )
 from types_aiobotocore_ec2.client import EC2Client
 from types_aiobotocore_ec2.literals import InstanceTypeType
+
+type _DaskResourceRequirements = dict[str, int | float | str]
 
 
 @pytest.fixture
@@ -142,12 +145,6 @@ def _assert_rabbit_autoscaling_message_sent(
     assert autoscaling_status_messages[0] == expected_message
 
 
-_MSG_NO_MACHINE_AVAILABLE: Final[str] = (
-    "Waiting for machine availability. Your job will start automatically when a machine "
-    "becomes available. You can cancel it in the Task Manager."
-)
-
-
 def _get_rabbit_log_messages(mock_rabbitmq_post_message: mock.Mock) -> list[LoggerRabbitMessage]:
     return [
         call_args.args[1]
@@ -216,8 +213,8 @@ def ec2_instance_custom_tags(
 
 
 @pytest.fixture
-def create_dask_task_resources() -> Callable[[InstanceTypeType | None, Resources], DaskTaskResources]:
-    def _do(ec2_instance_type: InstanceTypeType | None, task_resource: Resources) -> DaskTaskResources:
+def create_dask_task_resources() -> Callable[[InstanceTypeType | None, Resources], _DaskResourceRequirements]:
+    def _do(ec2_instance_type: InstanceTypeType | None, task_resource: Resources) -> _DaskResourceRequirements:
         resources = _dask_task_resources_from_resources(task_resource)
         if ec2_instance_type is not None:
             resources[create_ec2_resource_constraint_key(ec2_instance_type)] = 1
@@ -264,8 +261,8 @@ async def _create_task_with_resources(
     ec2_client: EC2Client,
     dask_task_imposed_ec2_type: InstanceTypeType | None,
     task_resources: Resources | None,
-    create_dask_task_resources: Callable[[InstanceTypeType | None, Resources], DaskTaskResources],
-    create_dask_task: Callable[[DaskTaskResources], distributed.Future],
+    create_dask_task_resources: Callable[[InstanceTypeType | None, Resources], _DaskResourceRequirements],
+    create_dask_task: Callable[[_DaskResourceRequirements], distributed.Future],
 ) -> distributed.Future:
     if dask_task_imposed_ec2_type and not task_resources:
         instance_types = await ec2_client.describe_instance_types(InstanceTypes=[dask_task_imposed_ec2_type])
@@ -304,7 +301,7 @@ class _ScaleUpParams:
     expected_num_instances: int
 
 
-def _dask_task_resources_from_resources(resources: Resources) -> DaskTaskResources:
+def _dask_task_resources_from_resources(resources: Resources) -> _DaskResourceRequirements:
     return {
         "CPU": resources.cpus,
         "RAM": resources.ram,
@@ -315,8 +312,8 @@ def _dask_task_resources_from_resources(resources: Resources) -> DaskTaskResourc
 @pytest.fixture
 async def create_tasks_batch(
     ec2_client: EC2Client,
-    create_dask_task: Callable[[DaskTaskResources], distributed.Future],
-    create_dask_task_resources: Callable[[InstanceTypeType | None, Resources], DaskTaskResources],
+    create_dask_task: Callable[[_DaskResourceRequirements], distributed.Future],
+    create_dask_task_resources: Callable[[InstanceTypeType | None, Resources], _DaskResourceRequirements],
 ) -> Callable[[_ScaleUpParams], Awaitable[list[distributed.Future]]]:
     async def _(scale_up_params: _ScaleUpParams) -> list[distributed.Future]:
         return await asyncio.gather(
@@ -420,7 +417,7 @@ async def test_cluster_scaling_with_task_with_too_much_resources_starts_nothing(
     with_disabled_hot_buffers: EnvVarsDict,
     app_settings: ApplicationSettings,
     initialized_app: FastAPI,
-    create_dask_task: Callable[[DaskTaskResources], distributed.Future],
+    create_dask_task: Callable[[_DaskResourceRequirements], distributed.Future],
     mock_launch_instances: mock.Mock,
     mock_terminate_instances: mock.Mock,
     mock_rabbitmq_post_message: mock.Mock,
@@ -590,6 +587,7 @@ async def test_cluster_scaling_up_and_down(  # noqa: PLR0915
     # the node is attached first and then tagged and made active right away since we still have the pending task
     mock_docker_find_node_with_name_returns_fake_node.assert_called_once()
     mock_docker_find_node_with_name_returns_fake_node.reset_mock()
+    assert app_settings.AUTOSCALING_EC2_INSTANCES
     expected_docker_node_tags = {
         DOCKER_TASK_EC2_INSTANCE_TYPE_PLACEMENT_CONSTRAINT_KEY: scale_up_params.expected_instance_type
     } | app_settings.AUTOSCALING_EC2_INSTANCES.EC2_INSTANCES_ALLOWED_TYPES[
@@ -867,8 +865,8 @@ async def test_cluster_does_not_scale_up_if_defined_instance_is_not_allowed(
     with_disabled_hot_buffers: EnvVarsDict,
     app_settings: ApplicationSettings,
     initialized_app: FastAPI,
-    create_dask_task: Callable[[DaskTaskResources], distributed.Future],
-    create_dask_task_resources: Callable[[InstanceTypeType | None, Resources], DaskTaskResources],
+    create_dask_task: Callable[[_DaskResourceRequirements], distributed.Future],
+    create_dask_task_resources: Callable[[InstanceTypeType | None, Resources], _DaskResourceRequirements],
     ec2_client: EC2Client,
     faker: Faker,
     caplog: pytest.LogCaptureFixture,
@@ -913,8 +911,8 @@ async def test_cluster_does_not_scale_up_if_defined_instance_is_not_fitting_reso
     with_disabled_hot_buffers: EnvVarsDict,
     app_settings: ApplicationSettings,
     initialized_app: FastAPI,
-    create_dask_task: Callable[[DaskTaskResources], distributed.Future],
-    create_dask_task_resources: Callable[[InstanceTypeType | None, Resources], DaskTaskResources],
+    create_dask_task: Callable[[_DaskResourceRequirements], distributed.Future],
+    create_dask_task_resources: Callable[[InstanceTypeType | None, Resources], _DaskResourceRequirements],
     ec2_client: EC2Client,
     caplog: pytest.LogCaptureFixture,
 ):
@@ -1139,10 +1137,10 @@ async def test_cluster_scaling_up_more_than_allowed_with_multiple_types_max_star
     with_disabled_hot_buffers: EnvVarsDict,
     app_settings: ApplicationSettings,
     initialized_app: FastAPI,
-    create_dask_task: Callable[[DaskTaskResources], distributed.Future],
+    create_dask_task: Callable[[_DaskResourceRequirements], distributed.Future],
     ec2_client: EC2Client,
     dask_spec_local_cluster: distributed.SpecCluster,
-    create_dask_task_resources: Callable[[InstanceTypeType | None, Resources], DaskTaskResources],
+    create_dask_task_resources: Callable[[InstanceTypeType | None, Resources], _DaskResourceRequirements],
     mock_docker_tag_node: mock.Mock,
     mock_rabbitmq_post_message: mock.Mock,
     mock_docker_find_node_with_name_returns_fake_node: mock.Mock,
@@ -1633,10 +1631,14 @@ async def test_cluster_adapts_machines_on_the_fly(  # noqa: PLR0915
     indirect=True,
 )
 @pytest.mark.parametrize(
-    "ec2_launch_error",
+    "ec2_launch_error,expected_message,expected_level,unexpected_message",
     [
         pytest.param(
             EC2InsufficientCapacityError(availability_zones="us-east-1a", instance_type="r5n.4xlarge"),
+            "Required machine is currently not available. Your task will automatically start "
+            "when a machine becomes available.",
+            logging.INFO,
+            "Unexpected issues detected",
             id="AWS has no capacity",
         ),
         pytest.param(
@@ -1645,6 +1647,9 @@ async def test_cluster_adapts_machines_on_the_fly(  # noqa: PLR0915
                 instance_type="r5n.4xlarge",
                 available_ips=0,
             ),
+            "Unexpected issues detected, probably due to high load, please contact support",
+            logging.ERROR,
+            "Required machine is currently not available",
             id="subnets have no free IPs",
         ),
     ],
@@ -1664,7 +1669,7 @@ async def test_cluster_adapts_machines_on_the_fly(  # noqa: PLR0915
         )
     ],
 )
-async def test_cluster_scaling_up_without_machines_available_tells_user_to_wait(
+async def test_cluster_scaling_up_reports_launch_errors(
     minimal_configuration: None,
     with_disabled_hot_buffers: EnvVarsDict,
     app_settings: ApplicationSettings,
@@ -1672,17 +1677,16 @@ async def test_cluster_scaling_up_without_machines_available_tells_user_to_wait(
     create_tasks_batch: Callable[[_ScaleUpParams], Awaitable[list[distributed.Future]]],
     ec2_client: EC2Client,
     ec2_launch_error: Exception,
+    expected_message: str,
+    expected_level: int,
+    unexpected_message: str,
     scale_up_params: _ScaleUpParams,
     mock_rabbitmq_post_message: mock.Mock,
     mocker: MockerFixture,
+    caplog: pytest.LogCaptureFixture,
     dask_spec_local_cluster: distributed.SpecCluster,
 ):
-    """A pending task must not be reported as an unexpected issue when AWS has no
-    machine to launch: it stays queued and starts by itself on a later cycle.
-
-    Instrumentation replaces launch_instances on the client instance, so the patch
-    targets that instance instead of SimcoreEC2API.
-    """
+    """Distinguish insufficient EC2 capacity from subnet IP exhaustion."""
     mocker.patch.object(
         get_ec2_client(initialized_app),
         "launch_instances",
@@ -1705,10 +1709,66 @@ async def test_cluster_scaling_up_without_machines_available_tells_user_to_wait(
     )
 
     log_messages = _get_rabbit_log_messages(mock_rabbitmq_post_message)
-    waiting_messages = [msg for msg in log_messages if _MSG_NO_MACHINE_AVAILABLE in msg.messages[0]]
-    assert waiting_messages, f"no message telling the user to wait in {log_messages}"
-    assert all(msg.log_level == logging.INFO for msg in waiting_messages)
-    assert not any("Unexpected issues detected" in message for msg in log_messages for message in msg.messages)
+    matching_messages = [msg for msg in log_messages if f"[cluster] {expected_message}" in msg.messages]
+    assert matching_messages, f"expected {expected_message!r} in {log_messages}"
+    assert all(msg.log_level == expected_level for msg in matching_messages)
+    assert not any(unexpected_message in message for msg in log_messages for message in msg.messages)
+    assert any(record.levelno >= logging.ERROR and str(ec2_launch_error) in record.message for record in caplog.records)
     assert not any("new machines launched" in message for msg in log_messages for message in msg.messages), (
         f"nothing was launched but {log_messages} announces it"
     )
+
+
+@pytest.mark.parametrize(
+    "error,expected_message,expected_level",
+    [
+        pytest.param(
+            EC2InsufficientCapacityError(availability_zones="us-east-1a", instance_type="r5n.4xlarge"),
+            "Your task will automatically start when a machine becomes available.",
+            logging.INFO,
+            id="insufficient-capacity",
+        ),
+        pytest.param(
+            EC2SubnetsNotEnoughIPsError(
+                subnet_ids=["subnet-not-enough-free-ips"],
+                instance_type="r5n.4xlarge",
+                available_ips=0,
+            ),
+            "Unexpected issues detected",
+            logging.ERROR,
+            id="subnet-ip-exhaustion",
+        ),
+    ],
+)
+async def test_launch_errors_are_reported_separately(
+    mocker: MockerFixture,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+    expected_message: str,
+    expected_level: int,
+):
+    app = FastAPI()
+    app.state.settings = mocker.MagicMock()
+    ec2_client = mocker.create_autospec(SimcoreEC2API, instance=True)
+    app.state.ec2_client = ec2_client
+    ec2_client.launch_instances.side_effect = error
+    instance = InstanceToLaunch(
+        instance_type=EC2InstanceType(name="r5n.4xlarge", resources=Resources.create_as_empty()),
+        node_labels={},
+    )
+    instances = {instance: 1}
+    mocker.patch.object(_auto_scaling_core, "cap_needed_instances", return_value=instances)
+    mocker.patch.object(_auto_scaling_core, "ec2_startup_script", return_value="")
+    post_log = mocker.patch.object(_auto_scaling_core, "post_tasks_log_message")
+    provider = mocker.create_autospec(ComputationalAutoscalingProvider, instance=True)
+    provider.get_ec2_tags.return_value = {}
+
+    launched = await _launch_instances(app, instances, [], provider)
+
+    assert not launched
+    post_log.assert_awaited_once()
+    call = post_log.await_args
+    assert call is not None
+    assert expected_message in call.kwargs["message"]
+    assert call.kwargs["level"] == expected_level
+    assert any(record.levelno >= logging.ERROR and str(error) in record.message for record in caplog.records)
