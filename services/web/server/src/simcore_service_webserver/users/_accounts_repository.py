@@ -320,7 +320,7 @@ async def review_user_pre_registration(
             if current_status is None:
                 raise PreRegistrationNotFoundError(pre_registration_id=pre_registration_id)
             raise PreRegistrationAlreadyReviewedError(
-                pre_registration_id=pre_registration_id, status=f"{current_status}"
+                pre_registration_id=pre_registration_id, status=current_status.value
             )
 
 
