@@ -243,6 +243,19 @@ qx.Class.define("osparc.desktop.SlideshowView", {
       return view;
     },
 
+    __disposeNodeView: function() {
+      if (!this.__nodeView) {
+        return;
+      }
+      this.__nodeView.closeInstructionsWindow();
+      if (this.__mainView.getChildren().includes(this.__nodeView)) {
+        this.__mainView.remove(this.__nodeView);
+      }
+      // release the listeners the view registered on the study's nodes
+      this.__nodeView.destroy();
+      this.__nodeView = null;
+    },
+
     nodeSelected: function(nodeId) {
       const node = this.getStudy().getWorkbench().getNode(nodeId);
       if (node) {
@@ -268,12 +281,7 @@ qx.Class.define("osparc.desktop.SlideshowView", {
         this.__prevNextButtons.setNode(node);
 
         if (view) {
-          if (this.__nodeView) {
-            this.__nodeView.closeInstructionsWindow();
-            if (this.__mainView.getChildren().includes(this.__nodeView)) {
-              this.__mainView.remove(this.__nodeView);
-            }
-          }
+          this.__disposeNodeView();
           this.__mainView.addAt(view, 1, {
             flex: 1
           });
@@ -304,8 +312,8 @@ qx.Class.define("osparc.desktop.SlideshowView", {
         if (notStartedDependencies && notStartedDependencies.length) {
           this.fireDataEvent("startPartialPipeline", notStartedDependencies);
         }
-      } else if (this.__nodeView) {
-        this.__mainView.remove(this.__nodeView);
+      } else {
+        this.__disposeNodeView();
       }
       this.getStudy().getUi().setCurrentNodeId(nodeId);
     },
