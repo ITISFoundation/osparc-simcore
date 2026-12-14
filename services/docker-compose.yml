@@ -184,7 +184,7 @@ services:
       ]
 
   redis:
-    image: "valkey/valkey:7.2.16@sha256:edf27a750238c2a8be56d6c365d21930926cfee23385efe88cc6df9df2c911a1"
+    image: "valkey/valkey:7.2.16@sha256:ded508694c6779cf541c7adf0fe37a2b245e0ebaea13f8a1ee39c0082ea17f51"
     init: true
     hostname: "{{.Node.Hostname}}-{{.Task.Slot}}"
     command: [

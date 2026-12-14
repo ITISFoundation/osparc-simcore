@@ -1253,7 +1253,6 @@ async def test_project_node_lifetime(  # noqa: PLR0915
     body = {
         "service_key": "simcore/services/dynamic/key",
         "service_version": "1.3.4",
-        "service_id": None,
     }
     resp = await client.post(url.path, json=body)
     data, _errors = await assert_status(resp, expected_response_on_create)
@@ -1271,7 +1270,6 @@ async def test_project_node_lifetime(  # noqa: PLR0915
     body = {
         "service_key": "simcore/services/comp/key",
         "service_version": "1.3.4",
-        "service_id": None,
     }
     resp = await client.post(f"{url}", json=body)
     data, _errors = await assert_status(resp, expected_response_on_create)

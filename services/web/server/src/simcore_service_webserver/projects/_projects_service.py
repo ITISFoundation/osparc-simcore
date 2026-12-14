@@ -776,7 +776,10 @@ def _cache_pricing_lookup(*key_fields: str) -> Callable[..., Any]:
             ttl=_TTL_CACHE_PRICING_LOOKUPS.total_seconds(),
             lease=int(_TTL_CACHE_PRICING_LOOKUPS.total_seconds()),
             key_builder=lambda fn, *_args, **kw: "_".join(
-                [f"{fn.__name__}", *(f"{kw[field]}" for field in key_fields)]
+                [
+                    f"{fn.__name__}",
+                    *(f"{kw[field]}" for field in key_fields),
+                ]
             ),
         ),
     )
@@ -1494,7 +1497,6 @@ async def add_project_node(
     product_api_base_url: str,
     service_key: ServiceKey,
     service_version: ServiceVersion,
-    service_id: str | None,
     client_session_id: ClientSessionID | None,
 ) -> NodeID:
     _logger.debug(
@@ -1514,7 +1516,7 @@ async def add_project_node(
         permission="write",
     )
 
-    node_uuid = NodeID(service_id if service_id else f"{uuid4()}")
+    node_uuid = NodeID(f"{uuid4()}")
     default_resources = await catalog_service.get_service_resources(
         request.app, user_id, service_key, service_version, product_name
     )

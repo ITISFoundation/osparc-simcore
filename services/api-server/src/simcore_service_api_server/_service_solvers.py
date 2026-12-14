@@ -82,6 +82,9 @@ class SolverService:
             pagination_limit=pagination_limit,
         )
 
+        if not releases:
+            return [], page_meta
+
         service_instance = await self.catalog_service.get(
             name=solver_key,
             version=releases[-1].version,

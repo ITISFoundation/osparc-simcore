@@ -28,7 +28,6 @@ __all__: tuple[str, ...] = ("ServiceResourcesDict",)
 class NodeCreate(InputSchemaWithoutCamelCase):
     service_key: ServiceKey
     service_version: ServiceVersion
-    service_id: str | None = None
 
 
 type BootOptions = dict
@@ -164,7 +163,7 @@ class NodeGetIdle(OutputSchema):
     service_uuid: NodeID
 
     @classmethod
-    def from_node_id(cls, node_id: NodeID) -> "NodeGetIdle":
+    def from_node_id(cls, node_id: NodeID) -> NodeGetIdle:
         return cls(service_state="idle", service_uuid=node_id)
 
     @staticmethod
@@ -197,7 +196,7 @@ class NodeGetUnknown(OutputSchema):
     )
 
     @classmethod
-    def from_node_id(cls, node_id: NodeID) -> "NodeGetUnknown":
+    def from_node_id(cls, node_id: NodeID) -> NodeGetUnknown:
         return cls(service_state="unknown", service_uuid=node_id)
 
 
