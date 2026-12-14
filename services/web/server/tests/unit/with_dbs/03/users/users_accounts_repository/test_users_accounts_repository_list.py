@@ -72,15 +72,24 @@ async def test_list_user_pre_registrations(
     assert count == 3
     assert len(all_registrations) == 3
 
-    # 2. Filter by email pattern
+    # 2. Filter by exact email; a value that is only a substring of stored
+    # emails must not match those rows
     test_registrations, count = await _accounts_repository.list_user_pre_registrations(
+        sqlalchemy_async_engine,
+        filter_by_pre_email="test2@example.com",
+        filter_by_product_name=product_name,
+    )
+    assert count == 1
+    assert len(test_registrations) == 1
+    assert test_registrations[0]["pre_email"] == "test2@example.com"
+
+    substring_registrations, count = await _accounts_repository.list_user_pre_registrations(
         sqlalchemy_async_engine,
         filter_by_pre_email="test",
         filter_by_product_name=product_name,
     )
-    assert count == 3
-    assert len(test_registrations) == 3
-    assert all("test" in reg["pre_email"] for reg in test_registrations)
+    assert count == 0
+    assert substring_registrations == []
 
     # 3. Filter by status - APPROVED
     approved_registrations, count = await _accounts_repository.list_user_pre_registrations(

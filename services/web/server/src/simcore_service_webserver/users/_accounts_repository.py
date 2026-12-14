@@ -5,6 +5,7 @@ import sqlalchemy as sa
 import sqlalchemy.exc
 from common_library.exclude import Unset, is_unset
 from common_library.users_enums import AccountRequestStatus
+from models_library.emails import LowerCaseEmailStr
 from models_library.list_operations import OrderClause
 from models_library.products import ProductName
 from models_library.users import (
@@ -142,7 +143,7 @@ async def list_user_pre_registrations(
     engine: AsyncEngine,
     connection: AsyncConnection | None = None,
     *,
-    filter_by_pre_email: str | None = None,
+    filter_by_pre_email: LowerCaseEmailStr | None = None,
     filter_by_product_name: ProductName | Unset = Unset.VALUE,
     filter_by_account_request_status: AccountRequestStatus | None = None,
     pagination_limit: int = 50,
@@ -153,7 +154,8 @@ async def list_user_pre_registrations(
     Args:
         engine: Database engine
         connection: Optional existing connection
-        filter_by_pre_email: Filter by email pattern (SQL LIKE pattern)
+        filter_by_pre_email: Exact email address. One applicant's email can contain
+            another's, so a review lookup must never match by substring
         filter_by_product_name: Filter by product name
         filter_by_account_request_status: Filter by account request status
         pagination_limit: Maximum number of results to return
@@ -167,7 +169,7 @@ async def list_user_pre_registrations(
 
     # Apply filters if provided
     if filter_by_pre_email is not None:
-        where_conditions.append(users_pre_registration_details.c.pre_email.ilike(f"%{filter_by_pre_email}%"))
+        where_conditions.append(users_pre_registration_details.c.pre_email == filter_by_pre_email)
 
     if not is_unset(filter_by_product_name):
         where_conditions.append(users_pre_registration_details.c.product_name == filter_by_product_name)
@@ -265,6 +267,13 @@ async def review_user_pre_registration(
         extras: Optional patch of known top-level extras keys (``PreRegistrationExtraKey``,
             build entries via the ``create_*_extras`` helpers) merged into the record's
             existing extras
+
+    A review only transitions from PENDING. When a concurrent review already
+    moved the record, this raises instead of overwriting the recorded decision.
+
+    Raises:
+        PreRegistrationNotFoundError: the record does not exist
+        PreRegistrationAlreadyReviewedError: the record is no longer PENDING
     """
     if new_status not in {AccountRequestStatus.APPROVED, AccountRequestStatus.REJECTED}:
         msg = f"Invalid status for review: {new_status}. Must be APPROVED or REJECTED."
@@ -292,11 +301,27 @@ async def review_user_pre_registration(
             merged_extras = {**current_extras, **extras}
             update_values["extras"] = merged_extras
 
-        await conn.execute(
+        result = await conn.execute(
             users_pre_registration_details.update()
             .values(**update_values)
-            .where(users_pre_registration_details.c.id == pre_registration_id)
+            .where(
+                users_pre_registration_details.c.id == pre_registration_id,
+                users_pre_registration_details.c.account_request_status == AccountRequestStatus.PENDING,
+            )
         )
+        if result.rowcount == 0:
+            current_status = (
+                await conn.execute(
+                    sa.select(users_pre_registration_details.c.account_request_status).where(
+                        users_pre_registration_details.c.id == pre_registration_id
+                    )
+                )
+            ).scalar_one_or_none()
+            if current_status is None:
+                raise PreRegistrationNotFoundError(pre_registration_id=pre_registration_id)
+            raise PreRegistrationAlreadyReviewedError(
+                pre_registration_id=pre_registration_id, status=f"{current_status}"
+            )
 
 
 async def get_pre_registration_by_id(
