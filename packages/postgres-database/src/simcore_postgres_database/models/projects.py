@@ -1,9 +1,12 @@
 """Projects table"""
 
 import enum
+from datetime import UTC, datetime
 
 import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.engine.interfaces import Dialect
 from sqlalchemy.sql import expression, func
 
 from ._common import RefActions, column_trashed_by_user, column_trashed_datetime
@@ -16,10 +19,33 @@ class ProjectType(enum.Enum):
     STANDARD = "STANDARD"
 
 
-class ProjectTemplateType(str, enum.Enum):
+class ProjectTemplateType(enum.StrEnum):
     TEMPLATE = "TEMPLATE"
     TUTORIAL = "TUTORIAL"
     HYPERTOOL = "HYPERTOOL"
+
+
+class TimestamptzAsNaiveUTC(sa.TypeDecorator):
+    """A `timestamptz` column that binds and reads naive UTC datetimes.
+
+    The column stores timezone-aware instants, but consumers of these columns
+    (webserver API rendering, legacy repositories binding naive `utils.now()`)
+    treat the values as naive UTC, as they were before the column became
+    `timestamptz`. A naive bind value is taken as UTC.
+    """
+
+    impl = sa.DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:  # noqa: ARG002
+        if isinstance(value, datetime) and value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value
+
+    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:  # noqa: ARG002
+        if value is not None and value.tzinfo is not None:
+            return value.astimezone(UTC).replace(tzinfo=None)
+        return value
 
 
 projects = sa.Table(
@@ -126,14 +152,14 @@ projects = sa.Table(
     # LIFECYCLE ----------------------------
     sa.Column(
         "creation_date",
-        sa.DateTime(),
+        TimestamptzAsNaiveUTC(),
         nullable=False,
         server_default=func.now(),
         doc="Timestamp on creation",
     ),
     sa.Column(
         "last_change_date",
-        sa.DateTime(),
+        TimestamptzAsNaiveUTC(),
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
@@ -220,7 +246,8 @@ BEGIN
 
     IF group_id IS NOT NULL THEN
         IF TG_OP = 'INSERT' THEN
-            INSERT INTO "project_to_groups" ("gid", "project_uuid", "read", "write", "delete") VALUES (group_id, NEW.uuid, TRUE, TRUE, TRUE);
+            INSERT INTO "project_to_groups" ("gid", "project_uuid", "read", "write", "delete")
+            VALUES (group_id, NEW.uuid, TRUE, TRUE, TRUE);
         END IF;
     END IF;
     RETURN NULL;
@@ -228,8 +255,8 @@ END; $$ LANGUAGE 'plpgsql';
     """
 )
 
-sa.event.listen(projects, "after_create", assign_project_access_rights_to_owner_group_procedure)
-sa.event.listen(
+event.listen(projects, "after_create", assign_project_access_rights_to_owner_group_procedure)
+event.listen(
     projects,
     "after_create",
     new_project_trigger,
