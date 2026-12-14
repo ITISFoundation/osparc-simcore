@@ -26441,7 +26441,7 @@
             },
             "type": "object",
             "title": "Custom",
-            "description": "Custom key-value map. The keys job_name, group_id and group_name are reserved: the API server sets them for the project backing a job it launches, and the values a user sets for them are ignored."
+            "description": "Custom key-value map"
           }
         },
         "type": "object",
@@ -28427,7 +28427,9 @@
           "stopped_at",
           "service_run_status",
           "credit_cost",
-          "transaction_status"
+          "transaction_status",
+          "job_name",
+          "group_name"
         ],
         "title": "ServiceRunGet"
       },

@@ -49,8 +49,8 @@ class ServiceRunGet(BaseModel):  # NOTE: this is already in use so I didnt modif
     credit_cost: Decimal | None
     transaction_status: CreditTransactionStatus | None
     # snapshot of the names the run was started with, None for runs recorded without them
-    job_name: str | None = None
-    group_name: str | None = None
+    job_name: str | None
+    group_name: str | None
 
 
 class PricingUnitGet(OutputSchema):

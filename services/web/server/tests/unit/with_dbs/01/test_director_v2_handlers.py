@@ -289,30 +289,39 @@ async def test_start_computation_with_invalid_encryption(
         assert expected_error_fragment in str(error)
 
 
+_JOB_NAME = "spinal cord model"
+_GROUP_NAME = "batch 12"
+
+
 @pytest.fixture
-def project_custom_metadata(postgres_db: sa.engine.Engine):
-    written: list[str] = []
+async def user_project_with_job_custom_metadata(
+    sqlalchemy_async_engine: AsyncEngine,
+    user_project: ProjectDict,
+) -> AsyncIterator[ProjectDict]:
+    """user_project with the job name and group name an api-server job stores in its custom metadata"""
+    # pylint: disable=contextmanager-generator-missing-cleanup
+    async with insert_and_get_row_lifespan(
+        sqlalchemy_async_engine,
+        table=projects_metadata,
+        values={
+            "project_uuid": user_project["uuid"],
+            "custom": {"job_name": _JOB_NAME, "group_name": _GROUP_NAME},
+        },
+        pk_col=projects_metadata.c.project_uuid,
+    ):
+        yield user_project
 
-    def _write(project_uuid: str, custom: dict[str, str]) -> None:
-        written.append(project_uuid)
-        with postgres_db.connect() as con:
-            con.execute(projects_metadata.insert().values(project_uuid=project_uuid, custom=custom))
 
-    yield _write
-    with postgres_db.connect() as con:
-        con.execute(projects_metadata.delete())
-
-
-def _capture_start_computation_options(mocker: MockerFixture) -> list[dict]:
+def _capture_start_computation_options(mocker: MockerFixture) -> list[dict[str, Any]]:
+    start_options: list[dict[str, Any]] = []
     original_start = DirectorV2RestClient.start_computation
-    captured_options: list[dict] = []
 
-    async def _spy_start(self, project_id_, user_id, product_name, product_api_base_url, **options):
-        captured_options.append(options)
-        return await original_start(self, project_id_, user_id, product_name, product_api_base_url, **options)
+    async def _spy_start(*args, **options: Any) -> tuple[str, int]:
+        start_options.append(options)
+        return await original_start(*args, **options)
 
     mocker.patch.object(DirectorV2RestClient, "start_computation", new=_spy_start)
-    return captured_options
+    return start_options
 
 
 @pytest.mark.parametrize(*standard_role_response(), ids=str)
@@ -321,23 +330,21 @@ async def test_start_computation_forwards_job_name_and_group_name(
     mocker: MockerFixture,
     client: TestClient,
     logged_user: LoggedUser,
-    user_project: ProjectDict,
-    project_custom_metadata: Callable[[str, dict], None],
+    user_project_with_job_custom_metadata: ProjectDict,
     user_role: UserRole,
     expected: ExpectedResponse,
 ):
     assert client.app
-    project_custom_metadata(user_project["uuid"], {"job_name": "spinal cord model", "group_name": "batch 12"})
     captured_options = _capture_start_computation_options(mocker)
 
-    url = client.app.router["start_computation"].url_for(project_id=user_project["uuid"])
+    url = client.app.router["start_computation"].url_for(project_id=user_project_with_job_custom_metadata["uuid"])
     rsp = await client.post(f"{url}")
     await assert_status(rsp, status.HTTP_201_CREATED if user_role == UserRole.GUEST else expected.created)
 
     if user_role != UserRole.ANONYMOUS:
         assert len(captured_options) == 1
-        assert captured_options[0]["job_name"] == "spinal cord model"
-        assert captured_options[0]["group_name"] == "batch 12"
+        assert captured_options[0]["job_name"] == _JOB_NAME
+        assert captured_options[0]["group_name"] == _GROUP_NAME
 
 
 @pytest.mark.parametrize(*standard_role_response(), ids=str)

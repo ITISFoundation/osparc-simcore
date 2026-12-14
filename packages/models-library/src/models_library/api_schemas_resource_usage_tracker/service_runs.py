@@ -35,7 +35,7 @@ class ServiceRunGet(BaseModel):
     # Cost in credits
     credit_cost: Decimal | None
     transaction_status: CreditTransactionStatus | None
-    # snapshot of the names the run was started with, None for runs recorded without them
+    # defaults keep a reply from a tracker without the snapshot valid while a deployment rolls out
     job_name: str | None = None
     group_name: str | None = None
 

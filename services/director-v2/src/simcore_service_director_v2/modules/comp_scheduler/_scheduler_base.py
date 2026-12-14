@@ -83,7 +83,11 @@ _PUBLICATION_CONCURRENCY_LIMIT: Final[int] = 10
 
 
 def _get_service_additional_metadata(run_metadata: RunMetadataDict) -> dict[str, str]:
-    """Names the Usage table shows for this run, stored as-is on the usage entry."""
+    """The names the Usage table shows for this run, stored as-is on the usage entry.
+
+    Only these two: the run metadata also holds the encryption context, the user's email and the
+    wallet, which the resource usage tracker has no use for.
+    """
     return {name: value for name in ("job_name", "group_name") if (value := run_metadata.get(name))}
 
 

@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -13,6 +14,9 @@ from models_library.resource_tracker import (
     StartedAt,
 )
 from models_library.rest_ordering import OrderBy, OrderDirection
+from pytest_simcore.helpers.postgres_tools import (
+    sync_insert_and_get_row_lifespan,
+)
 from servicelib.rabbitmq import RabbitMQRPCClient
 from servicelib.rabbitmq._errors import RPCServerError
 from servicelib.rabbitmq.rpc_interfaces.resource_usage_tracker import (
@@ -210,30 +214,40 @@ def resource_tracker_setup_db_with_job_metadata(
     with postgres_db.connect() as con:
         con.execute(resource_tracker_service_runs.delete())
         con.execute(resource_tracker_credit_transactions.delete())
-        con.execute(
-            resource_tracker_service_runs.insert().values(
-                **random_resource_tracker_service_run(
+
+    primary_keys = [
+        resource_tracker_service_runs.c.product_name,
+        resource_tracker_service_runs.c.service_run_id,
+    ]
+    with ExitStack() as stack:
+        stack.enter_context(
+            sync_insert_and_get_row_lifespan(
+                postgres_db,
+                table=resource_tracker_service_runs,
+                values=random_resource_tracker_service_run(
                     user_id=_USER_ID,
                     service_run_id=_SERVICE_RUN_ID_1,
                     product_name="osparc",
                     root_parent_project_name="zzz parent project",
                     service_additional_metadata={"job_name": _JOB_NAME_RUN_1, "group_name": _GROUP_NAME_RUN_1},
-                )
+                ),
+                pk_cols=primary_keys,
             )
         )
-        con.execute(
-            resource_tracker_service_runs.insert().values(
-                **random_resource_tracker_service_run(
+        stack.enter_context(
+            sync_insert_and_get_row_lifespan(
+                postgres_db,
+                table=resource_tracker_service_runs,
+                values=random_resource_tracker_service_run(
                     user_id=_USER_ID,
                     service_run_id=_SERVICE_RUN_ID_2,
                     product_name="osparc",
                     root_parent_project_name="mmm parent project",
-                )
+                ),
+                pk_cols=primary_keys,
             )
         )
         yield
-        con.execute(resource_tracker_credit_transactions.delete())
-        con.execute(resource_tracker_service_runs.delete())
 
 
 @pytest.mark.rpc_test

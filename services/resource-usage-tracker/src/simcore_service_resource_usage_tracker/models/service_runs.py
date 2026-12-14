@@ -101,8 +101,8 @@ class ServiceRunWithCreditsDB(ServiceRunDB):
     transaction_status: CreditTransactionStatus | None
     project_tags: list[str]
     # from the metadata snapshot, see _DISPLAY_NAME_LABELS
-    job_name: str | None = None
-    group_name: str | None = None
+    job_name: str | None
+    group_name: str | None
 
     model_config = ConfigDict(from_attributes=True)
 
