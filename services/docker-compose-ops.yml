@@ -75,7 +75,7 @@ services:
   buggregator:
     # Fake SMTP server (plus error/dump collector) with web UI — https://buggregator.dev
     # Captured events are kept in memory only, i.e. a restart drops them.
-    image: ghcr.io/buggregator/server:2.17.1
+    image: ghcr.io/buggregator/server:2.21.0
     init: true
     ports:
       - "1025:1025" # SMTP
