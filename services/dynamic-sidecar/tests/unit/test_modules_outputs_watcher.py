@@ -134,7 +134,6 @@ async def outputs_watcher(
 
 @pytest.fixture
 def mock_manager_notification(mocker: MockerFixture, outputs_manager: OutputsManager) -> MagicMock:
-    # every delivered event reaches the manager; the quiet-trigger check runs afterwards
     mock_on_event = MagicMock()
 
     mocker.patch.object(outputs_manager, "on_port_key_change", mock_on_event)
@@ -373,7 +372,6 @@ async def test_port_key_sequential_event_generation(
             chunk_size=file_generation_info.chunk_size,
         )
 
-    # wait for event propagation and the quiet checks to trigger uploads
     async for attempt in AsyncRetrying(**{**_TENACITY_RETRY_PARAMS, "stop": stop_after_delay(30)}):
         with attempt:
             await asyncio.sleep(0)

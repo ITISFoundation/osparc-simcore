@@ -115,7 +115,6 @@ def test_configure_outputs_preserves_lifespan_order(mocker: MockerFixture):
 
 @pytest.fixture
 def with_short_quiet(mocker: MockerFixture) -> None:
-    """short quiet period so event-driven tests do not wait for the production delay"""
     mocker.patch.object(monitor_module, "_NO_EVENTS_COOLDOWN", _SHORT_QUIET)
 
 
@@ -363,7 +362,7 @@ async def test_event_uploads_only_after_the_quiet_period(
 
     outputs_manager.on_port_key_change("output_1")
     await asyncio.sleep(_SHORT_QUIET_S * 0.1)
-    assert pausable_upload.calls == []  # quiet not elapsed yet
+    assert pausable_upload.calls == []
 
     await asyncio.wait_for(pausable_upload.started.wait(), timeout=10)
     pausable_upload.release.set()
@@ -382,7 +381,7 @@ async def test_late_events_postpone_the_upload(
 
     await asyncio.sleep(_SHORT_QUIET_S * 0.4)
     _write_port_content(port_dir, b"v2")
-    outputs_manager.on_port_key_change("output_1")  # timer restarts, nothing uploaded yet
+    outputs_manager.on_port_key_change("output_1")
 
     await asyncio.sleep(_SHORT_QUIET_S * 0.4)
     assert pausable_upload.calls == []
@@ -405,7 +404,6 @@ async def test_upload_of_all_the_burst_content_happens_once_content_stops_changi
         outputs_manager.on_port_key_change("output_1")
         await asyncio.sleep(_SHORT_QUIET_S * 0.05)
 
-    # the quiet period has not elapsed since the last write: nothing uploaded yet
     assert "output_1" not in _uploaded_port_keys(mock_upload_outputs)
 
     # a save runs its checks immediately and uploads the disk state as it is when the save runs
@@ -426,7 +424,6 @@ async def test_unchanged_content_is_not_uploaded_again(
     await outputs_manager.wait_for_all_uploads_to_finish()
     assert pausable_upload.calls.count(["output_1"]) == 1
 
-    # an event without a content change: the check proves equality and skips
     outputs_manager.on_port_key_change("output_1")
     await asyncio.sleep(_SHORT_QUIET_S * 3)
     assert pausable_upload.calls.count(["output_1"]) == 1
@@ -456,9 +453,7 @@ async def test_failed_upload_is_retried_by_the_safety_sweep(
         await outputs_manager.wait_for_all_uploads_to_finish()
 
     mock_upload_outputs_raises_error.stop_raising_errors()
-    # the failed attempt above recorded nothing: only a later success can fill the list
     assert mock_upload_outputs_raises_error.successful_port_keys == []
-    # no new event and no save: the periodic safety sweep notices the unuploaded content
     async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
         with attempt:
             assert port_key in mock_upload_outputs_raises_error.successful_port_keys
@@ -526,7 +521,6 @@ async def test_reverted_content_after_a_replaced_put_is_uploaded_anyway(
     _write_port_content(port_dir, v1)  # the content returns to the certified state while the PUT ships v2
     pausable_upload.release.set()
 
-    # the PUT stored bytes no scan verified: the v1 certification is void
     await asyncio.wait_for(pausable_upload.started.wait(), timeout=10)
     pausable_upload.release.set()
     await outputs_manager.wait_for_all_uploads_to_finish()
@@ -538,11 +532,10 @@ async def test_background_never_uploads_empty_content_that_was_never_uploaded(
     single_port_manager: tuple[OutputsManager, Path],
 ):
     outputs_manager, _port_dir = single_port_manager
-    # the port directory does not exist and nothing was uploaded in this session
     outputs_manager.on_port_key_change("output_1")
     await asyncio.sleep(_SHORT_QUIET_S * 3)
 
-    # the empty scan is stable, but uploading it would clear remote data this session never wrote
+    # uploading an empty scan would clear remote data this session never wrote
     assert pausable_upload.calls == []
 
 
@@ -562,7 +555,6 @@ async def test_deleting_an_uploaded_port_directory_clears_it_in_the_background(
     shutil.rmtree(port_dir)
     outputs_manager.on_port_key_change("output_1")
 
-    # the port settled empty and this session certified content: the empty upload clears the remote
     await asyncio.wait_for(pausable_upload.started.wait(), timeout=10)
     await outputs_manager.wait_for_all_uploads_to_finish()
 
@@ -580,7 +572,6 @@ async def test_deleting_the_directory_during_the_put_still_clears_the_remote(
     outputs_manager.on_port_key_change("output_1")
     await asyncio.wait_for(pausable_upload.started.wait(), timeout=10)
 
-    # the PUT ships v1 and the directory is gone before it completes: the PUT certifies nothing
     shutil.rmtree(port_dir)
     pausable_upload.started.clear()
     pausable_upload.release.set()
@@ -615,7 +606,6 @@ async def test_port_from_a_failed_batch_is_cleared_by_a_later_empty_scan(
     mock_upload_outputs_raises_error.stop_raising_errors()
     outputs_manager.on_port_key_change(port_key)
 
-    # the port settled empty and the failed PUT counts as stored content: the clear runs
     async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
         with attempt:
             assert port_key in mock_upload_outputs_raises_error.successful_port_keys
@@ -649,7 +639,7 @@ async def test_reverted_content_after_a_failed_replacement_upload_is_uploaded_ag
 
     async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
         with attempt:
-            assert mock_upload_outputs_raises_error.mock.call_count >= 2  # the replacement PUT started
+            assert mock_upload_outputs_raises_error.mock.call_count >= 2
 
     _write_port_content(port_dir, v1)
     mock_upload_outputs_raises_error.stop_raising_errors()
@@ -666,7 +656,6 @@ async def test_pending_background_upload_is_dropped_when_a_newer_event_restarts_
     outputs_path: Path,
     port_keys: list[str],
 ):
-    """a quiet-proven request must not outlive a newer filesystem event on the same port"""
     if len(port_keys) < 2:
         pytest.skip("needs one blocked and one quiet port")
     blocked_key, late_key = port_keys[0], port_keys[1]
@@ -677,15 +666,15 @@ async def test_pending_background_upload_is_dropped_when_a_newer_event_restarts_
 
     _write_port_content(outputs_path / late_key, b"a1")
     outputs_manager.on_port_key_change(late_key)
-    await asyncio.sleep(_SHORT_QUIET_S * 2)  # the quiet check schedules the port as pending
+    await asyncio.sleep(_SHORT_QUIET_S * 2)
 
     _write_port_content(outputs_path / late_key, b"a2 final content")
-    outputs_manager.on_port_key_change(late_key)  # a newer event re-arms the quiet check
+    outputs_manager.on_port_key_change(late_key)
 
     pausable_upload.release.set()
     await asyncio.sleep(_SHORT_QUIET_S * 0.6)  # less than a new quiet period since the last write
     uploaded = [uploaded_key for call in pausable_upload.calls for uploaded_key in call]
-    assert late_key not in uploaded  # the stale request must not be dispatched
+    assert late_key not in uploaded
 
     watch = outputs_manager._get_port_watch(blocked_key)  # noqa: SLF001
     assert watch is not None
@@ -695,7 +684,7 @@ async def test_pending_background_upload_is_dropped_when_a_newer_event_restarts_
 
     async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
         with attempt:
-            assert pausable_upload.calls.count([late_key]) == 1  # uploaded after a new quiet period
+            assert pausable_upload.calls.count([late_key]) == 1
 
     await outputs_manager.wait_for_all_uploads_to_finish()
     assert pausable_upload.calls.count([late_key]) == 1
@@ -713,7 +702,6 @@ async def test_safety_sweep_finds_a_port_that_never_delivered_an_event(
         (outputs_path / port_key).mkdir()
     (outputs_path / port_keys[0] / "f.dat").write_bytes(b"content nobody announced")
 
-    # no event and no save ever touched this port: only the sweep can discover it
     async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
         with attempt:
             assert port_keys[0] in _uploaded_port_keys(mock_upload_outputs)
@@ -956,7 +944,6 @@ async def test_cancelling_a_task_that_ignores_cancellation_logs_a_warning_and_re
         assert any("did not stop" in record.getMessage() for record in caplog.records)
         assert not stuck_task.done()
     finally:
-        # stop the stuck task so it does not leak into the next test
         allow_exit.set()
         await stuck_task
 
@@ -966,7 +953,7 @@ async def test_cancelling_the_caller_while_a_task_is_stopping_propagates_the_can
         try:
             await asyncio.sleep(10)
         except asyncio.CancelledError:
-            await asyncio.sleep(1)  # cleanup runs here before the cancellation is honored
+            await asyncio.sleep(1)
             raise
 
     stuck_task = asyncio.create_task(_slow_to_honor_cancellation())
@@ -981,6 +968,5 @@ async def test_cancelling_the_caller_while_a_task_is_stopping_propagates_the_can
         with pytest.raises(asyncio.CancelledError):
             await caller_task
     finally:
-        # the stuck task is still stopping: await it so it does not leak into the next test
         with suppress(asyncio.CancelledError):
             await stuck_task

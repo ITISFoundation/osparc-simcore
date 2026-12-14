@@ -25,7 +25,7 @@ EMPTY_PORT_FINGERPRINT: Final[Annotated[Fingerprint, doc("fingerprint of a port 
 
 class StabilityOutcome(Enum):
     STABLE = auto()  # two finished scans agreed and no hash is pending
-    UNSTABLE = auto()  # no two finished scans agreed before the check ended
+    UNSTABLE = auto()
 
 
 class ContentCheckResult(NamedTuple):

@@ -98,7 +98,6 @@ async def _wait_for(cb: AsyncMock, *, calls: int = 1, timeout_s: float = 5.0) ->
 
 
 async def _assert_port_content_is_stable(monitor: PortContentMonitor) -> str:
-    """Runs an immediate check and returns the proven fingerprint, failing when content is not stable"""
     result = await monitor.check_now()
     assert result.outcome is StabilityOutcome.STABLE
     assert result.fingerprint is not None
@@ -156,7 +155,6 @@ async def test_event_then_quiet_period_reports_stable_content(
 async def test_quiet_period_restarts_on_late_events(
     port_directory: Path, hash_executor: ThreadPoolExecutor, on_stable_content: AsyncMock, mocker: MockerFixture
 ):
-    # events arriving before the quiet period ends must postpone the check
     mocker.patch.object(monitor_module, "_NO_EVENTS_COOLDOWN", _MOVING_QUIET)
     monitor = PortContentMonitor(
         port_key=_PORT_KEY,
@@ -184,7 +182,7 @@ async def test_event_during_check_abandons_the_check(
 
     async def _scan_with_event_in_between():
         await original_scan()
-        monitor.record_filesystem_event()  # an event lands while the check is running
+        monitor.record_filesystem_event()
 
     mocker.patch.object(monitor, "_scan", _scan_with_event_in_between)
 
@@ -217,7 +215,6 @@ async def test_content_that_never_settles_never_reports(
     finally:
         poison.chmod(0o600)
 
-    # a later event re-arms the mechanism once the content can settle
     monitor.record_filesystem_event()
     await _wait_for(on_stable_content)
 
@@ -273,7 +270,6 @@ async def test_check_now_cancels_an_armed_check(
 async def test_cancelling_an_armed_check_stops_it_without_report(
     monitor: PortContentMonitor, on_stable_content: AsyncMock, port_directory: Path, mocker: MockerFixture
 ):
-    # cancellation from outside must stop the check before any scan or report
     mocker.patch.object(monitor_module, "_NO_EVENTS_COOLDOWN", _IDLE_QUIET)
     (port_directory / "a.dat").write_bytes(b"hello")
 
@@ -293,7 +289,6 @@ async def test_cancelling_an_armed_check_stops_it_without_report(
 async def test_check_now_propagates_cancellation_of_its_caller(
     monitor: PortContentMonitor, port_directory: Path, mocker: MockerFixture
 ):
-    # a cancellation aimed at check_now must propagate, not end in the armed-check cleanup
     mocker.patch.object(monitor_module, "_NO_EVENTS_COOLDOWN", _IDLE_QUIET)
     (port_directory / "a.dat").write_bytes(b"hello")
 
@@ -331,7 +326,6 @@ async def test_upload_completed_records_the_fingerprint(
 async def test_sweep_reports_drift_without_events(
     monitor: PortContentMonitor, on_stable_content: AsyncMock, port_directory: Path
 ):
-    # the content changed and no inotify event arrived
     (port_directory / "a.dat").write_bytes(b"hello")
 
     await monitor.sweep()
@@ -355,7 +349,7 @@ async def test_same_size_replacement_with_restored_mtime_is_detected(monitor: Po
     first = await _assert_port_content_is_stable(monitor)
 
     before = file_path.stat()
-    file_path.write_bytes(b"content-v2-bbbb")  # same length as v1
+    file_path.write_bytes(b"content-v2-bbbb")
     os.utime(file_path, ns=(before.st_atime_ns, before.st_mtime_ns))
 
     assert (await monitor.check_now()).outcome is StabilityOutcome.STABLE
@@ -377,7 +371,6 @@ async def test_unstatable_entry_with_failing_readlink_survives_check(
 async def test_unreadable_file_keeps_upload_eligible(
     monitor: PortContentMonitor, port_directory: Path, caplog: pytest.LogCaptureFixture
 ):
-    # a file that never hashes must keep the port eligible for upload, not stuck pending
     poison = port_directory / "poison.dat"
     poison.write_bytes(b"secret")
     poison.chmod(0o000)
@@ -394,7 +387,6 @@ async def test_unreadable_file_keeps_upload_eligible(
 
 
 def _patch_open_to_rewrite_once_after_first_chunk(mocker: MockerFixture, target: Path, final_bytes: bytes) -> None:
-    """Wraps Path.open so the first read of `target` is rewritten mid-hash, once"""
     real_open = Path.open
     rewrite_pending = True
 
@@ -457,7 +449,7 @@ async def test_chunk_rewritten_while_hashing_is_not_cached(
     _patch_open_to_rewrite_once_after_first_chunk(mocker, target, final_bytes)
 
     result: ContentCheckResult | None = None
-    for _ in range(3):  # the refused digest must return the port to a re-hash, never to a cache
+    for _ in range(3):
         result = await monitor.check_now()
         if result.outcome is StabilityOutcome.STABLE:
             break
@@ -486,7 +478,6 @@ async def test_missing_port_directory_scans_as_empty_content(
     with_disable_quiet_delay: None,
     tmp_path: Path,
 ):
-    # a port directory that does not exist holds no content: the scan must say so, not stay pending
     monitor = PortContentMonitor(
         port_key=_PORT_KEY,
         directory=tmp_path / "no-such-port",
@@ -538,7 +529,6 @@ async def test_symlink_with_undecodable_target_is_scanned(
 async def test_adding_or_removing_a_symlink_changes_the_fingerprint(
     monitor: PortContentMonitor, port_directory: Path, tmp_path: Path
 ):
-    # a symlink is an entry of its own: its presence joins the fingerprint, like any file
     (port_directory / "a.dat").write_bytes(b"hello")
     first = (await monitor.check_now()).fingerprint
 
@@ -566,7 +556,6 @@ async def test_names_that_are_not_valid_utf8_are_distinguished(monitor: PortCont
 
 
 async def test_empty_file_and_directory_at_the_same_name_differ(monitor: PortContentMonitor, port_directory: Path):
-    # the sentinel classifies a record: its size does not
     _place_name(port_directory, "x", as_directory=True)
     await _assert_port_content_is_stable(monitor)
     first = monitor._fingerprint  # noqa: SLF001
@@ -580,7 +569,6 @@ async def test_empty_file_and_directory_at_the_same_name_differ(monitor: PortCon
 async def test_uncertified_upload_is_never_matched_against(
     monitor: PortContentMonitor, upload_trust: PortUploadTrust, port_directory: Path
 ):
-    # a PUT of unidentified content must not certify the port
     (port_directory / "a.dat").write_bytes(b"hello")
     await _assert_port_content_is_stable(monitor)
     await _assert_is_upload_completed(monitor, upload_trust)

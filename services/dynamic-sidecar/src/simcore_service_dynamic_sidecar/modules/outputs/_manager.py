@@ -62,7 +62,6 @@ async def _cancel_task_warning_on_timeout(task: Task, task_cancellation_timeout_
 
 
 def _log_unawaited_task_exception(future: Task[None]) -> None:
-    """Logs an exception no one awaited, instead of losing it to a garbage-collection warning"""
     if future.cancelled():
         return
     if (exception := future.exception()) is not None:
@@ -100,7 +99,6 @@ class _PortKeyTracker:
             self._pending_port_keys.add(port_key)
 
     async def add_pending_unless_uploading(self, port_key: str) -> bool:
-        """Schedules the port unless an upload of it is in flight; reports whether it scheduled"""
         async with self._lock:
             if port_key in self._uploading_port_keys:
                 return False
@@ -232,7 +230,7 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
             return
         watch = self._get_port_watch(port_key)
         if watch is not None and watch.trust.is_certified(fingerprint):
-            return  # identical content to the last successful upload: nothing left to send
+            return
         if watch is not None and fingerprint == EMPTY_PORT_FINGERPRINT and not watch.trust.has_stored_content():
             # an empty upload clears the remote port: only a session that stored content there may clear it
             _logger.info("port %s: empty and never uploaded: an upload would clear remote data, skipping", port_key)
@@ -256,7 +254,6 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
             if (candidate := watch.monitor.stable_fingerprint()) is not None:
                 watch.trust.note_upload_started(candidate)
             else:
-                # this PUT archives content the scan could not identify, so it certifies nothing
                 watch.trust.note_upload_uncertified()
 
         async def _upload_ports() -> None:
@@ -327,7 +324,6 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
                 watch = self._get_port_watch(port_key)
                 if watch is None:
                     continue
-                # the PUT stored bytes no scan verified: the previous certification is void
                 watch.trust.note_upload_uncertified()
                 watch.monitor.record_filesystem_event()
         finally:
@@ -364,7 +360,7 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
                 if port_key not in self._port_watches and not await asyncio.to_thread(
                     self._port_directory_has_content, port_key
                 ):
-                    continue  # an untracked empty port has nothing to discover
+                    continue
                 # a lost first notification must not leave the port invisible to every later sweep
                 if (watch := self._get_port_watch(port_key)) is None:
                     continue
@@ -389,7 +385,6 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
             await self._uploading_task_cancel()
             await self._port_key_tracker.move_all_uploading_to_pending()
 
-        # pending port keys carry a finished decision (quiet check or save path): schedule them
         schedulable_port_keys = set(await self._port_key_tracker.get_pending())
         stale_port_keys = {
             port_key
@@ -498,7 +493,6 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
         )
 
     async def _wait_in_flight_upload_round(self) -> None:
-        """Waits for the current upload task and its follow-up verification, if any are running"""
         async for attempt in AsyncRetrying(
             retry=retry_if_exception_type(_UploadRoundRunningError),
             wait=wait_fixed(self.task_monitor_interval_s),

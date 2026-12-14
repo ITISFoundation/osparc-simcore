@@ -74,14 +74,13 @@ class _FileRecord:
     ] = _NON_FILE_SEEN_VALUE
 
     def settle(self, hashed: _HashedFile) -> None:
-        """Records the digest together with the metadata it was computed from"""
         self.digest = hashed.digest
         self.digest_size = hashed.stat_result.st_size
         self.digest_mtime_ns = hashed.stat_result.st_mtime_ns
         self.digest_ctime_ns = hashed.stat_result.st_ctime_ns
 
     def settle_as_changed(self) -> None:
-        """Stores a fresh random digest so no two scans agree while the file cannot be hashed"""
+        # a fresh random digest keeps two scans from agreeing
         self.digest = uuid4().bytes
 
 
@@ -117,7 +116,6 @@ def _fill_digest(job: tuple[str, _FileRecord]) -> None:
         record.settle_as_changed()
         return
     except OSError as err:
-        # a fresh random digest keeps the port unstable across scans
         _logger.debug("port file %s cannot be hashed (%s), treating it as changed", path_str, err)
         record.settle_as_changed()
         return
@@ -125,7 +123,6 @@ def _fill_digest(job: tuple[str, _FileRecord]) -> None:
 
 
 def _broken_link_kind(entry: os.DirEntry[str]) -> str:
-    """Returns a kind string built from the link target, or from the name when it is unreadable"""
     with suppress(OSError):
         # readlink can fail as well: ENAMETOOLONG on a deep tree
         return f"x{Path(entry.path).readlink()}"
@@ -186,7 +183,6 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
         return self._check_task is not None and not self._check_task.done()
 
     async def check_now(self) -> ContentCheckResult:
-        """Runs a stability check immediately and cancels any armed check"""
         self._check_generation += 1
         if self._check_task is not None:
             await cancel_wait_task(self._check_task)
@@ -207,7 +203,7 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
         return self._fingerprint
 
     async def rescan(self) -> Fingerprint | None:
-        """Cancels any armed check and scans once; the fingerprint when the scan leaves no hash pending"""
+        """Fingerprint of this scan, None when a hash is still pending"""
         self._check_generation += 1
         if self._check_task is not None:
             await cancel_wait_task(self._check_task)
@@ -223,10 +219,9 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
             self._check_task.cancel()
 
     async def _arm_stability_check(self, generation: int) -> None:
-        # cancellation ends the check before any scan runs
         await asyncio.sleep(_NO_EVENTS_COOLDOWN.total_seconds())
         if generation != self._check_generation:
-            return  # a newer event took over
+            return
         result = await self._run_stability_check(generation)
         if (
             result.outcome is StabilityOutcome.STABLE
@@ -236,7 +231,6 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
             await self.on_stable_content(self.port_key, fingerprint)
 
     async def _run_stability_check(self, generation: int) -> ContentCheckResult:
-        """Scans until two finished scans agree; UNSTABLE otherwise"""
         try:
             return await self._scan_until_agreement(generation)
         except Exception:  # pylint: disable=broad-except
@@ -264,7 +258,6 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
             loop = asyncio.get_running_loop()
             entries, hash_jobs = await asyncio.to_thread(self._collect_entries)
             if hash_jobs:
-                # the shared executor runs at most HASH_EXECUTOR_MAX_WORKERS jobs at once; the others queue
                 await asyncio.gather(
                     *(loop.run_in_executor(self.hash_executor, _fill_digest, job) for job in hash_jobs)
                 )
@@ -293,7 +286,6 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
         hash_jobs: list[tuple[str, _FileRecord]],
         pending_directories: list[tuple[str, str]],
     ) -> None:
-        """Subdirectories join `pending_directories` for a later round"""
         try:
             scandir_iterator = os.scandir(directory)
         except FileNotFoundError:
@@ -338,7 +330,7 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
             and old.digest_mtime_ns == stat_result.st_mtime_ns
             and old.digest_ctime_ns == stat_result.st_ctime_ns
         ):
-            entries[rel_path] = old  # size, mtime and ctime unchanged: the stored digest stands
+            entries[rel_path] = old
             return
         # mid-write content is incomplete: hashing waits for a size, mtime and ctime repeat
         quiet_since_last_scan = (

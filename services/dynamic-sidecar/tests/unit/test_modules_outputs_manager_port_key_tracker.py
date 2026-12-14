@@ -32,7 +32,7 @@ async def test_port_key_tracker_add_pending_unless_uploading(port_key_tracker: _
 
     await port_key_tracker.move_all_ports_to_uploading()
 
-    # the port is uploading: the schedule request is refused inside the same lock
+    # the upload check and the scheduling share one lock
     assert await port_key_tracker.add_pending_unless_uploading("port_a") is False
     assert "port_a" not in port_key_tracker._pending_port_keys  # noqa: SLF001
 
