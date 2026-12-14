@@ -252,6 +252,8 @@ async def get_pre_registration_by_email_in_product(
 
     The email is matched exactly: one applicant's email can contain another's.
     `(pre_email, product_name)` is unique, so at most one row matches.
+    Stored emails are lowercase, so `email` must already be lowercased (e.g. a
+    `LowerCaseEmailStr` from a validated request); a mixed-case value matches nothing.
 
     Returns:
         The pre-registration record, or None when no row matches the filters
