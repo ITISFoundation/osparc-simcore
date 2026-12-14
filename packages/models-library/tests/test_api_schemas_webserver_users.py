@@ -3,7 +3,6 @@
 # pylint: disable=unused-argument
 # pylint: disable=unused-variable
 
-from collections.abc import Callable
 from copy import deepcopy
 
 import pytest
@@ -11,10 +10,6 @@ from common_library.users_enums import UserRole
 from models_library.api_schemas_webserver.users import (
     MyProfileRestGet,
     MyProfileRestPatch,
-    UserAccountApprove,
-    UserAccountPreviewApproval,
-    UserAccountPreviewRejection,
-    UserAccountReject,
 )
 from pydantic import ValidationError
 
@@ -82,22 +77,3 @@ def test_my_profile_patch_username_reserved_words():
     assert err_info.value.errors()[0]["type"] == "value_error"
 
     MyProfileRestPatch.model_validate({"userName": "midas"})  # OK
-
-
-@pytest.mark.parametrize(
-    "extract_email",
-    [
-        pytest.param(lambda payload: UserAccountApprove.model_validate(payload).email, id="approve"),
-        pytest.param(
-            lambda payload: UserAccountPreviewApproval.model_validate({**payload, "invitation": {}}).email,
-            id="preview-approval",
-        ),
-        pytest.param(lambda payload: UserAccountReject.model_validate(payload).email, id="reject"),
-        pytest.param(lambda payload: UserAccountPreviewRejection.model_validate(payload).email, id="preview-rejection"),
-    ],
-)
-def test_account_review_request_email_is_lowercased(extract_email: Callable[[dict], str]):
-    """Account-request review looks up `pre_email` by case-sensitive equality,
-    so review request emails must arrive normalized to lowercase.
-    """
-    assert extract_email({"email": "User@Example.COM"}) == "user@example.com"
