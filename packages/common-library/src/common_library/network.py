@@ -38,6 +38,18 @@ def redact_url(url: str) -> str:
     )
 
 
+def redact_url_query(url: str) -> str:
+    """Return a URL without its query string, for use in logs and messages.
+
+    The query string can carry credentials (AWS pre-signed links embed
+    X-Amz-Signature and X-Amz-Credential, other links embed access tokens),
+    so logs must not render it. Scheme, host, path and fragment are kept so
+    the resource stays identifiable.
+    """
+    scheme, netloc, path, _query, fragment = urllib.parse.urlsplit(f"{url}")
+    return urllib.parse.urlunsplit((scheme, netloc, path, "", fragment))
+
+
 def extract_email_domain(email: str) -> str:
     """Return the domain part of an email address.
 
