@@ -88,7 +88,12 @@ def _get_service_additional_metadata(run_metadata: RunMetadataDict) -> dict[str,
     Only these two: the run metadata also holds the encryption context, the user's email and the
     wallet, which the resource usage tracker has no use for.
     """
-    return {name: value for name in ("job_name", "group_name") if (value := run_metadata.get(name))}
+    metadata: dict[str, str] = {}
+    if job_name := run_metadata.get("job_name"):
+        metadata["job_name"] = job_name
+    if group_name := run_metadata.get("group_name"):
+        metadata["group_name"] = group_name
+    return metadata
 
 
 def _auto_schedule_callback(

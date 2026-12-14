@@ -193,7 +193,8 @@ _project_tags_subquery = (
 
 
 def _metadata_name(name: str) -> sa.ColumnElement[str]:
-    return resource_tracker_service_runs.c.service_additional_metadata[name].astext
+    expression: sa.ColumnElement[str] = resource_tracker_service_runs.c.service_additional_metadata[name].astext
+    return expression
 
 
 # Names to display for a run. They are labels over the metadata snapshot, so `ORDER BY` can only
