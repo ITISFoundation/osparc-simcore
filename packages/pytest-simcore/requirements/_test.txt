@@ -114,7 +114,7 @@ mypy==2.4.1
     # via sqlalchemy
 mypy-extensions==1.1.0
     # via mypy
-opentelemetry-api==1.45.3
+opentelemetry-api==1.46.1
     # via fastapi
 orjson==3.13.0
     # via
