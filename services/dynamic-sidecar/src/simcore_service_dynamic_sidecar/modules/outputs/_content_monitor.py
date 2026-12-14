@@ -6,7 +6,7 @@ import os
 import stat as stat_module
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Final, NamedTuple
@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import xxhash
 from annotated_types import doc
+from common_library.async_tools import cancel_wait_task
 from models_library.services_types import ServicePortKey
 from pydantic import ByteSize, PositiveInt, TypeAdapter
 
@@ -62,15 +63,15 @@ class _HashedFile(NamedTuple):
 
 @dataclass(slots=True)
 class _FileRecord:
-    digest: Annotated[bytes | None, doc("None until the file is quiet and hashed")]
-    digest_size: Annotated[int | None, doc("size the digest was computed from")]
-    digest_mtime_ns: Annotated[int | None, doc("mtime the digest was computed from")]
-    digest_ctime_ns: Annotated[int | None, doc("ctime the digest was computed from")]
-    seen_size: Annotated[int, doc("size observed by the most recent scan")]
-    seen_mtime_ns: Annotated[int, doc("mtime observed by the most recent scan")]
+    digest: Annotated[bytes | None, doc("None until the file is quiet and hashed")] = None
+    digest_size: Annotated[int | None, doc("size the digest was computed from")] = None
+    digest_mtime_ns: Annotated[int | None, doc("mtime the digest was computed from")] = None
+    digest_ctime_ns: Annotated[int | None, doc("ctime the digest was computed from")] = None
+    seen_size: Annotated[int, doc("size observed by the most recent scan")] = _NON_FILE_SEEN_VALUE
+    seen_mtime_ns: Annotated[int, doc("mtime observed by the most recent scan")] = _NON_FILE_SEEN_VALUE
     seen_ctime_ns: Annotated[
         int, doc("ctime observed by the most recent scan; a rewrite bumps it even with a restored mtime")
-    ]
+    ] = _NON_FILE_SEEN_VALUE
 
     def settle(self, hashed: _HashedFile) -> None:
         """Records the digest together with the metadata it was computed from"""
@@ -124,7 +125,7 @@ def _fill_digest(job: tuple[str, _FileRecord]) -> None:
 
 
 def _broken_link_kind(entry: os.DirEntry[str]) -> str:
-    """Returns the entry's link target when readable, otherwise its name"""
+    """Returns a kind string built from the link target, or from the name when it is unreadable"""
     with suppress(OSError):
         # readlink can fail as well: ENAMETOOLONG on a deep tree
         return f"x{Path(entry.path).readlink()}"
@@ -132,29 +133,13 @@ def _broken_link_kind(entry: os.DirEntry[str]) -> str:
 
 
 def _nonfile_record(kind: str) -> _FileRecord:
-    """Entry for a non-regular file: identified by kind, never hashed, always stable."""
-    return _FileRecord(
-        digest=os.fsencode(f"s{kind}"),
-        digest_size=None,
-        digest_mtime_ns=None,
-        digest_ctime_ns=None,
-        seen_size=_NON_FILE_SEEN_VALUE,
-        seen_mtime_ns=_NON_FILE_SEEN_VALUE,
-        seen_ctime_ns=_NON_FILE_SEEN_VALUE,
-    )
+    """Entry for a non-regular file: identified by kind, never hashed, always stable"""
+    return _FileRecord(digest=os.fsencode(f"s{kind}"))
 
 
 def _unlistable_record() -> _FileRecord:
-    """Entry for a directory that cannot be listed: stays pending, so scans never agree."""
-    return _FileRecord(
-        digest=None,
-        digest_size=None,
-        digest_mtime_ns=None,
-        digest_ctime_ns=None,
-        seen_size=_NON_FILE_SEEN_VALUE,
-        seen_mtime_ns=_NON_FILE_SEEN_VALUE,
-        seen_ctime_ns=_NON_FILE_SEEN_VALUE,
-    )
+    """Entry for a directory that cannot be listed: stays pending, so scans never agree"""
+    return _FileRecord()
 
 
 def _compute_fingerprint(entries: dict[str, _FileRecord]) -> str:
@@ -172,43 +157,28 @@ def _compute_fingerprint(entries: dict[str, _FileRecord]) -> str:
     return hasher.hexdigest()
 
 
-async def _await_cancelled_task(task: asyncio.Task[None]) -> None:
-    """Awaits a task the caller cancelled, consuming only that task's own cancellation"""
-    await asyncio.wait((task,))  # the task's exception/cancellation does not cross this await
-    if not task.cancelled():
-        task.result()  # re-raises the task's own failure
-
-
+@dataclass(kw_only=True)
 class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
     """Tracks content stability of one port directory; reports settled content via `on_stable_content`."""
 
-    def __init__(
-        self,
-        *,
-        port_key: ServicePortKey,
-        directory: Path,
-        hash_executor: ThreadPoolExecutor,
-        on_stable_content: OnStableContentCB,
-    ) -> None:
-        self._port_key = port_key
-        self._directory = directory
-        self._hash_executor = hash_executor
-        self._on_stable_content = on_stable_content
+    port_key: ServicePortKey
+    directory: Path
+    hash_executor: ThreadPoolExecutor
+    on_stable_content: OnStableContentCB
 
-        self._entries: dict[str, _FileRecord] = {}
-        self._fingerprint: str | None = None
-        self._pending_hashes: int = 0
-
-        self._scan_lock = asyncio.Lock()
-        self._check_generation = 0
-        self._check_task: asyncio.Task[None] | None = None
+    _entries: dict[str, _FileRecord] = field(default_factory=dict, init=False)
+    _fingerprint: Fingerprint | None = field(default=None, init=False)
+    _pending_hashes: int = field(default=0, init=False)
+    _scan_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
+    _check_generation: int = field(default=0, init=False)
+    _check_task: asyncio.Task[None] | None = field(default=None, init=False)
 
     def record_filesystem_event(self) -> None:
-        """Records filesystem activity: the stability check runs `_NO_EVENTS_COOLDOWN` after the last event."""
+        """The stability check runs `_NO_EVENTS_COOLDOWN` after the last event"""
         self._check_generation += 1  # invalidates any check already running
         self._cancel_armed_check()
         self._check_task = asyncio.create_task(
-            self._arm_stability_check(self._check_generation), name=f"content_stability_check_{self._port_key}"
+            self._arm_stability_check(self._check_generation), name=f"content_stability_check_{self.port_key}"
         )
 
     def has_pending_work(self) -> bool:
@@ -218,9 +188,8 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
     async def check_now(self) -> ContentCheckResult:
         """Runs a stability check immediately and cancels any armed check"""
         self._check_generation += 1
-        if self._check_task is not None and not self._check_task.done():
-            self._check_task.cancel()
-            await _await_cancelled_task(self._check_task)
+        if self._check_task is not None:
+            await cancel_wait_task(self._check_task)
         return await self._run_stability_check(self._check_generation)
 
     async def sweep(self) -> None:
@@ -229,7 +198,7 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
             return
         result = await self._run_stability_check(self._check_generation)
         if result.outcome is StabilityOutcome.STABLE and (fingerprint := result.fingerprint) is not None:
-            await self._on_stable_content(self._port_key, fingerprint)
+            await self.on_stable_content(self.port_key, fingerprint)
 
     def stable_fingerprint(self) -> Fingerprint | None:
         """The last scan's fingerprint while no hash is pending; runs no scan itself"""
@@ -240,9 +209,8 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
     async def rescan(self) -> Fingerprint | None:
         """Cancels any armed check and scans once; the fingerprint when the scan leaves no hash pending"""
         self._check_generation += 1
-        if self._check_task is not None and not self._check_task.done():
-            self._check_task.cancel()
-            await _await_cancelled_task(self._check_task)
+        if self._check_task is not None:
+            await cancel_wait_task(self._check_task)
         await self._scan()
         return self.stable_fingerprint()
 
@@ -265,14 +233,14 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
             and (fingerprint := result.fingerprint) is not None
             and generation == self._check_generation
         ):
-            await self._on_stable_content(self._port_key, fingerprint)
+            await self.on_stable_content(self.port_key, fingerprint)
 
     async def _run_stability_check(self, generation: int) -> ContentCheckResult:
         """Scans until two finished scans agree; UNSTABLE otherwise"""
         try:
             return await self._scan_until_agreement(generation)
         except Exception:  # pylint: disable=broad-except
-            _logger.warning("port %s content check failed, will retry", self._port_key, exc_info=True)
+            _logger.warning("port %s content check failed, will retry", self.port_key, exc_info=True)
             return ContentCheckResult(outcome=StabilityOutcome.UNSTABLE, fingerprint=None)
 
     async def _scan_until_agreement(self, generation: int) -> ContentCheckResult:
@@ -296,9 +264,9 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
             loop = asyncio.get_running_loop()
             entries, hash_jobs = await asyncio.to_thread(self._collect_entries)
             if hash_jobs:
-                # hashing runs after the stat pass and covers only the files that changed
+                # the shared executor runs at most HASH_EXECUTOR_MAX_WORKERS jobs at once; the others queue
                 await asyncio.gather(
-                    *(loop.run_in_executor(self._hash_executor, _fill_digest, job) for job in hash_jobs)
+                    *(loop.run_in_executor(self.hash_executor, _fill_digest, job) for job in hash_jobs)
                 )
             fingerprint = await asyncio.to_thread(_compute_fingerprint, entries)
 
@@ -308,10 +276,10 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
             return _ScanResult(fingerprint=fingerprint, pending_hashes=self._pending_hashes)
 
     def _collect_entries(self) -> tuple[dict[str, _FileRecord], list[tuple[str, _FileRecord]]]:
-        """Lists and stats the tree, then queues only the files that changed for hashing."""
+        """Queues only the files that changed since the last scan for hashing"""
         entries: dict[str, _FileRecord] = {}
         hash_jobs: list[tuple[str, _FileRecord]] = []
-        pending_directories: list[tuple[str, str]] = [(str(self._directory), "")]
+        pending_directories: list[tuple[str, str]] = [(str(self.directory), "")]
         while pending_directories:
             directory, prefix = pending_directories.pop()
             self._list_directory(directory, prefix, entries, hash_jobs, pending_directories)
@@ -325,11 +293,11 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
         hash_jobs: list[tuple[str, _FileRecord]],
         pending_directories: list[tuple[str, str]],
     ) -> None:
-        """Lists one directory; subdirectories join `pending_directories` for a later round"""
+        """Subdirectories join `pending_directories` for a later round"""
         try:
             scandir_iterator = os.scandir(directory)
         except FileNotFoundError:
-            # a missing directory holds no content: the empty scan is the truth about disk
+            # a missing directory has no entries: the port scans as empty
             _logger.debug("directory %s is missing, scanned as empty", directory)
             return
         except OSError as err:
@@ -380,10 +348,6 @@ class PortContentMonitor:  # pylint: disable=too-many-instance-attributes
             and old.seen_ctime_ns == stat_result.st_ctime_ns
         )
         record = _FileRecord(
-            digest=None,
-            digest_size=None,
-            digest_mtime_ns=None,
-            digest_ctime_ns=None,
             seen_size=stat_result.st_size,
             seen_mtime_ns=stat_result.st_mtime_ns,
             seen_ctime_ns=stat_result.st_ctime_ns,

@@ -25,6 +25,10 @@ from servicelib import progress_bar
 from servicelib.background_task import create_periodic_task
 from servicelib.logging_utils import log_catch, log_context
 from simcore_sdk.node_ports_common.file_io_utils import LogRedirectCB
+from tenacity.asyncio import AsyncRetrying
+from tenacity.retry import retry_if_exception_type
+from tenacity.stop import stop_never
+from tenacity.wait import wait_fixed
 
 from ...core.rabbitmq import post_log_message, post_progress_message
 from ...core.settings import ApplicationSettings
@@ -68,6 +72,9 @@ def _log_unawaited_task_exception(future: Task[None]) -> None:
 class UploadPortsFailedError(OsparcErrorMixin, RuntimeError):
     code: str = "dynamic_sidecar.outputs_manager.failed_while_uploading"  # type: ignore[assignment]
     msg_template: str = "Failed while uploading: failures={failures}"
+
+
+class _UploadRoundRunningError(Exception): ...
 
 
 class _PortKeyTracker:
@@ -401,7 +408,7 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
 
             await self._uploading_task_start()
 
-    def set_all_ports_for_upload(self) -> None:
+    def force_safety_sweep(self) -> None:
         _logger.warning("watchdog restarted: outputs events were lost, running a safety sweep on the next tick")
         self._sweep_forced = True
 
@@ -423,8 +430,8 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
                 watch.monitor.shutdown()
             self._hash_executor.shutdown(wait=False, cancel_futures=True)
 
-    async def port_key_content_changed(self, port_key: str) -> None:
-        """schedules `port_key` for upload on the next tick; no check is performed here"""
+    async def schedule_port_key_upload(self, port_key: str) -> None:
+        """Queues `port_key` for upload on the next scheduler tick; no check runs here"""
         # an explicit save request stays dispatchable while a quiet check runs
         self._quiet_decided_port_keys.discard(port_key)
         await self._port_key_tracker.add_pending(port_key)
@@ -442,7 +449,7 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
         # there is no auto detection when these change
         for non_file_port_key in self.outputs_context.non_file_type_port_keys:
             _logger.info("Adding non file port key %s", non_file_port_key)
-            await self.port_key_content_changed(non_file_port_key)
+            await self.schedule_port_key_upload(non_file_port_key)
 
         # let an in-flight upload record first: its verification decides the remaining save work
         await self._wait_in_flight_upload_round()
@@ -459,7 +466,7 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
                     _logger.warning(
                         "port %s content is still moving at save time, uploading the current state", file_port_key
                     )
-                await self.port_key_content_changed(file_port_key)
+                await self.schedule_port_key_upload(file_port_key)
 
         _logger.info("Port status before waiting %s", f"{self._port_key_tracker}")
         while not await self._no_outputs_work_left():  # noqa: ASYNC110
@@ -492,8 +499,15 @@ class OutputsManager:  # pylint: disable=too-many-instance-attributes
 
     async def _wait_in_flight_upload_round(self) -> None:
         """Waits for the current upload task and its follow-up verification, if any are running"""
-        while self._in_flight_upload_round_running():  # noqa: ASYNC110
-            await asyncio.sleep(self.task_monitor_interval_s)
+        async for attempt in AsyncRetrying(
+            retry=retry_if_exception_type(_UploadRoundRunningError),
+            wait=wait_fixed(self.task_monitor_interval_s),
+            stop=stop_never,
+            reraise=True,
+        ):
+            with attempt:
+                if self._in_flight_upload_round_running():
+                    raise _UploadRoundRunningError
 
 
 def configure_outputs_manager(app_lifespan: LifespanManager[FastAPI]) -> None:

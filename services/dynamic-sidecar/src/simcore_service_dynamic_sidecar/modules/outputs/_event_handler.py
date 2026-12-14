@@ -325,7 +325,7 @@ class EventHandlerObserver:  # pylint: disable=too-many-instance-attributes
             # signal the health was degraded and
             # that all the ports should be uploaded when closing
             # the sidecar
-            self.outputs_manager.set_all_ports_for_upload()
+            self.outputs_manager.force_safety_sweep()
 
             with ThreadPoolExecutor(max_workers=1) as executor:
                 loop = get_event_loop()

@@ -245,7 +245,7 @@ def http_client(app: FastAPI, httpx_async_client: AsyncClient, backend_url: AnyH
 @pytest.fixture
 def shared_store(httpx_async_client: AsyncClient) -> SharedStore:
     # pylint: disable=protected-access
-    return httpx_async_client._transport.app.state.shared_store  # noqa: SLF001
+    return httpx_async_client._transport.app.state.shared_store  # pyright: ignore[reportAttributeAccessIssue]  # noqa: SLF001
 
 
 @pytest.fixture
@@ -525,7 +525,7 @@ async def test_create_containers_task_invalid_yaml_spec(
         (_get_task_id_state_save, "unique"),
         (
             _get_task_id_task_ports_inputs_pull,
-            "unique_efc820338c0950e8a546297f3ad5ba4cdf403853a3e62c8e79ed47e475c4b1b9",
+            "unique_efc820338c0950e8a546297f3ad5ba4cdf403853a3e62c8e79ed47e475c4b1b9",  # spellchecker:disable-line
         ),
         (_get_task_id_task_ports_outputs_pull, "unique"),
         (_get_task_id_task_ports_outputs_push, "unique"),
@@ -706,7 +706,7 @@ async def test_container_push_output_ports_missing_node(
     outputs_manager: OutputsManager,
 ):
     for port_key in mock_port_keys if mock_port_keys else []:
-        await outputs_manager.port_key_content_changed(port_key)
+        await outputs_manager.schedule_port_key_upload(port_key)
 
     async def _test_code() -> None:
         await _perioduc_result_and_task_removed(

@@ -241,7 +241,7 @@ async def test_upload_port_wait_sequential(
     outputs_path: Path,
 ):
     for port_key in port_keys:
-        await outputs_manager.port_key_content_changed(port_key=port_key)
+        await outputs_manager.schedule_port_key_upload(port_key=port_key)
 
     assert await outputs_manager._port_key_tracker.no_tracked_ports() is False  # noqa: SLF001
     await outputs_manager.wait_for_all_uploads_to_finish()
@@ -257,7 +257,7 @@ async def test_upload_port_wait_parallel_parallel(
     non_file_type_port_keys: list[str],
     outputs_path: Path,
 ):
-    upload_tasks = [outputs_manager.port_key_content_changed(port_key=port_key) for port_key in port_keys]
+    upload_tasks = [outputs_manager.schedule_port_key_upload(port_key=port_key) for port_key in port_keys]
 
     await asyncio.gather(*upload_tasks)
     await outputs_manager.wait_for_all_uploads_to_finish()
@@ -274,7 +274,7 @@ async def test_recovers_after_raising_error(
 ):
     # expect to raise error the first time uploading
     for port_key in port_keys:
-        await outputs_manager.port_key_content_changed(port_key)
+        await outputs_manager.schedule_port_key_upload(port_key)
         assert await outputs_manager._port_key_tracker.no_tracked_ports() is False  # noqa: SLF001
         await asyncio.sleep(outputs_manager.task_monitor_interval_s * 10)
 
@@ -298,7 +298,7 @@ async def test_recovers_after_raising_error(
     # the second time uploading there is no error to be raised
     mock_upload_outputs_raises_error.stop_raising_errors()
     for port_key in port_keys:
-        await outputs_manager.port_key_content_changed(port_key)
+        await outputs_manager.schedule_port_key_upload(port_key)
         assert await outputs_manager._port_key_tracker.no_tracked_ports() is False  # noqa: SLF001
         await asyncio.sleep(outputs_manager.task_monitor_interval_s * 10)
 
@@ -451,7 +451,7 @@ async def test_failed_upload_is_retried_by_the_safety_sweep(
         port_dir = outputs_path / key
         port_dir.mkdir()
         (port_dir / "f.dat").write_bytes(b"content awaiting a successful upload")
-    await outputs_manager.port_key_content_changed(port_key)
+    await outputs_manager.schedule_port_key_upload(port_key)
     with pytest.raises(UploadPortsFailedError):
         await outputs_manager.wait_for_all_uploads_to_finish()
 
@@ -471,7 +471,7 @@ async def test_content_changed_during_upload_is_reuploaded_without_new_event(
     outputs_manager, port_dir = single_port_manager
     _write_port_content(port_dir, b"v1")
 
-    await outputs_manager.port_key_content_changed("output_1")
+    await outputs_manager.schedule_port_key_upload("output_1")
     await asyncio.wait_for(pausable_upload.started.wait(), timeout=10)
 
     (port_dir / "f.dat").write_bytes(b"v2 changed during the put while the watcher slept")
@@ -489,7 +489,7 @@ async def test_content_change_event_during_upload_uploads_the_change_once_the_pu
     outputs_manager, port_dir = single_port_manager
     _write_port_content(port_dir, b"v1")
 
-    await outputs_manager.port_key_content_changed("output_1")
+    await outputs_manager.schedule_port_key_upload("output_1")
     await asyncio.wait_for(pausable_upload.started.wait(), timeout=10)
 
     (port_dir / "f.dat").write_bytes(b"v2 arrived while the first upload was in flight")
@@ -607,7 +607,7 @@ async def test_port_from_a_failed_batch_is_cleared_by_a_later_empty_scan(
     port_dir.mkdir()
     (port_dir / "f.dat").write_bytes(b"content the failing batch may have stored")
 
-    await outputs_manager.port_key_content_changed(port_key)
+    await outputs_manager.schedule_port_key_upload(port_key)
     with pytest.raises(UploadPortsFailedError):
         await outputs_manager.wait_for_all_uploads_to_finish()
 
@@ -746,7 +746,7 @@ async def test_save_uploads_while_output_io_is_disabled(
     port_keys: list[str],
 ):
     outputs_manager.set_background_uploads_enabled(is_enabled=False)
-    await outputs_manager.port_key_content_changed(port_keys[0])
+    await outputs_manager.schedule_port_key_upload(port_keys[0])
     await outputs_manager.wait_for_all_uploads_to_finish()
     assert port_keys[0] in _uploaded_port_keys(mock_upload_outputs)
 
@@ -838,7 +838,7 @@ async def test_raising_post_upload_check_does_not_wedge_the_manager(
         side_effect=RuntimeError("mocked_check_raised"),
     )
 
-    await outputs_manager.port_key_content_changed(port_keys[0])
+    await outputs_manager.schedule_port_key_upload(port_keys[0])
     await outputs_manager.wait_for_all_uploads_to_finish()
 
     # an unawaited check failure must not leave a port in `uploading`: that blocks every later upload
@@ -848,7 +848,7 @@ async def test_raising_post_upload_check_does_not_wedge_the_manager(
     verify.return_value = True
     uploads_before = len(mock_upload_outputs.call_args_list)
 
-    await outputs_manager.port_key_content_changed(port_keys[0])
+    await outputs_manager.schedule_port_key_upload(port_keys[0])
     await outputs_manager.wait_for_all_uploads_to_finish()
 
     assert len(mock_upload_outputs.call_args_list) > uploads_before
@@ -882,7 +882,7 @@ async def test_upload_that_certified_nothing_is_uploaded_again(
 
     mocker.patch.object(watch.monitor, "stable_fingerprint", side_effect=_stable_fingerprint_uncertified_once)
 
-    await outputs_manager.port_key_content_changed(port_key)
+    await outputs_manager.schedule_port_key_upload(port_key)
     await outputs_manager.wait_for_all_uploads_to_finish()
 
     async for attempt in AsyncRetrying(**_TENACITY_POLL_UPLOADS):
@@ -915,7 +915,7 @@ async def test_slow_safety_sweep_on_one_port_does_not_delay_another_port(
 
     mocker.patch.object(monitor_module.PortContentMonitor, "_scan", new=_scan_when_slow)
 
-    outputs_manager.set_all_ports_for_upload()
+    outputs_manager.force_safety_sweep()
     await asyncio.sleep(outputs_manager.task_monitor_interval_s * 5)  # let the sweep block
     for port_key in port_keys:
         _write_port_content(outputs_path / port_key, b"content")
