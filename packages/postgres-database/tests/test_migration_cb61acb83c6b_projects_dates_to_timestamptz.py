@@ -107,9 +107,9 @@ def test_projects_dates_migration_to_timestamptz(sync_engine: sa.engine.Engine, 
         ).scalar_one()
         assert stored == _STORABLE
 
-        # the model still reads the value back as naive UTC
+        # the model reads the instant back bound to UTC
         model_value = conn.execute(sa.select(projects.c[column]).where(projects.c.uuid == project_uuid)).scalar_one()
-        assert model_value == _STORABLE
+        assert model_value == _STORABLE.replace(tzinfo=UTC)
 
         # the downgrade restores the naive columns without shifting the instants
         conn.commit()  # release the read transaction so ALTER TABLE is not blocked
