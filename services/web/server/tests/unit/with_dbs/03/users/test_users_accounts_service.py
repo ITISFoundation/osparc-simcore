@@ -635,25 +635,25 @@ async def test_pending_request_lookup_resolves_only_the_exact_email(
     newer row whose email merely contains it."""
     sqlalchemy_async_engine = get_asyncpg_engine(app)
     reviewed_email = "reviewed@example.com"
-    squatted_email = "reviewed@example.com.attacker.example"
+    containing_email = "reviewed@example.com.secondary.example"
 
     reviewed_id = await create_user_pre_registration(
         sqlalchemy_async_engine,
         email=reviewed_email,
         created_by=product_owner_user["id"],
         product_name=product_name,
-        pre_first_name="Real",
+        pre_first_name="First",
         pre_last_name="Applicant",
         institution="Test University",
     )
-    squatted_id = await create_user_pre_registration(
+    containing_id = await create_user_pre_registration(
         sqlalchemy_async_engine,
-        email=squatted_email,
+        email=containing_email,
         created_by=product_owner_user["id"],
         product_name=product_name,
-        pre_first_name="Squat",
-        pre_last_name="Ter",
-        institution="Evil Inc",
+        pre_first_name="Second",
+        pre_last_name="Applicant",
+        institution="Test University",
     )
 
     async with sqlalchemy_async_engine.connect() as conn:
@@ -663,12 +663,12 @@ async def test_pending_request_lookup_resolves_only_the_exact_email(
             )
         )
         assert reviewed_created is not None
-        # the squatter's row is linked to an account and is the newest row, so a
+        # the second row is linked to an account and is the newest row, so a
         # substring lookup would answer from it instead of the reviewed row
         await conn.execute(
             sa.update(users_pre_registration_details)
             .values(user_id=product_owner_user["id"], created=reviewed_created + timedelta(hours=1))
-            .where(users_pre_registration_details.c.id == squatted_id)
+            .where(users_pre_registration_details.c.id == containing_id)
         )
         await conn.commit()
 
