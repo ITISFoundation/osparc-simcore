@@ -3,16 +3,15 @@
 # pylint: disable=unused-variable
 # pylint: disable=too-many-arguments
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
 from aiohttp import web
 from common_library.users_enums import AccountRequestStatus
 from models_library.products import ProductName
-from models_library.users import UserID
 from simcore_service_webserver.db.plugin import get_asyncpg_engine
 from simcore_service_webserver.users import _accounts_repository
-from sqlalchemy.ext.asyncio import AsyncEngine
 
 pytest_simcore_core_services_selection = [
     "postgres",
@@ -21,49 +20,19 @@ pytest_simcore_core_services_selection = [
 ]
 
 
-async def _create_pending_pre_registration(
-    sqlalchemy_async_engine: AsyncEngine,
-    product_name: ProductName,
-    created_by: UserID,
-    email: str,
-    pre_registration_details_db_cleanup: list[int],
-) -> int:
-    pre_registration_id = await _accounts_repository.create_user_pre_registration(
-        sqlalchemy_async_engine,
-        email=email,
-        created_by=created_by,
-        product_name=product_name,
-        pre_first_name="Exact",
-        pre_last_name="Match",
-        institution="Test Institution",
-    )
-    pre_registration_details_db_cleanup.append(pre_registration_id)
-    return pre_registration_id
-
-
 async def test_get_by_email_returns_only_the_exact_row(
     app: web.Application,
     product_name: ProductName,
-    product_owner_user: dict[str, Any],
-    pre_registration_details_db_cleanup: list[int],
+    create_pending_pre_registration: Callable[[str], Awaitable[int]],
 ):
     """One applicant's email can contain another's; the lookup must tell them apart."""
     sqlalchemy_async_engine = get_asyncpg_engine(app)
-    created_by_user_id = product_owner_user["id"]
 
     short_email = "short@example.com"
     containing_email = "short@example.com.secondary.example"
 
-    short_id = await _create_pending_pre_registration(
-        sqlalchemy_async_engine, product_name, created_by_user_id, short_email, pre_registration_details_db_cleanup
-    )
-    await _create_pending_pre_registration(
-        sqlalchemy_async_engine,
-        product_name,
-        created_by_user_id,
-        containing_email,
-        pre_registration_details_db_cleanup,
-    )
+    short_id = await create_pending_pre_registration(short_email)
+    await create_pending_pre_registration(containing_email)
 
     row = await _accounts_repository.get_pre_registration_by_email_in_product(
         sqlalchemy_async_engine,
@@ -81,19 +50,12 @@ async def test_get_by_email_returns_only_the_exact_row(
 async def test_get_by_email_does_not_match_substrings(
     app: web.Application,
     product_name: ProductName,
-    product_owner_user: dict[str, Any],
-    pre_registration_details_db_cleanup: list[int],
+    create_pending_pre_registration: Callable[[str], Awaitable[int]],
 ):
     sqlalchemy_async_engine = get_asyncpg_engine(app)
     email = "substring.user@example.com"
 
-    await _create_pending_pre_registration(
-        sqlalchemy_async_engine,
-        product_name,
-        product_owner_user["id"],
-        email,
-        pre_registration_details_db_cleanup,
-    )
+    await create_pending_pre_registration(email)
 
     for partial in ("substring", "user@example", email.removesuffix(".com")):
         row = await _accounts_repository.get_pre_registration_by_email_in_product(
@@ -108,19 +70,13 @@ async def test_get_by_email_status_filter(
     app: web.Application,
     product_name: ProductName,
     product_owner_user: dict[str, Any],
-    pre_registration_details_db_cleanup: list[int],
+    create_pending_pre_registration: Callable[[str], Awaitable[int]],
 ):
     sqlalchemy_async_engine = get_asyncpg_engine(app)
     created_by_user_id = product_owner_user["id"]
     email = "status.filter@example.com"
 
-    pre_registration_id = await _create_pending_pre_registration(
-        sqlalchemy_async_engine,
-        product_name,
-        created_by_user_id,
-        email,
-        pre_registration_details_db_cleanup,
-    )
+    pre_registration_id = await create_pending_pre_registration(email)
 
     row = await _accounts_repository.get_pre_registration_by_email_in_product(
         sqlalchemy_async_engine,
@@ -166,26 +122,21 @@ async def test_get_by_email_status_filter(
     "email,product_name_override",
     [
         ("nobody@example.com", None),
-        ("unknown.product@example.com", "not-a-product"),
+        # the stored email queried against a different product: only the
+        # product filter can make this lookup miss
+        ("existing.user@example.com", "not-a-product"),
     ],
 )
 async def test_get_by_email_returns_none_when_no_row_matches(
     app: web.Application,
     product_name: ProductName,
-    product_owner_user: dict[str, Any],
-    pre_registration_details_db_cleanup: list[int],
+    create_pending_pre_registration: Callable[[str], Awaitable[int]],
     email: str,
     product_name_override: ProductName | None,
 ):
     sqlalchemy_async_engine = get_asyncpg_engine(app)
 
-    await _create_pending_pre_registration(
-        sqlalchemy_async_engine,
-        product_name,
-        product_owner_user["id"],
-        "existing.user@example.com",
-        pre_registration_details_db_cleanup,
-    )
+    await create_pending_pre_registration("existing.user@example.com")
 
     row = await _accounts_repository.get_pre_registration_by_email_in_product(
         sqlalchemy_async_engine,

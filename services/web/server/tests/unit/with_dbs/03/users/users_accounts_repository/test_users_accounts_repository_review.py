@@ -2,14 +2,13 @@
 # pylint: disable=unused-argument
 # pylint: disable=unused-variable
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
 from aiohttp import web
 from common_library.users_enums import AccountRequestStatus
-from models_library.products import ProductName
-from models_library.users import UserID
 from simcore_postgres_database.models.users_details import (
     users_pre_registration_details,
 )
@@ -26,24 +25,6 @@ pytest_simcore_core_services_selection = [
     "redis",
     "rabbit",
 ]
-
-
-async def _create_pending_pre_registration(
-    app: web.Application,
-    *,
-    email: str,
-    product_name: ProductName,
-    created_by: UserID,
-) -> int:
-    return await _accounts_repository.create_user_pre_registration(
-        get_asyncpg_engine(app),
-        email=email,
-        created_by=created_by,
-        product_name=product_name,
-        pre_first_name="Review",
-        pre_last_name="Test",
-        institution="Test University",
-    )
 
 
 async def _fetch_review_fields(app: web.Application, pre_registration_id: int) -> RowMapping:
@@ -65,17 +46,10 @@ async def _fetch_review_fields(app: web.Application, pre_registration_id: int) -
 
 async def test_review_transitions_pending_pre_registration(
     app: web.Application,
-    product_name: ProductName,
     product_owner_user: dict[str, Any],
-    pre_registration_details_db_cleanup: list[int],
+    create_pending_pre_registration: Callable[[str], Awaitable[int]],
 ):
-    pre_registration_id = await _create_pending_pre_registration(
-        app,
-        email="review-me@example.com",
-        product_name=product_name,
-        created_by=product_owner_user["id"],
-    )
-    pre_registration_details_db_cleanup.append(pre_registration_id)
+    pre_registration_id = await create_pending_pre_registration("review-me@example.com")
 
     await _accounts_repository.review_user_pre_registration(
         get_asyncpg_engine(app),
@@ -92,19 +66,12 @@ async def test_review_transitions_pending_pre_registration(
 
 async def test_second_review_keeps_the_first_decision(
     app: web.Application,
-    product_name: ProductName,
     product_owner_user: dict[str, Any],
-    pre_registration_details_db_cleanup: list[int],
+    create_pending_pre_registration: Callable[[str], Awaitable[int]],
 ):
     """A review that lost a concurrent-review race must not overwrite the
     already recorded decision."""
-    pre_registration_id = await _create_pending_pre_registration(
-        app,
-        email="review-twice@example.com",
-        product_name=product_name,
-        created_by=product_owner_user["id"],
-    )
-    pre_registration_details_db_cleanup.append(pre_registration_id)
+    pre_registration_id = await create_pending_pre_registration("review-twice@example.com")
 
     await _accounts_repository.review_user_pre_registration(
         get_asyncpg_engine(app),
