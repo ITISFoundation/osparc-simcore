@@ -3,8 +3,6 @@
 # pylint: disable=unused-variable
 # pylint: disable=too-many-arguments
 
-from typing import Any
-
 import pytest
 from aiohttp import web
 from common_library.users_enums import AccountRequestStatus
@@ -18,130 +16,6 @@ pytest_simcore_core_services_selection = [
     "redis",
     "rabbit",
 ]
-
-
-async def test_list_user_pre_registrations(
-    app: web.Application,
-    product_name: ProductName,
-    product_owner_user: dict[str, Any],
-    pre_registration_details_db_cleanup: list[int],
-):
-    sqlalchemy_async_engine = get_asyncpg_engine(app)
-    created_by_user_id = product_owner_user["id"]
-
-    emails = [
-        "test1@example.com",
-        "test2@example.com",
-        "test3@example.com",
-        "different@example.com",
-    ]
-    pre_reg_ids = []
-
-    for i, email in enumerate(emails[:3]):
-        pre_reg_id = await _accounts_repository.create_user_pre_registration(
-            sqlalchemy_async_engine,
-            email=email,
-            created_by=created_by_user_id,
-            product_name=product_name,
-            pre_first_name=f"User{i + 1}",
-            pre_last_name="Test",
-            institution="Test Institution",
-        )
-        pre_reg_ids.append(pre_reg_id)
-        pre_registration_details_db_cleanup.append(pre_reg_id)
-
-    await _accounts_repository.review_user_pre_registration(
-        sqlalchemy_async_engine,
-        pre_registration_id=pre_reg_ids[0],
-        reviewed_by=created_by_user_id,
-        new_status=AccountRequestStatus.APPROVED,
-    )
-
-    await _accounts_repository.review_user_pre_registration(
-        sqlalchemy_async_engine,
-        pre_registration_id=pre_reg_ids[1],
-        reviewed_by=created_by_user_id,
-        new_status=AccountRequestStatus.REJECTED,
-    )
-
-    # 1. Get all registrations (should be 3)
-    all_registrations, count = await _accounts_repository.list_user_pre_registrations(
-        sqlalchemy_async_engine,
-        filter_by_product_name=product_name,
-    )
-    assert count == 3
-    assert len(all_registrations) == 3
-
-    # 2. Filter by exact email; a value that is only a substring of stored
-    # emails must not match those rows
-    test_registrations, count = await _accounts_repository.list_user_pre_registrations(
-        sqlalchemy_async_engine,
-        filter_by_pre_email="test2@example.com",
-        filter_by_product_name=product_name,
-    )
-    assert count == 1
-    assert len(test_registrations) == 1
-    assert test_registrations[0]["pre_email"] == "test2@example.com"
-
-    substring_registrations, count = await _accounts_repository.list_user_pre_registrations(
-        sqlalchemy_async_engine,
-        filter_by_pre_email="test",
-        filter_by_product_name=product_name,
-    )
-    assert count == 0
-    assert substring_registrations == []
-
-    # 3. Filter by status - APPROVED
-    approved_registrations, count = await _accounts_repository.list_user_pre_registrations(
-        sqlalchemy_async_engine,
-        filter_by_account_request_status=AccountRequestStatus.APPROVED,
-        filter_by_product_name=product_name,
-    )
-    assert count == 1
-    assert len(approved_registrations) == 1
-    assert approved_registrations[0]["pre_email"] == emails[0]
-    assert approved_registrations[0]["account_request_status"] == AccountRequestStatus.APPROVED
-
-    # 4. Filter by status - REJECTED
-    rejected_registrations, count = await _accounts_repository.list_user_pre_registrations(
-        sqlalchemy_async_engine,
-        filter_by_account_request_status=AccountRequestStatus.REJECTED,
-        filter_by_product_name=product_name,
-    )
-    assert count == 1
-    assert len(rejected_registrations) == 1
-    assert rejected_registrations[0]["pre_email"] == emails[1]
-    assert rejected_registrations[0]["account_request_status"] == AccountRequestStatus.REJECTED
-
-    # 5. Filter by status - PENDING
-    pending_registrations, count = await _accounts_repository.list_user_pre_registrations(
-        sqlalchemy_async_engine,
-        filter_by_account_request_status=AccountRequestStatus.PENDING,
-        filter_by_product_name=product_name,
-    )
-    assert count == 1
-    assert len(pending_registrations) == 1
-    assert pending_registrations[0]["pre_email"] == emails[2]
-    assert pending_registrations[0]["account_request_status"] == AccountRequestStatus.PENDING
-
-    # 6. Test pagination
-    paginated_registrations, count = await _accounts_repository.list_user_pre_registrations(
-        sqlalchemy_async_engine,
-        filter_by_product_name=product_name,
-        pagination_limit=2,
-        pagination_offset=0,
-    )
-    assert count == 3
-    assert len(paginated_registrations) == 2
-
-    page2_registrations, count = await _accounts_repository.list_user_pre_registrations(
-        sqlalchemy_async_engine,
-        filter_by_product_name=product_name,
-        pagination_limit=2,
-        pagination_offset=2,
-    )
-    assert count == 3
-    assert len(page2_registrations) == 1
 
 
 async def test_list_merged_users_all_users(

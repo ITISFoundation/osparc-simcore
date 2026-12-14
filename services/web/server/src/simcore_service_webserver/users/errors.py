@@ -1,5 +1,7 @@
 from typing import Any
 
+from models_library.products import ProductName
+
 from ..errors import WebServerBaseError
 
 
@@ -38,6 +40,11 @@ class UserDefaultWalletNotFoundError(UsersBaseError):
 
 class AlreadyPreRegisteredError(UsersBaseError):
     msg_template = "User is already pre-registered. Found multiple matches for '{email}' in {product_name}"
+
+    def __init__(self, *, email: str, product_name: ProductName, **ctx: Any) -> None:
+        super().__init__(**ctx)
+        self.email = email
+        self.product_name = product_name
 
 
 class BillingDetailsNotFoundError(UsersBaseError):

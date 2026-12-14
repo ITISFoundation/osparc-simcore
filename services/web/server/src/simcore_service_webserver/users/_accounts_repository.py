@@ -3,7 +3,6 @@ from typing import Any, cast
 
 import sqlalchemy as sa
 import sqlalchemy.exc
-from common_library.exclude import Unset, is_unset
 from common_library.users_enums import AccountRequestStatus
 from models_library.emails import LowerCaseEmailStr
 from models_library.list_operations import OrderClause
@@ -139,114 +138,6 @@ async def create_user_pre_registration(
         return pre_registration_id
 
 
-async def list_user_pre_registrations(
-    engine: AsyncEngine,
-    connection: AsyncConnection | None = None,
-    *,
-    filter_by_pre_email: LowerCaseEmailStr | None = None,
-    filter_by_product_name: ProductName | Unset = Unset.VALUE,
-    filter_by_account_request_status: AccountRequestStatus | None = None,
-    pagination_limit: int = 50,
-    pagination_offset: int = 0,
-) -> tuple[list[dict[str, Any]], int]:
-    """Lists user pre-registrations with optional filters.
-
-    Args:
-        engine: Database engine
-        connection: Optional existing connection
-        filter_by_pre_email: Exact email address. One applicant's email can contain
-            another's, so a review lookup must never match by substring
-        filter_by_product_name: Filter by product name
-        filter_by_account_request_status: Filter by account request status
-        pagination_limit: Maximum number of results to return
-        pagination_offset: Number of results to skip (for pagination)
-
-    Returns:
-        Tuple of (list of pre-registration records, total count)
-    """
-    # Base query conditions
-    where_conditions: list[sa.ColumnElement[bool]] = []
-
-    # Apply filters if provided
-    if filter_by_pre_email is not None:
-        where_conditions.append(users_pre_registration_details.c.pre_email == filter_by_pre_email)
-
-    if not is_unset(filter_by_product_name):
-        where_conditions.append(users_pre_registration_details.c.product_name == filter_by_product_name)
-
-    if filter_by_account_request_status is not None:
-        where_conditions.append(
-            users_pre_registration_details.c.account_request_status == filter_by_account_request_status
-        )
-
-    # Combine conditions
-    where_clause = sa.and_(*where_conditions) if where_conditions else sa.true()
-
-    # Create an alias for the users table for the created_by join
-    creator_users_alias = sa.alias(users, name="creator")
-    reviewer_users_alias = sa.alias(users, name="reviewer")
-
-    # Count query for pagination
-    count_query = (
-        sa.select(sa.func.count().label("total")).select_from(users_pre_registration_details).where(where_clause)
-    )
-
-    # Main query to get pre-registration data
-    main_query = (
-        sa.select(
-            users_pre_registration_details.c.id,
-            users_pre_registration_details.c.user_id,
-            users_pre_registration_details.c.pre_email,
-            users_pre_registration_details.c.pre_first_name,
-            users_pre_registration_details.c.pre_last_name,
-            users_pre_registration_details.c.pre_phone,
-            users_pre_registration_details.c.institution,
-            users_pre_registration_details.c.address,
-            users_pre_registration_details.c.city,
-            users_pre_registration_details.c.state,
-            users_pre_registration_details.c.postal_code,
-            users_pre_registration_details.c.country,
-            users_pre_registration_details.c.product_name,
-            users_pre_registration_details.c.account_request_status,
-            users_pre_registration_details.c.extras,
-            users_pre_registration_details.c.created,
-            users_pre_registration_details.c.modified,
-            users_pre_registration_details.c.created_by,
-            creator_users_alias.c.name.label("created_by_name"),
-            users_pre_registration_details.c.account_request_reviewed_by,
-            reviewer_users_alias.c.name.label("reviewed_by_name"),
-            users_pre_registration_details.c.account_request_reviewed_at,
-        )
-        .select_from(
-            users_pre_registration_details.outerjoin(
-                creator_users_alias,
-                users_pre_registration_details.c.created_by == creator_users_alias.c.id,
-            ).outerjoin(
-                reviewer_users_alias,
-                users_pre_registration_details.c.account_request_reviewed_by == reviewer_users_alias.c.id,
-            )
-        )
-        .where(where_clause)
-        .order_by(
-            users_pre_registration_details.c.created.desc(),
-            users_pre_registration_details.c.pre_email,
-        )
-        .limit(pagination_limit)
-        .offset(pagination_offset)
-    )
-
-    async with pass_or_acquire_connection(engine, connection) as conn:
-        # Get total count
-        count_result = await conn.execute(count_query)
-        total_count = count_result.scalar_one()
-
-        # Get pre-registration records
-        result = await conn.execute(main_query)
-        records = result.mappings().all()
-
-    return cast(list[dict[str, Any]], list(records)), total_count
-
-
 async def review_user_pre_registration(
     engine: AsyncEngine,
     connection: AsyncConnection | None = None,
@@ -342,6 +233,37 @@ async def get_pre_registration_by_id(
 
     if with_for_update:
         query = query.with_for_update()
+
+    async with pass_or_acquire_connection(engine, connection) as conn:
+        result = await conn.execute(query)
+        row = result.mappings().one_or_none()
+        return dict(row) if row else None
+
+
+async def get_pre_registration_by_email_in_product(
+    engine: AsyncEngine,
+    connection: AsyncConnection | None = None,
+    *,
+    email: LowerCaseEmailStr,
+    product_name: ProductName,
+    account_request_status: AccountRequestStatus | None = None,
+) -> dict[str, Any] | None:
+    """Retrieves the pre-registration of an email within a product, optionally by request status.
+
+    The email is matched exactly: one applicant's email can contain another's.
+    `(pre_email, product_name)` is unique, so at most one row matches.
+
+    Returns:
+        The pre-registration record, or None when no row matches the filters
+    """
+    conditions: list[sa.ColumnElement[bool]] = [
+        users_pre_registration_details.c.pre_email == email,
+        users_pre_registration_details.c.product_name == product_name,
+    ]
+    if account_request_status is not None:
+        conditions.append(users_pre_registration_details.c.account_request_status == account_request_status)
+
+    query = sa.select(users_pre_registration_details).where(sa.and_(*conditions))
 
     async with pass_or_acquire_connection(engine, connection) as conn:
         result = await conn.execute(query)
