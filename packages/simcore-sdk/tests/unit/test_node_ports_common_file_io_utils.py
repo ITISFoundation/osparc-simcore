@@ -6,11 +6,12 @@ import asyncio
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 from unittest.mock import AsyncMock
 
 import pytest
 from aiobotocore.session import AioBaseClient, get_session
-from aiohttp import ClientResponse, ClientSession, TCPConnector
+from aiohttp import ClientResponse, ClientSession, RequestInfo, TCPConnector
 from aioresponses import aioresponses
 from faker import Faker
 from models_library.api_schemas_storage.storage_schemas import (
@@ -19,11 +20,16 @@ from models_library.api_schemas_storage.storage_schemas import (
     UploadedPart,
 )
 from moto.server import ThreadedMotoServer
+from multidict import CIMultiDict, CIMultiDictProxy
 from pydantic import AnyUrl, ByteSize, TypeAdapter
 from pytest_mock import MockerFixture
 from servicelib.aiohttp import status
 from servicelib.progress_bar import ProgressBarData
-from simcore_sdk.node_ports_common.exceptions import AwsS3BadRequestRequestTimeoutError
+from simcore_sdk.node_ports_common.exceptions import (
+    AwsS3BadRequestRequestTimeoutError,
+    InvalidDownloadLinkError,
+    TransferError,
+)
 from simcore_sdk.node_ports_common.file_io_utils import (
     _check_for_aws_http_errors,
     _ExtendedClientResponseError,
@@ -31,8 +37,44 @@ from simcore_sdk.node_ports_common.file_io_utils import (
     _raise_for_status,
     upload_file_to_presigned_links,
 )
+from yarl import URL
 
 A_TEST_ROUTE = "http://a-fake-address:1249/test-route"
+
+A_SIGNED_LINK: Final[str] = (
+    "https://bucket.s3.amazonaws.com/key"
+    "?X-Amz-Credential=AKID/20261211/us-east-1/s3/aws4_request&X-Amz-Signature=deadbeef"
+)
+
+
+@pytest.mark.parametrize("link_factory", [URL, AnyUrl], ids=["yarl", "pydantic"])
+@pytest.mark.parametrize("error_cls", [InvalidDownloadLinkError, TransferError])
+def test_presigned_link_never_reaches_error_message(
+    error_cls: type[InvalidDownloadLinkError | TransferError],
+    link_factory: type[URL | AnyUrl],
+):
+    exc = error_cls(link_factory(A_SIGNED_LINK))
+    message = f"{exc}"
+    assert "X-Amz-Signature" not in message
+    assert "deadbeef" not in message
+    assert "bucket.s3.amazonaws.com/key" in message
+    assert f"{exc.link}" == A_SIGNED_LINK  # full link stays available programmatically
+
+
+def test_extended_client_response_error_redacts_presigned_query():
+    exc = _ExtendedClientResponseError(
+        RequestInfo(URL(A_SIGNED_LINK), "PUT", CIMultiDictProxy(CIMultiDict()), URL(A_SIGNED_LINK)),
+        (),
+        "test-error-body",
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        message="Internal Server Error",
+    )
+    message = f"{exc}"
+    assert "X-Amz-Signature" not in message
+    assert "deadbeef" not in message
+    # the error is unusable for S3 debugging without status, url path and body
+    assert "bucket.s3.amazonaws.com/key" in message
+    assert "test-error-body" in message
 
 
 @pytest.fixture
