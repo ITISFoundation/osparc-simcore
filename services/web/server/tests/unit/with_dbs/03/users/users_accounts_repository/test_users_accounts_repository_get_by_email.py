@@ -19,6 +19,8 @@ pytest_simcore_core_services_selection = [
     "rabbit",
 ]
 
+_STORED_EMAIL = "existing.user@example.com"
+
 
 async def test_get_by_email_returns_only_the_exact_row(
     app: web.Application,
@@ -124,7 +126,7 @@ async def test_get_by_email_status_filter(
         ("nobody@example.com", None),
         # the stored email queried against a different product: only the
         # product filter can make this lookup miss
-        ("existing.user@example.com", "not-a-product"),
+        (_STORED_EMAIL, "not-a-product"),
     ],
 )
 async def test_get_by_email_returns_none_when_no_row_matches(
@@ -136,11 +138,11 @@ async def test_get_by_email_returns_none_when_no_row_matches(
 ):
     sqlalchemy_async_engine = get_asyncpg_engine(app)
 
-    await create_pending_pre_registration("existing.user@example.com")
+    await create_pending_pre_registration(_STORED_EMAIL)
 
     row = await _accounts_repository.get_pre_registration_by_email_in_product(
         sqlalchemy_async_engine,
         email=email,
-        product_name=product_name_override or product_name,
+        product_name=product_name if product_name_override is None else product_name_override,
     )
     assert row is None

@@ -47,7 +47,12 @@ def create_pending_pre_registration(
     product_owner_user: dict[str, Any],
     pre_registration_details_db_cleanup: list[int],
 ) -> Callable[[str], Awaitable[int]]:
-    """Factory creating a PENDING pre-registration in the fixture product, registered for cleanup"""
+    """Creates a PENDING pre-registration for `email` in the `product_name` product,
+    owned by `product_owner_user`, and registers its id for cleanup.
+
+    Raises:
+        AlreadyPreRegisteredError: the email already has a request in that product
+    """
     sqlalchemy_async_engine = get_asyncpg_engine(app)
 
     async def _create(email: str) -> int:
