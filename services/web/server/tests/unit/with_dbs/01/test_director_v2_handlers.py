@@ -289,6 +289,81 @@ async def test_start_computation_with_invalid_encryption(
         assert expected_error_fragment in str(error)
 
 
+@pytest.fixture
+def project_custom_metadata(postgres_db: sa.engine.Engine):
+    written: list[str] = []
+
+    def _write(project_uuid: str, custom: dict[str, str]) -> None:
+        written.append(project_uuid)
+        with postgres_db.connect() as con:
+            con.execute(projects_metadata.insert().values(project_uuid=project_uuid, custom=custom))
+
+    yield _write
+    with postgres_db.connect() as con:
+        con.execute(projects_metadata.delete())
+
+
+def _capture_start_computation_options(mocker: MockerFixture) -> list[dict]:
+    original_start = DirectorV2RestClient.start_computation
+    captured_options: list[dict] = []
+
+    async def _spy_start(self, project_id_, user_id, product_name, product_api_base_url, **options):
+        captured_options.append(options)
+        return await original_start(self, project_id_, user_id, product_name, product_api_base_url, **options)
+
+    mocker.patch.object(DirectorV2RestClient, "start_computation", new=_spy_start)
+    return captured_options
+
+
+@pytest.mark.parametrize(*standard_role_response(), ids=str)
+async def test_start_computation_forwards_job_name_and_group_name(
+    director_v2_service_mock: AioResponsesMock,
+    mocker: MockerFixture,
+    client: TestClient,
+    logged_user: LoggedUser,
+    user_project: ProjectDict,
+    project_custom_metadata: Callable[[str, dict], None],
+    user_role: UserRole,
+    expected: ExpectedResponse,
+):
+    assert client.app
+    project_custom_metadata(user_project["uuid"], {"job_name": "spinal cord model", "group_name": "batch 12"})
+    captured_options = _capture_start_computation_options(mocker)
+
+    url = client.app.router["start_computation"].url_for(project_id=user_project["uuid"])
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_201_CREATED if user_role == UserRole.GUEST else expected.created)
+
+    if user_role != UserRole.ANONYMOUS:
+        assert len(captured_options) == 1
+        assert captured_options[0]["job_name"] == "spinal cord model"
+        assert captured_options[0]["group_name"] == "batch 12"
+
+
+@pytest.mark.parametrize(*standard_role_response(), ids=str)
+async def test_start_computation_omits_job_metadata_of_a_project_without_it(
+    director_v2_service_mock: AioResponsesMock,
+    mocker: MockerFixture,
+    client: TestClient,
+    logged_user: LoggedUser,
+    user_project: ProjectDict,
+    user_role: UserRole,
+    expected: ExpectedResponse,
+):
+    # a project with no custom metadata must not start a run carrying placeholder names
+    assert client.app
+    captured_options = _capture_start_computation_options(mocker)
+
+    url = client.app.router["start_computation"].url_for(project_id=user_project["uuid"])
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_201_CREATED if user_role == UserRole.GUEST else expected.created)
+
+    if user_role != UserRole.ANONYMOUS:
+        assert len(captured_options) == 1
+        assert "job_name" not in captured_options[0]
+        assert "group_name" not in captured_options[0]
+
+
 @pytest.mark.parametrize(*standard_role_response(), ids=str)
 async def test_get_computation(
     director_v2_service_mock: AioResponsesMock,

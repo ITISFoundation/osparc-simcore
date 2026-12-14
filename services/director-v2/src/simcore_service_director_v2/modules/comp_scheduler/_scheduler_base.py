@@ -82,6 +82,11 @@ _MAX_WAITING_TIME_FOR_UNKNOWN_TASKS: Final[datetime.timedelta] = datetime.timede
 _PUBLICATION_CONCURRENCY_LIMIT: Final[int] = 10
 
 
+def _get_service_additional_metadata(run_metadata: RunMetadataDict) -> dict[str, str]:
+    """Names the Usage table shows for this run, stored as-is on the usage entry."""
+    return {name: value for name in ("job_name", "group_name") if (value := run_metadata.get(name))}
+
+
 def _auto_schedule_callback(
     loop: asyncio.AbstractEventLoop,
     db_engine: AsyncEngine,
@@ -434,7 +439,7 @@ class BaseCompScheduler(ABC):
                     service_version=t.image.tag,
                     service_type=ServiceType.COMPUTATIONAL,
                     service_resources=create_service_resources_from_task(t),
-                    service_additional_metadata={},
+                    service_additional_metadata=_get_service_additional_metadata(run_metadata),
                 )
                 for t in tasks
             ),

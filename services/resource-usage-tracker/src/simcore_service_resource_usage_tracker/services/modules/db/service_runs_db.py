@@ -3,7 +3,7 @@ from datetime import datetime
 
 # pylint: disable=too-many-arguments
 from decimal import Decimal
-from typing import cast
+from typing import Final, cast
 
 import sqlalchemy as sa
 from models_library.api_schemas_resource_usage_tracker.credit_transactions import (
@@ -192,6 +192,22 @@ _project_tags_subquery = (
 ).subquery("project_tags_subquery")
 
 
+def _metadata_name(name: str) -> sa.ColumnElement[str]:
+    return resource_tracker_service_runs.c.service_additional_metadata[name].astext
+
+
+# Names to display for a run. They are labels over the metadata snapshot, so `ORDER BY` can only
+# resolve them on a statement that selects them.
+_JOB_NAME = _metadata_name("job_name")
+_GROUP_NAME = _metadata_name("group_name")
+_PROJECT_DISPLAY_NAME = sa.func.coalesce(_JOB_NAME, resource_tracker_service_runs.c.root_parent_project_name)
+_DISPLAY_NAME_LABELS: Final = (
+    _JOB_NAME.label("job_name"),
+    _GROUP_NAME.label("group_name"),
+    _PROJECT_DISPLAY_NAME.label("project_display_name"),
+)
+
+
 async def list_service_runs_by_product_and_user_and_wallet(  # noqa: PLR0913, C901
     engine: AsyncEngine,
     connection: AsyncConnection | None = None,
@@ -298,14 +314,17 @@ async def list_service_runs_by_product_and_user_and_wallet(  # noqa: PLR0913, C9
         subquery = base_query.subquery()
         count_query = sa.select(sa.func.count()).select_from(subquery)
 
+        # the count above must not pay for the labels, so they are only added here
+        labeled_query = base_query.add_columns(*_DISPLAY_NAME_LABELS)
+
         if order_by:
             if order_by.direction == OrderDirection.ASC:
-                list_query = base_query.order_by(sa.asc(order_by.field))
+                list_query = labeled_query.order_by(sa.asc(order_by.field))
             else:
-                list_query = base_query.order_by(sa.desc(order_by.field))
+                list_query = labeled_query.order_by(sa.desc(order_by.field))
         else:
             # Default ordering
-            list_query = base_query.order_by(resource_tracker_service_runs.c.started_at.desc())
+            list_query = labeled_query.order_by(resource_tracker_service_runs.c.started_at.desc())
 
         total_count = await conn.scalar(count_query)
         if total_count is None:
@@ -501,6 +520,8 @@ async def export_service_runs_table_to_s3(  # noqa: PLR0913
                 resource_tracker_credit_transactions.c.osparc_credits,
                 resource_tracker_credit_transactions.c.transaction_status,
                 _project_tags_subquery.c.project_tags.label("project_tags"),
+                # same labels as the list query, so the export can sort by them too
+                *_DISPLAY_NAME_LABELS,
             )
             .select_from(
                 resource_tracker_service_runs.join(

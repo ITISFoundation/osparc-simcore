@@ -100,6 +100,9 @@ class ServiceRunWithCreditsDB(ServiceRunDB):
     osparc_credits: Decimal | None = None
     transaction_status: CreditTransactionStatus | None
     project_tags: list[str]
+    # from the metadata snapshot, see _DISPLAY_NAME_LABELS
+    job_name: str | None = None
+    group_name: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

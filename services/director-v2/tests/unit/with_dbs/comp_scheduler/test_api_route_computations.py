@@ -927,6 +927,92 @@ async def test_start_computation_with_encryption_propagates_context_to_pipeline(
     assert reparsed.input_port_to_file_id == {NodeID(encrypted_node_id): node_input_port_to_file_id}
 
 
+async def test_start_computation_carries_job_metadata_into_run_metadata(
+    minimal_configuration: None,
+    mocked_director_service_fcts: respx.MockRouter,
+    mocked_catalog_service_fcts: respx.MockRouter,
+    product_name: str,
+    product_api_base_url: AnyHttpUrl,
+    fake_workbench_without_outputs: dict[str, Any],
+    create_registered_user: Callable[..., dict[str, Any]],
+    create_project: Callable[..., Awaitable[ProjectAtDB]],
+    async_client: httpx2.AsyncClient,
+    fake_collection_run_id: CollectionRunID,
+    mocker: MockerFixture,
+):
+    """The names arrive in the request body, so a parentless project, as used by Sim4Life
+    Desktop, still carries them: it takes the early return in ``_get_project_metadata``."""
+    mocked_run_new_pipeline = mocker.patch(
+        "simcore_service_director_v2.api.routes.computations.run_new_pipeline",
+        autospec=True,
+    )
+    user = create_registered_user()
+    proj = await create_project(user, workbench=fake_workbench_without_outputs)
+
+    response = await async_client.post(
+        httpx2.URL("/v2/computations"),
+        json=jsonable_encoder(
+            ComputationCreate(
+                user_id=user["id"],
+                project_id=proj.uuid,
+                start_pipeline=True,
+                product_name=product_name,
+                product_api_base_url=product_api_base_url,
+                collection_run_id=fake_collection_run_id,
+                job_name="spinal cord model",
+                group_name="batch 12",
+            )
+        ),
+    )
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+
+    mocked_run_new_pipeline.assert_called_once()
+    run_metadata = mocked_run_new_pipeline.call_args.kwargs["run_metadata"]
+    assert run_metadata["job_name"] == "spinal cord model"
+    assert run_metadata["group_name"] == "batch 12"
+
+
+async def test_start_computation_without_job_metadata_leaves_run_metadata_unset(
+    minimal_configuration: None,
+    mocked_director_service_fcts: respx.MockRouter,
+    mocked_catalog_service_fcts: respx.MockRouter,
+    product_name: str,
+    product_api_base_url: AnyHttpUrl,
+    fake_workbench_without_outputs: dict[str, Any],
+    create_registered_user: Callable[..., dict[str, Any]],
+    create_project: Callable[..., Awaitable[ProjectAtDB]],
+    async_client: httpx2.AsyncClient,
+    fake_collection_run_id: CollectionRunID,
+    mocker: MockerFixture,
+):
+    mocked_run_new_pipeline = mocker.patch(
+        "simcore_service_director_v2.api.routes.computations.run_new_pipeline",
+        autospec=True,
+    )
+    user = create_registered_user()
+    proj = await create_project(user, workbench=fake_workbench_without_outputs)
+
+    response = await async_client.post(
+        httpx2.URL("/v2/computations"),
+        json=jsonable_encoder(
+            ComputationCreate(
+                user_id=user["id"],
+                project_id=proj.uuid,
+                start_pipeline=True,
+                product_name=product_name,
+                product_api_base_url=product_api_base_url,
+                collection_run_id=fake_collection_run_id,
+            )
+        ),
+    )
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+
+    mocked_run_new_pipeline.assert_called_once()
+    run_metadata = mocked_run_new_pipeline.call_args.kwargs["run_metadata"]
+    assert "job_name" not in run_metadata
+    assert "group_name" not in run_metadata
+
+
 async def test_start_computation_with_project_node_resources_defined(
     minimal_configuration: None,
     mocked_director_service_fcts: respx.MockRouter,

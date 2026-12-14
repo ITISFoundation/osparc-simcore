@@ -26441,7 +26441,7 @@
             },
             "type": "object",
             "title": "Custom",
-            "description": "Custom key-value map"
+            "description": "Custom key-value map. The keys job_name, group_id and group_name are reserved: the API server sets them for the project backing a job it launches, and the values a user sets for them are ignored."
           }
         },
         "type": "object",
@@ -28382,6 +28382,28 @@
                 "type": "null"
               }
             ]
+          },
+          "job_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Name"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
           }
         },
         "type": "object",

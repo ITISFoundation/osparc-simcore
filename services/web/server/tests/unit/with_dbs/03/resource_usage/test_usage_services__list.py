@@ -261,3 +261,116 @@ async def test_list_service_usage_with_filters_query_param(
     url = client.app.router["list_resource_usage_services"].url_for().with_query(filters=json.dumps(_filter))
     resp = await client.get(f"{url}")
     await assert_status(resp, status.HTTP_200_OK)
+
+
+def _service_run_page(**overrides) -> ServiceRunPage:
+    payload = {
+        "service_run_id": "comp_1_5c2110be-441b-11ee-a0e8-02420a000040_1",
+        "wallet_id": 1,
+        "wallet_name": "the super wallet!",
+        "user_id": 1,
+        "user_email": "name@email.testing",
+        "project_id": "5c2110be-441b-11ee-a0e8-02420a000040",
+        "project_name": "Sim4Life-6.1.0",
+        "project_tags": ["batch 12"],
+        "node_id": "3d2133f4-aba4-4364-9f7a-9377dea1221f",
+        "node_name": "sleeper",
+        "root_parent_project_id": "5c2110be-441b-11ee-a0e8-02420a000040",
+        "root_parent_project_name": "Sim4Life-6.1.0",
+        "service_key": "simcore/services/comp/itis/sleeper",
+        "service_version": "2.0.2",
+        "service_type": "DYNAMIC_SERVICE",
+        "started_at": "2023-08-26T14:18:17.600493+00:00",
+        "stopped_at": "2023-08-26T14:18:19.358355+00:00",
+        "service_run_status": "SUCCESS",
+        "credit_cost": None,
+        "transaction_status": None,
+    } | overrides
+    return ServiceRunPage(items=[ServiceRunGet.model_validate(payload)], total=1)
+
+
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_list_service_usage_serves_job_name_and_group_name(
+    client: TestClient,
+    logged_user: UserInfoDict,
+    setup_wallets_db,
+    mocker: MockerFixture,
+):
+    mocker.patch(
+        "simcore_service_webserver.resource_usage._service_runs_service.service_runs.get_service_run_page",
+        spec=True,
+        return_value=_service_run_page(job_name="spinal cord model", group_name="batch 12"),
+    )
+    assert client.app
+    url = client.app.router["list_resource_usage_services"].url_for()
+    resp = await client.get(f"{url}")
+    data, _ = await assert_status(resp, status.HTTP_200_OK)
+    assert data[0]["job_name"] == "spinal cord model"
+    assert data[0]["group_name"] == "batch 12"
+
+
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_list_service_usage_serves_null_job_metadata_of_runs_without_it(
+    client: TestClient,
+    logged_user: UserInfoDict,
+    setup_wallets_db,
+    mocker: MockerFixture,
+):
+    mocker.patch(
+        "simcore_service_webserver.resource_usage._service_runs_service.service_runs.get_service_run_page",
+        spec=True,
+        return_value=_service_run_page(),
+    )
+    assert client.app
+    url = client.app.router["list_resource_usage_services"].url_for()
+    resp = await client.get(f"{url}")
+    data, _ = await assert_status(resp, status.HTTP_200_OK)
+    assert data[0]["job_name"] is None
+    assert data[0]["group_name"] is None
+
+
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+@pytest.mark.parametrize(
+    "sortable_field",
+    [
+        pytest.param("project_display_name", id="displayed name"),
+        pytest.param("group_name", id="group name"),
+        pytest.param("project_tags", id="project tags"),
+    ],
+)
+async def test_list_service_usage_sorts_by_displayed_column(
+    client: TestClient,
+    logged_user: UserInfoDict,
+    setup_wallets_db,
+    mock_list_usage_services,
+    sortable_field: str,
+):
+    assert client.app
+    url = (
+        client.app.router["list_resource_usage_services"]
+        .url_for()
+        .with_query(order_by=json.dumps({"field": sortable_field, "direction": "asc"}))
+    )
+    resp = await client.get(f"{url}")
+    await assert_status(resp, status.HTTP_200_OK)
+    assert mock_list_usage_services.call_args[1]["order_by"].field == sortable_field
+
+
+@pytest.mark.parametrize("user_role", [UserRole.USER])
+async def test_list_service_usage_refuses_ordering_by_a_column_it_does_not_serve(
+    client: TestClient,
+    logged_user: UserInfoDict,
+    setup_wallets_db,
+    mock_list_usage_services,
+):
+    # the resource usage tracker puts the requested field into SQL as-is, so only
+    # displayed columns may be sortable
+    assert client.app
+    url = (
+        client.app.router["list_resource_usage_services"]
+        .url_for()
+        .with_query(order_by=json.dumps({"field": "service_additional_metadata", "direction": "asc"}))
+    )
+    resp = await client.get(f"{url}")
+    _, error = await assert_status(resp, status.HTTP_422_UNPROCESSABLE_CONTENT)
+    assert error["errors"][0]["message"].startswith("Value error, We do not support ordering by provided field")

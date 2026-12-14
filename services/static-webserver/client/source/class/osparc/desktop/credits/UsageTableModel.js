@@ -53,7 +53,7 @@ qx.Class.define("osparc.desktop.credits.UsageTableModel", {
   statics: {
     SERVER_MAX_LIMIT: 49,
     COLUMN_ID_TO_DB_COLUMN_MAP: {
-      0: "root_parent_project_name",
+      0: "project_display_name",
       1: "node_name",
       2: "service_key",
       3: "started_at",
@@ -61,7 +61,8 @@ qx.Class.define("osparc.desktop.credits.UsageTableModel", {
       5: "service_run_status",
       6: "credit_cost",
       7: "user_email",
-      8: "projects_tags",
+      8: "project_tags",
+      9: "group_name",
     }
   },
 
@@ -142,8 +143,8 @@ qx.Class.define("osparc.desktop.credits.UsageTableModel", {
                 }
               }
               data.push({
-                // root_parent_project is the same as project if it has no parent
-                [usageCols.PROJECT.id]: rawRow["root_parent_project_name"] || rawRow["root_parent_project_id"] || rawRow["project_name"] || rawRow["project_id"],
+                // the job name wins over the project it belongs to; root_parent_project is the same as project if it has no parent
+                [usageCols.PROJECT.id]: rawRow["job_name"] || rawRow["root_parent_project_name"] || rawRow["root_parent_project_id"] || rawRow["project_name"] || rawRow["project_id"],
                 [usageCols.NODE.id]: rawRow["node_name"] || rawRow["node_id"],
                 [usageCols.SERVICE.id]: service,
                 [usageCols.START.id]: start,
@@ -152,6 +153,7 @@ qx.Class.define("osparc.desktop.credits.UsageTableModel", {
                 [usageCols.COST.id]: rawRow["credit_cost"] ? parseFloat(rawRow["credit_cost"]).toFixed(2) : "",
                 [usageCols.USER.id]: rawRow["user_email"],
                 [usageCols.TAGS.id]: rawRow["project_tags"],
+                [usageCols.GROUP.id]: rawRow["group_name"] || "",
               })
             })
             return data

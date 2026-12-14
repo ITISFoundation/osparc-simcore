@@ -31,6 +31,8 @@ qx.Class.define("osparc.desktop.credits.UsageTable", {
     const columnModel = this.getTableColumnModel();
 
     columnModel.setDataCellRenderer(this.self().COLS.COST.column, new qx.ui.table.cellrenderer.Number());
+    // Job names are longer than the column and identify the run, so keep them readable on hover
+    columnModel.setDataCellRenderer(this.self().COLS.PROJECT.column, new osparc.ui.table.cellrenderer.StringWithTooltip());
 
     if (!osparc.store.StaticInfo.isBillableProduct()) {
       columnModel.setColumnVisible(this.self().COLS.COST.column, false);
@@ -117,9 +119,15 @@ qx.Class.define("osparc.desktop.credits.UsageTable", {
       },
       TAGS: {
         id: "tags",
-        column: 7,
+        column: 8,
         label: qx.locale.Manager.tr("Tags"),
         width: 80
+      },
+      GROUP: {
+        id: "group",
+        column: 9,
+        label: qx.locale.Manager.tr("Group"),
+        width: 110
       },
     }
   }

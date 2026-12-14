@@ -114,7 +114,7 @@ async def _process_start_event(
         service_version=msg.service_version,
         service_type=service_type,
         service_resources=jsonable_encoder(msg.service_resources),
-        service_additional_metadata={},
+        service_additional_metadata=msg.service_additional_metadata,
         started_at=msg.created_at,
         service_run_status=ServiceRunStatus.RUNNING,
         last_heartbeat_at=msg.created_at,
