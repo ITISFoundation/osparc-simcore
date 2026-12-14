@@ -139,11 +139,10 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
     _iFrameLayout: null,
     _outputsLayout: null,
     __progressBar: null,
-    __outputsNode: null,
+    __oldNode: null,
     __outputsListenerId: null,
     __outputsSignature: null,
     __outputsTimerId: null,
-    __statusNode: null,
     __statusListenerIds: null,
 
     __buildLayout: function() {
@@ -423,7 +422,7 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
 
       // Outputs already present when the view is attached are not "new": take them as the
       // comparison baseline so that opening a study with generated outputs stays silent
-      this.__outputsNode = node;
+      this.__oldNode = node;
       this.__outputsSignature = this.self().getOutputsSignature(node.getOutputs());
       this.__outputsListenerId = node.addListener("changeOutputs", () => {
         updateLabel();
@@ -436,10 +435,10 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
         clearTimeout(this.__outputsTimerId);
         this.__outputsTimerId = null;
       }
-      if (this.__outputsNode && this.__outputsListenerId) {
-        this.__outputsNode.removeListenerById(this.__outputsListenerId);
+      if (this.__oldNode && this.__outputsListenerId) {
+        this.__oldNode.removeListenerById(this.__outputsListenerId);
       }
-      this.__outputsNode = null;
+      this.__oldNode = null;
       this.__outputsListenerId = null;
     },
 
@@ -448,7 +447,6 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
 
       const node = this.getNode();
       const status = node.getStatus();
-      this.__statusNode = node;
       this.__statusListenerIds = [
         status.addListener("changeRunning", () => this.__updateProgress(), this),
         status.addListener("changeProgress", () => this.__updateProgress(), this)
@@ -456,11 +454,10 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
     },
 
     __detachStatusWatcher: function() {
-      if (this.__statusNode && this.__statusListenerIds) {
-        const status = this.__statusNode.getStatus();
+      if (this.__statusListenerIds) {
+        const status = this.getNode().getStatus();
         this.__statusListenerIds.forEach(listenerId => status.removeListenerById(listenerId));
       }
-      this.__statusNode = null;
       this.__statusListenerIds = null;
     },
 
