@@ -12,6 +12,7 @@ from ...exception_handling import (
 from ...projects.exceptions import ProjectRunningConflictError, ProjectStoppingError
 from ..errors import (
     WorkspaceAccessForbiddenError,
+    WorkspaceGroupAlreadyExistsError,
     WorkspaceGroupNotFoundError,
     WorkspaceNotFoundError,
 )
@@ -24,6 +25,13 @@ _TO_HTTP_ERROR_MAP: ExceptionToHttpErrorMap = {
         status.HTTP_404_NOT_FOUND,
         user_message(
             "The requested workspace {workspace_id} group {group_id} could not be found.",
+            _version=1,
+        ),
+    ),
+    WorkspaceGroupAlreadyExistsError: HttpErrorInfo(
+        status.HTTP_409_CONFLICT,
+        user_message(
+            "This workspace has already been shared with this user or organization.",
             _version=1,
         ),
     ),
