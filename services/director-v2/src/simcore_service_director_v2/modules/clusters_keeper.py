@@ -53,7 +53,6 @@ async def get_or_create_on_demand_cluster(
                 cluster=returned_cluster,
             )
 
-        # clusters-keeper reports the scheduler as not ready until AWS assigns a private DNS name
         assert returned_cluster.endpoint is not None  # nosec
         return BaseCluster(
             name=f"{user_id=}on-demand-cluster",

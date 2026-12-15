@@ -369,7 +369,7 @@ def test_create_cluster_from_ec2_instance(
     "ec2_state, expected_cluster_state",
     [
         ("pending", ClusterState.STARTED),
-        # AWS can leave an instance without a private DNS name after it finished booting
+        # transient state: AWS can keep an instance without a private DNS name even after it booted
         ("running", ClusterState.RUNNING),
     ],
 )

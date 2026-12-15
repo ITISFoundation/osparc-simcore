@@ -37,7 +37,7 @@ def test_compose_user_data_run_on_every_boot(faker: Faker):
     assert user_data.endswith("--===============SIMCORE_BOUNDARY==--\n")
 
 
-def _aws_instance() -> InstanceTypeDef:
+def _pending_aws_instance() -> InstanceTypeDef:
     return {
         "InstanceId": "i-0123456789abcdef0",
         "InstanceType": "t3.small",
@@ -62,7 +62,7 @@ async def test_ec2_instance_data_from_aws_instance_private_dns_name(
     expected_dns: str | None,
 ):
     """AWS can report an instance before having assigned it a private DNS name"""
-    instance = _aws_instance()
+    instance = _pending_aws_instance()
     if private_dns_name is None:
         del instance["PrivateDnsName"]
     else:
