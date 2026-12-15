@@ -662,8 +662,8 @@ jobs:
   unit-test-clusters-keeper:
     needs: changes
     if: ${{ needs.changes.outputs.clusters-keeper == 'true' || github.event_name == 'push' || github.event.inputs.force_all_builds == 'true' }}
-    timeout-minutes: 25 # if this timeout gets too small, then split the tests
-    name: "[unit] clusters-keeper (${{ matrix.cluster-orchestrator }})"
+    timeout-minutes: 18 # if this timeout gets too small, then split the tests
+    name: "[unit] clusters-keeper"
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -693,7 +693,6 @@ jobs:
           pushd services/clusters-keeper && \
           make install-ci
       - name: typecheck
-        if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
         run: |
           source .venv/bin/activate && \
           uv pip install mypy && \
@@ -704,13 +703,12 @@ jobs:
           source .venv/bin/activate && \
           pushd services/clusters-keeper && \
           make test-ci-unit
-      - if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           flags: unittests # optional
           token: ${{ secrets.CODECOV_TOKEN }}
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() && matrix.cluster-orchestrator == 'docker_swarm' }}
+        if: ${{ !cancelled() }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           report_type: test_results

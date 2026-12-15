@@ -7,13 +7,16 @@ the process keeps its open sockets but stops running, so a client sees an unresp
 rather than a refused connection, and nothing restarts or loses state on resume.
 """
 
-import asyncio
 import logging
-import subprocess
-from collections.abc import AsyncIterator
+import shlex
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Annotated, Final
 
+import aiodocker
+from aiodocker.containers import DockerContainer
+from aiodocker.execs import Exec
+from aiodocker.stream import Stream
 from annotated_types import doc
 from tenacity.asyncio import AsyncRetrying
 from tenacity.retry import retry_if_exception_type
@@ -38,63 +41,63 @@ _FREEZE_TIMEOUT_S: Final[
 ] = 10.0
 
 
-def _run(cmd: list[str]) -> str:
-    try:
-        completed: subprocess.CompletedProcess[str] = subprocess.run(  # noqa: S603
-            cmd, check=True, capture_output=True, text=True
-        )
-    except subprocess.CalledProcessError as err:
-        msg = f"'{' '.join(cmd)}' failed with {err.returncode}: {err.stderr.strip()}"
-        raise RuntimeError(msg) from err
-    return completed.stdout.strip()
+async def _run_in_node(node: DockerContainer, script: str) -> str:
+    exec_instance: Exec = await node.exec(cmd=["sh", "-c", script], stdout=True, stderr=True, tty=False)
+    stream: Stream = exec_instance.start(detach=False)
+    output: list[str] = []
+    async with stream:
+        while message := await stream.read_out():
+            output.append(message.data.decode())
+
+    result = await exec_instance.inspect()
+    command_output = "".join(output).strip()
+    exit_code: int | None = result.get("ExitCode")
+    if exit_code != 0:
+        msg = f"command in kind node {node.id} exited with {exit_code}: {command_output}"
+        raise RuntimeError(msg)
+    return command_output
 
 
-def _run_in_node(node: str, script: str) -> str:
-    return _run(["docker", "exec", node, "sh", "-c", script])
-
-
-def _find_kind_node(cluster_name: str) -> str:
-    nodes = _run(
-        [
-            "docker",
-            "ps",
-            "--filter",
-            f"label={_CLUSTER_LABEL}={cluster_name}",
-            "--format",
-            "{{.Names}}",
-        ]
-    ).splitlines()
+async def _find_kind_node(docker_client: aiodocker.Docker, cluster_name: str) -> DockerContainer:
+    nodes = await docker_client.containers.list(filters={"label": [f"{_CLUSTER_LABEL}={cluster_name}"]})
     if len(nodes) != 1:
-        msg = f"expected exactly one running node in kind cluster '{cluster_name}', found {nodes}"
+        msg = f"expected exactly one running node in kind cluster '{cluster_name}', found {[node.id for node in nodes]}"
         raise RuntimeError(msg)
     return nodes[0]
 
 
-def _resolve_container_id(node: str, container_name: str) -> str:
+async def _resolve_container_id(node: DockerContainer, container_name: str) -> str:
     """CRI id of the single running container named `container_name` in the node
 
     Not unique across namespaces, in which case this raises rather than freeze an arbitrary one.
     """
-    jq_filter = f'select(.labels["{_CONTAINER_NAME_LABEL}"] == "{container_name}") | .id'
-    container_ids = _run_in_node(
-        node, f"crictl -r {_CRI_ENDPOINT} ps --state running -o json | jq -r '.containers[] | {jq_filter}'"
-    ).splitlines()
+    jq_filter = f'select(.labels["{_CONTAINER_NAME_LABEL}"] == $container_name) | .id'
+    container_id_output = await _run_in_node(
+        node,
+        "crictl -r "
+        f"{_CRI_ENDPOINT} ps --state running -o json | jq -r --arg container_name {shlex.quote(container_name)} "
+        f"'.containers[] | {jq_filter}'",
+    )
+    container_ids = container_id_output.splitlines()
     if len(container_ids) != 1:
-        msg = f"expected exactly one running container named '{container_name}' in node '{node}', found {container_ids}"
+        msg = (
+            f"expected exactly one running container named '{container_name}' in node '{node.id}', "
+            f"found {container_ids}"
+        )
         raise RuntimeError(msg)
     return container_ids[0]
 
 
-def _get_container_pid(node: str, container_id: str) -> int:
-    pid = _run_in_node(
+async def _get_container_pid(node: DockerContainer, container_id: str) -> int:
+    pid = await _run_in_node(
         node,
-        f"crictl -r {_CRI_ENDPOINT} inspect -o go-template --template '{{{{.info.pid}}}}' {container_id}",
+        f"crictl -r {_CRI_ENDPOINT} inspect -o go-template --template '{{{{.info.pid}}}}' {shlex.quote(container_id)}",
     )
     return int(pid)
 
 
-def _get_process_state(node: str, pid: int) -> str:
-    status = _run_in_node(node, f"cat /proc/{pid}/status")
+async def _get_process_state(node: DockerContainer, pid: int) -> str:
+    status = await _run_in_node(node, f"cat /proc/{pid}/status")
     state_lines = [line for line in status.splitlines() if line.startswith("State:")]
     if len(state_lines) != 1:
         msg = f"expected one State line in /proc/{pid}/status, found {state_lines}"
@@ -102,7 +105,7 @@ def _get_process_state(node: str, pid: int) -> str:
     return state_lines[0].removeprefix("State:").strip()
 
 
-async def _wait_for_process_state(node: str, pid: int, *, frozen: bool) -> None:
+async def _wait_for_process_state(node: DockerContainer, pid: int, *, frozen: bool) -> None:
     """Retries until the process reaches the requested state, then raises if it never did"""
     async for attempt in AsyncRetrying(
         wait=wait_fixed(0.1),
@@ -111,34 +114,34 @@ async def _wait_for_process_state(node: str, pid: int, *, frozen: bool) -> None:
         reraise=True,
     ):
         with attempt:
-            state = await asyncio.to_thread(_get_process_state, node, pid)
+            state = await _get_process_state(node, pid)
             assert (state == _STOPPED_PROCESS_STATE) is frozen, f"process {pid} state is '{state}'"
 
 
-async def _set_frozen(node: str, container_id: str, *, frozen: bool) -> None:
+async def _set_frozen(node: DockerContainer, container_id: str, *, frozen: bool) -> None:
     action = "pause" if frozen else "resume"
-    _logger.info("%s container %s in kind node %s", "Pausing" if frozen else "Resuming", container_id, node)
-    await asyncio.to_thread(
-        _run_in_node,
+    _logger.info("%s container %s in kind node %s", "Pausing" if frozen else "Resuming", container_id, node.id)
+    await _run_in_node(
         node,
-        f"ctr -a {_CONTAINERD_ADDRESS} -n {_CONTAINERD_NAMESPACE} tasks {action} {container_id}",
+        f"ctr -a {_CONTAINERD_ADDRESS} -n {_CONTAINERD_NAMESPACE} tasks {action} {shlex.quote(container_id)}",
     )
-    pid = await asyncio.to_thread(_get_container_pid, node, container_id)
+    pid = await _get_container_pid(node, container_id)
     await _wait_for_process_state(node, pid, frozen=frozen)
 
 
 @asynccontextmanager
-async def paused_k8s_container(cluster_name: str, container_name: str) -> AsyncIterator[None]:
+async def paused_k8s_container(cluster_name: str, container_name: str) -> AsyncGenerator[None]:
     """Freezes the pod container named `container_name` of the kind cluster until the block exits
 
     Raises RuntimeError if the container cannot be found, frozen or thawed, so a test never runs
     against a broker it believes to be paused.
     """
-    node = await asyncio.to_thread(_find_kind_node, cluster_name)
-    container_id = await asyncio.to_thread(_resolve_container_id, node, container_name)
+    async with aiodocker.Docker() as docker_client:
+        node = await _find_kind_node(docker_client, cluster_name)
+        container_id = await _resolve_container_id(node, container_name)
 
-    await _set_frozen(node, container_id, frozen=True)
-    try:
-        yield
-    finally:
-        await _set_frozen(node, container_id, frozen=False)
+        await _set_frozen(node, container_id, frozen=True)
+        try:
+            yield
+        finally:
+            await _set_frozen(node, container_id, frozen=False)

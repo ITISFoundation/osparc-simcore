@@ -1,7 +1,7 @@
 import logging
 import subprocess
-from collections.abc import Generator, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, Callable, Generator, Iterator
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
 from datetime import timedelta
 from pathlib import Path
 from types import MappingProxyType
@@ -61,6 +61,20 @@ def _reject_xdist_worker(request: pytest.FixtureRequest) -> None:
 @pytest.fixture(scope="session")
 def k8s_cluster_env(k8s_cluster_env_file: Path) -> FrozenEnvVarsDict:
     return MappingProxyType(load_dotenv(k8s_cluster_env_file, verbose=True, interpolate=True))
+
+
+@pytest.fixture
+def create_paused_k8s_container(
+    k8s_cluster_env: FrozenEnvVarsDict,
+) -> Callable[[str], AbstractAsyncContextManager[None]]:
+    from .helpers.k8s_paused_container import paused_k8s_container  # noqa: PLC0415
+
+    @asynccontextmanager
+    async def _pause_container(container_name: str) -> AsyncGenerator[None]:
+        async with paused_k8s_container(k8s_cluster_env["K8S_CLUSTER_NAME"], container_name):
+            yield
+
+    return _pause_container
 
 
 @pytest.fixture(scope="session")
