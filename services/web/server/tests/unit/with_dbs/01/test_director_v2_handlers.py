@@ -294,19 +294,17 @@ _GROUP_NAME = "batch 12"
 
 
 @pytest.fixture
-async def user_project_with_job_custom_metadata(
+async def user_project_with_custom_metadata(
+    request: pytest.FixtureRequest,
     sqlalchemy_async_engine: AsyncEngine,
     user_project: ProjectDict,
 ) -> AsyncIterator[ProjectDict]:
-    """user_project with the job name and group name an api-server job stores in its custom metadata"""
+    """user_project with the parametrized custom metadata attached"""
     # pylint: disable=contextmanager-generator-missing-cleanup
     async with insert_and_get_row_lifespan(
         sqlalchemy_async_engine,
         table=projects_metadata,
-        values={
-            "project_uuid": user_project["uuid"],
-            "custom": {"job_name": _JOB_NAME, "group_name": _GROUP_NAME},
-        },
+        values={"project_uuid": user_project["uuid"], "custom": request.param},
         pk_col=projects_metadata.c.project_uuid,
     ):
         yield user_project
@@ -324,27 +322,45 @@ def _capture_start_computation_options(mocker: MockerFixture) -> list[dict[str, 
     return start_options
 
 
+@pytest.mark.parametrize(
+    "user_project_with_custom_metadata, expected_job_metadata",
+    [
+        pytest.param(
+            {"job_name": _JOB_NAME, "group_name": _GROUP_NAME},
+            {"job_name": _JOB_NAME, "group_name": _GROUP_NAME},
+            id="names_are_forwarded",
+        ),
+        pytest.param(
+            {"job_name": 12, "group_name": 3.5},
+            {"job_name": "12", "group_name": "3.5"},
+            id="numbers_are_cast_to_strings",
+        ),
+        pytest.param({"job_name": "", "group_name": ""}, {}, id="empty_values_are_not_forwarded"),
+    ],
+    indirect=["user_project_with_custom_metadata"],
+)
 @pytest.mark.parametrize(*standard_role_response(), ids=str)
 async def test_start_computation_forwards_job_name_and_group_name(
     director_v2_service_mock: AioResponsesMock,
     mocker: MockerFixture,
     client: TestClient,
     logged_user: LoggedUser,
-    user_project_with_job_custom_metadata: ProjectDict,
+    user_project_with_custom_metadata: ProjectDict,
+    expected_job_metadata: dict[str, str],
     user_role: UserRole,
     expected: ExpectedResponse,
 ):
     assert client.app
     captured_options = _capture_start_computation_options(mocker)
 
-    url = client.app.router["start_computation"].url_for(project_id=user_project_with_job_custom_metadata["uuid"])
+    url = client.app.router["start_computation"].url_for(project_id=user_project_with_custom_metadata["uuid"])
     rsp = await client.post(f"{url}")
     await assert_status(rsp, status.HTTP_201_CREATED if user_role == UserRole.GUEST else expected.created)
 
     if user_role != UserRole.ANONYMOUS:
         assert len(captured_options) == 1
-        assert captured_options[0]["job_name"] == _JOB_NAME
-        assert captured_options[0]["group_name"] == _GROUP_NAME
+        forwarded = {name: value for name, value in captured_options[0].items() if name in ("job_name", "group_name")}
+        assert forwarded == expected_job_metadata
 
 
 @pytest.mark.parametrize(*standard_role_response(), ids=str)
