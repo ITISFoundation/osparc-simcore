@@ -9,6 +9,7 @@ from aws_library.ec2._models import (
     AWSTagValue,
     EC2InstanceBootSpecific,
     EC2InstanceData,
+    InstancePrivateDNSName,
     Resources,
 )
 from faker import Faker
@@ -337,6 +338,13 @@ def test_aws_tag_key_invalid(ec2_tag_key: str):
 
     # for a value it does not
     TypeAdapter(AWSTagValue).validate_python(ec2_tag_key)
+
+
+def test_instance_private_dns_name_rejects_empty_string():
+    # an empty name means AWS did not assign one yet, it is not a DNS name
+    TypeAdapter(InstancePrivateDNSName).validate_python("ip-10-0-0-1.ec2.internal")
+    with pytest.raises(ValidationError):
+        TypeAdapter(InstancePrivateDNSName).validate_python("")
 
 
 def test_ec2_instance_data_hashable(faker: Faker):

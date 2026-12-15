@@ -8,7 +8,7 @@ from types_aiobotocore_ec2.type_defs import (
 )
 
 from ._errors import EC2TooManyInstancesError
-from ._models import EC2InstanceConfig, EC2InstanceData, EC2Tags
+from ._models import EC2InstanceConfig, EC2InstanceData, EC2Tags, InstancePrivateDNSName
 
 if TYPE_CHECKING:
     from ._client import SimcoreEC2API
@@ -54,32 +54,39 @@ Content-Type: text/x-shellscript-per-boot; charset="us-ascii"
 
 
 async def ec2_instance_data_from_aws_instance(
-    ec2_client: "SimcoreEC2API",
+    ec2_client: SimcoreEC2API,
     instance: InstanceTypeDef,
 ) -> EC2InstanceData:
     assert "LaunchTime" in instance  # nosec
     assert "InstanceId" in instance  # nosec
-    assert "PrivateDnsName" in instance  # nosec
     assert "InstanceType" in instance  # nosec
     assert "State" in instance  # nosec
     assert "Name" in instance["State"]  # nosec
     ec2_instance_types = await ec2_client.get_ec2_instance_capabilities({instance["InstanceType"]})
     assert len(ec2_instance_types) == 1  # nosec
     assert "Tags" in instance  # nosec
+    # AWS reports an empty PrivateDnsName for an instance it has not assigned one to yet
+    private_dns_name: InstancePrivateDNSName | None = instance.get("PrivateDnsName") or None
     return EC2InstanceData(
         launch_time=instance["LaunchTime"],
         id=instance["InstanceId"],
-        aws_private_dns=instance["PrivateDnsName"],
+        aws_private_dns=private_dns_name,
         aws_public_ip=instance.get("PublicIpAddress", None),
         type=instance["InstanceType"],
         state=instance["State"]["Name"],
         resources=ec2_instance_types[0].resources,
-        tags=cast(EC2Tags, {tag["Key"]: tag["Value"] for tag in instance["Tags"]}),
+        tags=cast(
+            EC2Tags,
+            {
+                tag["Key"]: tag["Value"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
+                for tag in instance["Tags"]
+            },
+        ),
     )
 
 
 async def check_max_number_of_instances_not_exceeded(
-    ec2_client: "SimcoreEC2API",
+    ec2_client: SimcoreEC2API,
     instance_config: EC2InstanceConfig,
     *,
     required_number_instances: int,

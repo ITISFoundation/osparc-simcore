@@ -3,10 +3,18 @@ from fastapi import FastAPI
 from models_library.clusters import ClusterAuthentication
 from pydantic import AnyUrl, TypeAdapter
 
+from ..core.errors import EC2InvalidDnsNameError
 from ..core.settings import get_application_settings
 
 
 def get_scheduler_url(ec2_instance: EC2InstanceData) -> AnyUrl:
+    """Returns the URL of the dask scheduler running on the instance
+
+    Raises:
+        EC2InvalidDnsNameError: AWS has not assigned a private DNS name to the instance yet
+    """
+    if ec2_instance.aws_private_dns is None:
+        raise EC2InvalidDnsNameError(instance_id=ec2_instance.id)
     return TypeAdapter(AnyUrl).validate_python(f"tls://{ec2_instance.aws_private_dns}:8786")
 
 

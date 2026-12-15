@@ -17,7 +17,8 @@ class ClusterState(StrAutoEnum):
 
 
 class OnDemandCluster(BaseModel):
-    endpoint: AnyUrl
+    # None while the cluster cannot serve a scheduler yet, i.e. until AWS assigned a private DNS name
+    endpoint: AnyUrl | None
     authentication: Annotated[ClusterAuthentication, Field(discriminator="type")]
     state: ClusterState
     user_id: UserID

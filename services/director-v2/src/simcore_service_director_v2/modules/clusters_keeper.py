@@ -45,7 +45,8 @@ async def get_or_create_on_demand_cluster(
                 wallet_id=wallet_id,
                 cluster=returned_cluster,
             )
-        if not returned_cluster.dask_scheduler_ready:
+        cluster_endpoint = returned_cluster.endpoint
+        if not returned_cluster.dask_scheduler_ready or cluster_endpoint is None:
             raise ComputationalBackendOnDemandNotReadyError(
                 eta=timedelta_as_minute_second(returned_cluster.eta),
                 user_id=user_id,
@@ -56,7 +57,7 @@ async def get_or_create_on_demand_cluster(
         return BaseCluster(
             name=f"{user_id=}on-demand-cluster",
             type=ClusterTypeInModel.ON_DEMAND,
-            endpoint=returned_cluster.endpoint,
+            endpoint=cluster_endpoint,
             authentication=returned_cluster.authentication,
         )
     except RemoteMethodNotRegisteredError as exc:

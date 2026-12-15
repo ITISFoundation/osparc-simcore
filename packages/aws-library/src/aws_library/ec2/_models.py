@@ -193,7 +193,7 @@ class EC2InstanceType:
     resources: Resources
 
 
-type InstancePrivateDNSName = str
+type InstancePrivateDNSName = Annotated[str, StringConstraints(min_length=1)]
 
 
 AWS_TAG_KEY_MIN_LENGTH: Final[int] = 1
@@ -233,7 +233,8 @@ PRODUCT_NAME_TAG_KEY: Final[AWSTagKey] = TypeAdapter(AWSTagKey).validate_python(
 class EC2InstanceData:
     launch_time: datetime.datetime
     id: str
-    aws_private_dns: InstancePrivateDNSName
+    # AWS leaves PrivateDnsName empty until it has assigned one, i.e. while pending
+    aws_private_dns: InstancePrivateDNSName | None
     aws_public_ip: str | None
     type: InstanceTypeType
     state: InstanceStateNameType
