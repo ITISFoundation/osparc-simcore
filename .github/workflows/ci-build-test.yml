@@ -206,6 +206,7 @@ jobs:
               - 'scripts/mypy/*'
               - 'mypy.ini'
               - 'charts/**'
+              - 'k8s/**'
               - 'services/**/helmfile*'
               - 'services/**/helm-values*'
             dask-sidecar:
@@ -445,7 +446,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.api-server == 'true' || github.event_name == 'push' || github.event.inputs.force_all_builds == 'true' }}
     timeout-minutes: 20 # if this timeout gets too small, then split the tests
-    name: "[unit] api-server (${{ matrix.cluster-orchestrator }})"
+    name: "[unit] api-server"
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -471,7 +472,6 @@ jobs:
       - name: install
         run: ./ci/github/unit-testing/api-server.bash install
       - name: typecheck
-        if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
         run: ./ci/github/unit-testing/api-server.bash typecheck
       - name: test
         run: ./ci/github/unit-testing/api-server.bash test
@@ -703,12 +703,13 @@ jobs:
           source .venv/bin/activate && \
           pushd services/clusters-keeper && \
           make test-ci-unit
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           flags: unittests # optional
           token: ${{ secrets.CODECOV_TOKEN }}
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.cluster-orchestrator == 'docker_swarm' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           report_type: test_results
@@ -1220,7 +1221,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.postgres-database == 'true' || github.event_name == 'push' || github.event.inputs.force_all_builds == 'true' }}
     timeout-minutes: 18 # if this timeout gets too small, then split the tests
-    name: "[unit] postgres-database (${{ matrix.cluster-orchestrator }})"
+    name: "[unit] postgres-database"
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -1246,7 +1247,6 @@ jobs:
       - name: install
         run: ./ci/github/unit-testing/postgres-database.bash install
       - name: typecheck
-        if: ${{ matrix.cluster-orchestrator == 'docker_swarm' }}
         run: ./ci/github/unit-testing/postgres-database.bash typecheck
       - name: test
         run: ./ci/github/unit-testing/postgres-database.bash test

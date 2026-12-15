@@ -7,6 +7,11 @@ MSG_2FA_UNAVAILABLE: Final[str] = user_message(
     "The two-factor authentication service is currently unavailable. Please try again in a few minutes.",
     _version=2,
 )
+MSG_2FA_UNAVAILABLE_AFTER_REGISTRATION: Final[str] = user_message(
+    "Your account has been added to this product, but the verification code could not be sent. "
+    "Please sign in to receive a new code.",
+    _version=1,
+)
 MSG_ACTIVATED: Final[str] = user_message("Your account has been successfully activated.", _version=1)
 MSG_ACTIVATION_REQUIRED: Final[str] = user_message(
     "Please activate your account using the activation link we sent to your email before logging in.",

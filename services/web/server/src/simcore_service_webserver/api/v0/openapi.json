@@ -90,7 +90,7 @@
           "auth"
         ],
         "summary": "Register",
-        "description": "User registration",
+        "description": "User registration. An email that already exists authenticates the account and,\nwhen the product requires 2FA, answers with the same 202 `LoginNextPage` as the login",
         "operationId": "auth_register",
         "requestBody": {
           "content": {
@@ -109,6 +109,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope_Log_"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "the email already exists: the password was checked and the second factor is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_LoginNextPage_"
                 }
               }
             }

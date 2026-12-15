@@ -11,7 +11,6 @@ import arrow
 import pytest
 from aws_library.ec2 import EC2InstanceData
 from aws_library.ec2._errors import EC2InstanceNotFoundError
-from faker import Faker
 from fastapi import FastAPI
 from models_library.products import ProductName
 from models_library.users import UserID
@@ -32,11 +31,6 @@ from simcore_service_clusters_keeper.modules.clusters import (
     get_cluster_workers,
 )
 from types_aiobotocore_ec2 import EC2Client
-
-
-@pytest.fixture
-def wallet_id(faker: Faker) -> WalletID:
-    return WalletID(faker.pyint(min_value=1))
 
 
 @pytest.fixture
