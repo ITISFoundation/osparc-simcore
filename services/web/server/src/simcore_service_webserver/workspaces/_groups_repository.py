@@ -72,7 +72,7 @@ async def create_workspace_group(
     )
     row: object | None
     async with transaction_context(get_asyncpg_engine(app), connection) as conn:
-        row = (await conn.execute(stmt)).first()
+        row = (await conn.execute(stmt)).one_or_none()
     if row is None:
         raise WorkspaceGroupAlreadyExistsError(workspace_id=workspace_id, group_id=group_id)
     return WorkspaceGroupGetDB.model_validate(row)

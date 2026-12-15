@@ -31,7 +31,7 @@ _TO_HTTP_ERROR_MAP: ExceptionToHttpErrorMap = {
     WorkspaceGroupAlreadyExistsError: HttpErrorInfo(
         status.HTTP_409_CONFLICT,
         user_message(
-            "The requested workspace {workspace_id} group {group_id} already has permissions.",
+            "This workspace has already been shared with this user or organization.",
             _version=1,
         ),
     ),

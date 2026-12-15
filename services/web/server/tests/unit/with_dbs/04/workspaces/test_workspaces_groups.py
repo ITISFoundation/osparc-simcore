@@ -128,7 +128,7 @@ async def test_workspaces_groups_create_same_group_twice(
 
         resp = await client.post(f"{url}", json={"read": True, "write": True, "delete": True})
         _, errors = await assert_status(resp, expected)
-        assert "already has permissions" in errors["message"]
+        assert "already been shared" in errors["message"]
 
         url = client.app.router["list_workspace_groups"].url_for(workspace_id=f"{added_workspace['workspaceId']}")
         resp = await client.get(f"{url}")
