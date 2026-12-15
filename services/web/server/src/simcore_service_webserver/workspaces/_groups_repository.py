@@ -13,11 +13,15 @@ from simcore_postgres_database.utils_repos import (
     transaction_context,
 )
 from sqlalchemy import func, literal_column
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql import select
 
 from ..db.plugin import get_asyncpg_engine
-from .errors import WorkspaceGroupNotFoundError
+from .errors import (
+    WorkspaceGroupAlreadyExistsError,
+    WorkspaceGroupNotFoundError,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -49,8 +53,8 @@ async def create_workspace_group(
 ) -> WorkspaceGroupGetDB:
     row: object | None
     async with transaction_context(get_asyncpg_engine(app), connection) as conn:
-        row = await (
-            await conn.stream(
+        try:
+            result = await conn.execute(
                 workspaces_access_rights.insert()
                 .values(
                     workspace_id=workspace_id,
@@ -63,7 +67,9 @@ async def create_workspace_group(
                 )
                 .returning(literal_column("*"))
             )
-        ).first()
+            row = await result.first()
+        except IntegrityError as err:
+            raise WorkspaceGroupAlreadyExistsError(workspace_id=workspace_id, group_id=group_id) from err
         if row is None:
             raise WorkspaceGroupNotFoundError(workspace_id=workspace_id, group_id=group_id)
         return WorkspaceGroupGetDB.model_validate(row)

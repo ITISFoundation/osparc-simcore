@@ -105,3 +105,36 @@ async def test_workspaces_groups_full_workflow(
         data, _ = await assert_status(resp, status.HTTP_200_OK)
         assert len(data) == 1
         assert data[0]["gid"] == logged_user["primary_gid"]
+
+
+@pytest.mark.parametrize("user_role,expected", [(UserRole.USER, status.HTTP_409_CONFLICT)])
+async def test_workspaces_groups_create_same_group_twice(
+    client: TestClient,
+    logged_user: UserInfoDict,
+    expected: HTTPStatus,
+    workspaces_clean_db: AsyncIterator[None],
+):
+    url = client.app.router["create_workspace"].url_for()
+    resp = await client.post(f"{url}", json={"name": "My first workspace"})
+    added_workspace, _ = await assert_status(resp, status.HTTP_201_CREATED)
+
+    async with NewUser(app=client.app) as new_user:
+        url = client.app.router["create_workspace_group"].url_for(
+            workspace_id=f"{added_workspace['workspaceId']}",
+            group_id=f"{new_user['primary_gid']}",
+        )
+        resp = await client.post(f"{url}", json={"read": True, "write": False, "delete": False})
+        await assert_status(resp, status.HTTP_201_CREATED)
+
+        resp = await client.post(f"{url}", json={"read": True, "write": True, "delete": True})
+        _, errors = await assert_status(resp, expected)
+        assert "already has permissions" in errors["message"]
+
+        url = client.app.router["list_workspace_groups"].url_for(workspace_id=f"{added_workspace['workspaceId']}")
+        resp = await client.get(f"{url}")
+        data, _ = await assert_status(resp, status.HTTP_200_OK)
+        shared_groups = [group for group in data if group["gid"] == new_user["primary_gid"]]
+        assert len(shared_groups) == 1
+        assert shared_groups[0]["read"] is True
+        assert shared_groups[0]["write"] is False
+        assert shared_groups[0]["delete"] is False
