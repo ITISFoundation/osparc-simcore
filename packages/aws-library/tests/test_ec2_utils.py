@@ -1,11 +1,11 @@
+# pylint:disable=redefined-outer-name
+
 import datetime as dt
 from unittest import mock
 
 import pytest
-from aws_library.ec2 import EC2InstanceType, Resources, SimcoreEC2API
 from aws_library.ec2._utils import compose_user_data, ec2_instance_data_from_aws_instance
 from faker import Faker
-from pydantic import ByteSize
 from types_aiobotocore_ec2.type_defs import InstanceTypeDef
 
 
@@ -37,14 +37,6 @@ def test_compose_user_data_run_on_every_boot(faker: Faker):
     assert user_data.endswith("--===============SIMCORE_BOUNDARY==--\n")
 
 
-def _ec2_client_mock() -> mock.Mock:
-    ec2_client = mock.create_autospec(SimcoreEC2API, spec_set=True, instance=True)
-    ec2_client.get_ec2_instance_capabilities.return_value = [
-        EC2InstanceType(name="t3.small", resources=Resources(cpus=1, ram=ByteSize(1024**3)))
-    ]
-    return ec2_client
-
-
 def _aws_instance() -> InstanceTypeDef:
     return {
         "InstanceId": "i-0123456789abcdef0",
@@ -65,7 +57,9 @@ def _aws_instance() -> InstanceTypeDef:
     ],
 )
 async def test_ec2_instance_data_from_aws_instance_private_dns_name(
-    private_dns_name: str | None, expected_dns: str | None
+    mocked_ec2_api: mock.AsyncMock,
+    private_dns_name: str | None,
+    expected_dns: str | None,
 ):
     """AWS can report an instance before having assigned it a private DNS name"""
     instance = _aws_instance()
@@ -74,6 +68,6 @@ async def test_ec2_instance_data_from_aws_instance_private_dns_name(
     else:
         instance["PrivateDnsName"] = private_dns_name
 
-    ec2_instance = await ec2_instance_data_from_aws_instance(_ec2_client_mock(), instance)
+    ec2_instance = await ec2_instance_data_from_aws_instance(mocked_ec2_api, instance)
 
     assert ec2_instance.aws_private_dns == expected_dns

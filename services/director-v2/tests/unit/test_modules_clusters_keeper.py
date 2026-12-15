@@ -60,7 +60,7 @@ async def test_get_or_create_on_demand_cluster(mocked_rpc_get_or_create_cluster:
     "overrides",
     [
         # AWS has not assigned a private DNS name to the instance yet
-        pytest.param({"endpoint": None}, id="no-endpoint"),
+        pytest.param({"endpoint": None, "dask_scheduler_ready": False}, id="no-endpoint"),
         pytest.param({"dask_scheduler_ready": False}, id="scheduler-not-ready"),
         pytest.param({"state": ClusterState.STARTED}, id="cluster-not-running"),
     ],

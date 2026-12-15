@@ -3,6 +3,8 @@
 # pylint: disable=unused-variable
 
 
+from collections.abc import Callable
+
 import pytest
 from aws_library.ec2._models import (
     AWSTagKey,
@@ -390,6 +392,19 @@ def test_ec2_instance_data_hashable(faker: Faker):
     union_of_sets = first_set_of_ec2s.union(second_set_of_ec2s)
     assert next(iter(first_set_of_ec2s)) in union_of_sets
     assert next(iter(second_set_of_ec2s)) in union_of_sets
+
+
+@pytest.mark.parametrize(
+    "aws_private_dns, expected_reachable",
+    [(None, False), ("ip-10-0-0-1.ec2.internal", True)],
+)
+def test_ec2_instance_data_is_reachable(
+    fake_ec2_instance_data: Callable[..., EC2InstanceData],
+    aws_private_dns: str | None,
+    expected_reachable: bool,
+):
+    instance = fake_ec2_instance_data(aws_private_dns=aws_private_dns)
+    assert instance.is_reachable is expected_reachable
 
 
 def test_ec2_instance_boot_specific_with_invalid_custom_script(faker: Faker):

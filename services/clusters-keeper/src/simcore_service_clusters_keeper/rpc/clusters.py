@@ -1,5 +1,6 @@
 import datetime
 import logging
+from typing import Final
 
 from aws_library.ec2 import EC2InstanceData
 from aws_library.ec2._errors import EC2InstanceNotFoundError
@@ -19,7 +20,7 @@ from ..modules.redis import get_redis_client
 from ..utils.clusters import create_cluster_from_ec2_instance
 from ..utils.dask import get_scheduler_auth, get_scheduler_url
 
-_logger = logging.getLogger(__name__)
+_logger: Final = logging.getLogger(__name__)
 
 router = RPCRouter()
 
@@ -78,12 +79,10 @@ async def get_or_create_cluster(
         assert len(new_ec2_instances) == 1  # nosec
         ec2_instance = new_ec2_instances[0]
 
-    cluster_endpoint: AnyUrl | None = (
-        get_scheduler_url(ec2_instance) if ec2_instance.aws_private_dns is not None else None
-    )
-    if cluster_endpoint is None and ec2_instance.state == "running":
-        # AWS has not assigned a private DNS name yet while the instance boots, so this only
-        # happens when DNS support is disabled in the instance's VPC
+    cluster_endpoint: AnyUrl | None = get_scheduler_url(ec2_instance) if ec2_instance.is_reachable else None
+    if not ec2_instance.is_reachable and ec2_instance.state == "running":
+        # AWS assigns the private DNS name while the instance boots, so a running instance
+        # without one means DNS support is disabled in the VPC it was created in
         _logger.warning(
             "EC2 instance %s has no private DNS name, its dask scheduler cannot be reached",
             ec2_instance.id,

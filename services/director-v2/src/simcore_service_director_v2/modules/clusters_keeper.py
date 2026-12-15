@@ -45,8 +45,7 @@ async def get_or_create_on_demand_cluster(
                 wallet_id=wallet_id,
                 cluster=returned_cluster,
             )
-        cluster_endpoint = returned_cluster.endpoint
-        if not returned_cluster.dask_scheduler_ready or cluster_endpoint is None:
+        if not returned_cluster.dask_scheduler_ready:
             raise ComputationalBackendOnDemandNotReadyError(
                 eta=timedelta_as_minute_second(returned_cluster.eta),
                 user_id=user_id,
@@ -54,10 +53,12 @@ async def get_or_create_on_demand_cluster(
                 cluster=returned_cluster,
             )
 
+        # clusters-keeper reports the scheduler as not ready until AWS assigns a private DNS name
+        assert returned_cluster.endpoint is not None  # nosec
         return BaseCluster(
             name=f"{user_id=}on-demand-cluster",
             type=ClusterTypeInModel.ON_DEMAND,
-            endpoint=cluster_endpoint,
+            endpoint=returned_cluster.endpoint,
             authentication=returned_cluster.authentication,
         )
     except RemoteMethodNotRegisteredError as exc:

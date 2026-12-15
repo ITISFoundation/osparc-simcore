@@ -365,12 +365,22 @@ def test_create_cluster_from_ec2_instance(
     assert cluster_instance.endpoint == endpoint
 
 
+@pytest.mark.parametrize(
+    "ec2_state, expected_cluster_state",
+    [
+        ("pending", ClusterState.STARTED),
+        # AWS can leave an instance without a private DNS name after it finished booting
+        ("running", ClusterState.RUNNING),
+    ],
+)
 def test_create_cluster_from_ec2_instance_without_endpoint(
     fake_ec2_instance_data: Callable[..., EC2InstanceData],
     faker: Faker,
+    ec2_state: InstanceStateNameType,
+    expected_cluster_state: ClusterState,
 ):
-    # AWS has not assigned a private DNS name to the instance yet, its scheduler cannot be reached
-    instance_data = fake_ec2_instance_data(state="pending", aws_private_dns=None)
+    # without a private DNS name the instance's dask scheduler cannot be reached
+    instance_data = fake_ec2_instance_data(state=ec2_state, aws_private_dns=None)
     cluster_instance = create_cluster_from_ec2_instance(
         instance_data,
         UserID(faker.pyint()),
@@ -381,5 +391,5 @@ def test_create_cluster_from_ec2_instance_without_endpoint(
         max_cluster_start_time=faker.time_delta(),
     )
     assert cluster_instance.endpoint is None
-    assert cluster_instance.state is ClusterState.STARTED
+    assert cluster_instance.state is expected_cluster_state
     assert cluster_instance.dask_scheduler_ready is False
