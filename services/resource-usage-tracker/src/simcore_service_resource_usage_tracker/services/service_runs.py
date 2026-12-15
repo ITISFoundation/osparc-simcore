@@ -134,6 +134,7 @@ async def list_service_runs(  # noqa: PLR0913
             transaction_status=service.transaction_status,
             job_name=service.job_name,
             group_name=service.group_name,
+            project_display_name=service.project_display_name,
         )
         for service in service_runs_db_model
     ]

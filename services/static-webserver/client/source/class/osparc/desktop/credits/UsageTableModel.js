@@ -143,8 +143,8 @@ qx.Class.define("osparc.desktop.credits.UsageTableModel", {
                 }
               }
               data.push({
-                // the job name wins over the project it belongs to; root_parent_project is the same as project if it has no parent
-                [usageCols.PROJECT.id]: rawRow["job_name"] || rawRow["root_parent_project_name"] || rawRow["root_parent_project_id"] || rawRow["project_name"] || rawRow["project_id"],
+                // computed by the server: the job name if the run carries one, else its study name
+                [usageCols.PROJECT.id]: rawRow["project_display_name"] || "",
                 [usageCols.NODE.id]: rawRow["node_name"] || rawRow["node_id"],
                 [usageCols.SERVICE.id]: service,
                 [usageCols.START.id]: start,

@@ -28404,6 +28404,10 @@
               }
             ],
             "title": "Group Name"
+          },
+          "project_display_name": {
+            "type": "string",
+            "title": "Project Display Name"
           }
         },
         "type": "object",
@@ -28429,7 +28433,8 @@
           "credit_cost",
           "transaction_status",
           "job_name",
-          "group_name"
+          "group_name",
+          "project_display_name"
         ],
         "title": "ServiceRunGet"
       },

@@ -87,17 +87,18 @@ const RAW_RUN = {
   node_id: "0f619e3f-6df4-4a7e-9dd0-3ca4b9dc0b70",
   node_name: "sim4life",
   project_tags: [],
+  project_display_name: "Sim4Life-6.1.0",
   job_name: null,
   group_name: null,
 };
 
-test("usage table shows the job name when the run carries one", async () => {
-  const { usageCols, fetchMappedRows } = loadUsageRows([{ ...RAW_RUN, job_name: "spinal cord model" }]);
+test("usage table shows the displayed name the server computed for the run", async () => {
+  const { usageCols, fetchMappedRows } = loadUsageRows([{ ...RAW_RUN, project_display_name: "spinal cord model" }]);
   const [row] = await fetchMappedRows();
   assert.equal(row[usageCols.PROJECT.id], "spinal cord model");
 });
 
-test("usage table falls back to the parent project name when the run has no job name", async () => {
+test("usage table shows the parent study name of runs without a job name", async () => {
   const { usageCols, fetchMappedRows } = loadUsageRows([RAW_RUN]);
   const [row] = await fetchMappedRows();
   assert.equal(row[usageCols.PROJECT.id], "Sim4Life-6.1.0");

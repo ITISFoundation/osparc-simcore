@@ -54,6 +54,9 @@ _SERVICE_RUN_GET = ServiceRunPage(
                 "service_run_status": "SUCCESS",
                 "credit_cost": None,
                 "transaction_status": None,
+                "job_name": None,
+                "group_name": None,
+                "project_display_name": "osparc",
             }
         )
     ],
@@ -154,7 +157,7 @@ async def test_list_service_usage(
 
 
 @pytest.mark.parametrize("user_role", [UserRole.USER])
-async def test_list_service_usage_with_order_by_query_param(
+async def test_list_service_usage_with_order_by_query_param(  # noqa: PLR0915
     client: TestClient,
     logged_user: UserInfoDict,
     setup_wallets_db,
@@ -285,6 +288,9 @@ def _service_run_page(**overrides) -> ServiceRunPage:
         "service_run_status": "SUCCESS",
         "credit_cost": None,
         "transaction_status": None,
+        "job_name": None,
+        "group_name": None,
+        "project_display_name": "Sim4Life-6.1.0",
     } | overrides
     return ServiceRunPage(items=[ServiceRunGet.model_validate(payload)], total=1)
 
@@ -307,6 +313,7 @@ async def test_list_service_usage_serves_job_name_and_group_name(
     data, _ = await assert_status(resp, status.HTTP_200_OK)
     assert data[0]["job_name"] == "spinal cord model"
     assert data[0]["group_name"] == "batch 12"
+    assert data[0]["project_display_name"] == "Sim4Life-6.1.0"
 
 
 @pytest.mark.parametrize("user_role", [UserRole.USER])
