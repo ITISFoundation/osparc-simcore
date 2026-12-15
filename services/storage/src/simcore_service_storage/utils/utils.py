@@ -65,6 +65,11 @@ def is_file_entry_valid(file_metadata: FileMetaData | FileMetaDataAtDB) -> bool:
     )
 
 
+def is_file_entry_committed(file_metadata: FileMetaData | FileMetaDataAtDB) -> bool:
+    """checks if `file_metadata` describes an object that is fully stored and readable"""
+    return file_metadata.entity_tag is not None and file_metadata.file_size > 0
+
+
 def is_valid_managed_multipart_upload(upload_id: UploadID | None) -> bool:
     """the upload ID is valid (created by storage service) AND internally managed
     by storage (e.g. PRESIGNED multipart upload)

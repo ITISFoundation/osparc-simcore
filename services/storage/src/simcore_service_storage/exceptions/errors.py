@@ -16,6 +16,14 @@ class FileMetaDataNotFoundError(DatabaseAccessError):
     msg_template: str = "The file meta data for {file_id} was not found"
 
 
+class FileTypeMismatchError(DatabaseAccessError):
+    msg_template: str = "Data {file_id} already exists as {existing_type}, it cannot be uploaded as {requested_type}"
+
+
+class PendingUploadNotFoundError(DatabaseAccessError):
+    msg_template: str = "The pending upload for {file_id} was not found"
+
+
 class FileAccessRightError(DatabaseAccessError):
     msg_template: str = "Insufficient access rights to {access_right} data {file_id}"
 
