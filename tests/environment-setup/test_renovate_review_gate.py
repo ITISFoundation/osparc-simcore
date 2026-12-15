@@ -264,3 +264,65 @@ def test_renovate_moves_the_lychee_rev_and_its_argument_together(osparc_simcore_
 
     assert argument["datasourceTemplate"] in group["matchDatasources"]
     assert "minimumReleaseAge" in group
+
+
+def _stub_api(monkeypatch, review_gate, requested: dict[str, object], paths: list[str]) -> None:
+    """Answers the pull request endpoints of the gate and records the ones it was asked for"""
+
+    def api(unused_self, path: str) -> object:
+        paths.append(path)
+        return requested
+
+    monkeypatch.setattr(review_gate.PullRequest, "api", api)
+
+
+def test_a_review_left_on_a_draft_does_not_leave_it_alone(review_gate, monkeypatch):
+    # GitHub requests reviewers on the ready transition, so a review cast on a draft leaves
+    # nothing pending. #10339 carried an approving review, no request, and three checks
+    # failing at once, and every poll of the gate passed it over
+    paths: list[str] = []
+    _stub_api(monkeypatch, review_gate, {"users": [], "teams": []}, paths)
+    pr = review_gate.PullRequest(number=10339, repo="ITISFoundation/osparc-simcore")
+    assert not pr.held_by_a_person()
+    assert not [path for path in paths if path.endswith("/reviews")], "a cast review asks nothing of anyone"
+
+
+def test_a_review_still_owed_leaves_the_draft_alone(review_gate, monkeypatch):
+    paths: list[str] = []
+    _stub_api(monkeypatch, review_gate, {"users": ["pcrespov"], "teams": []}, paths)
+    assert review_gate.PullRequest(number=1, repo="ITISFoundation/osparc-simcore").held_by_a_person()
+    # a code-owner request can be carried by a team alone
+    _stub_api(monkeypatch, review_gate, {"users": [], "teams": ["ops"]}, paths)
+    assert review_gate.PullRequest(number=2, repo="ITISFoundation/osparc-simcore").held_by_a_person()
+
+
+def test_the_label_a_person_holds_a_pull_request_with_leaves_it_alone(review_gate, monkeypatch):
+    # 🤖-do-not-merge is the lever for keeping an update back (see docs/renovate.md), and
+    # marking the pull request ready would take it away again
+    paths: list[str] = []
+    _stub_api(monkeypatch, review_gate, {"users": ["pcrespov"], "teams": []}, paths)
+    pr = review_gate.PullRequest(
+        number=3, repo="ITISFoundation/osparc-simcore", labels=(review_gate.DO_NOT_MERGE_LABEL,)
+    )
+    assert pr.held_by_a_person()
+    assert paths == [], "the label decides without the API"
+
+
+def test_the_not_pending_hold_outlasts_every_cool_down(osparc_simcore_root_dir: Path, renovate_config: dict):
+    # a branch that already exists is held back from a pull request by prNotPendingHours
+    # alone, so a value at or below a cool-down lets that pull request open inside it (see
+    # the Cool-downs bullet of docs/renovate.md)
+    text = (osparc_simcore_root_dir / ".renovaterc.jsonc").read_text(encoding="utf-8")
+    units = {"hour": 1, "day": 24, "week": 24 * 7}
+    matches = re.findall(r'"minimumReleaseAge": "(\d+) (hour|day|week)s?"', text)
+    assert matches
+    cooled_down_hours = [int(count) * units[unit] for count, unit in matches]
+    assert max(cooled_down_hours) < renovate_config["prNotPendingHours"]
+
+
+def test_the_dashboard_header_explains_the_pending_section(renovate_config: dict):
+    # Renovate 44 cannot rename the sections of the Dashboard, only prepend a header, so the
+    # header says what the section means: a cool-down that ends by itself, not a check
+    header = renovate_config["dependencyDashboard"]["header"]
+    assert "Pending Status Checks" in header
+    assert "minimumReleaseAge" in header

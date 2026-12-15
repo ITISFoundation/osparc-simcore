@@ -7,7 +7,10 @@
     "helpers:pinGitHubActionDigests"
   ],
   "dependencyDashboard": {
-    "enabled": true
+    "enabled": true,
+    // The titles of the sections below are fixed, so the cool-down is explained in the
+    // header instead. It replaces Renovate's own first line, so the link to the docs stays
+    "header": "This issue lists the updates Renovate detected and what it is holding back. Read the [Dependency Dashboard](https://docs.renovatebot.com/key-concepts/dashboard/) docs to learn more.\n\nUpdates under **Pending Status Checks** are waiting out their release-age cool-down: the release is younger than the `minimumReleaseAge` of its manager (14 days for most of them), so the update has no branch and no pull request yet, and it opens one by itself once it has aged. Ticking a box there creates the pull request now, cool-down included."
   },
   // Renovate never merges: Mergify queues its pull requests (see .github/mergify.yml)
   "automerge": false,
@@ -79,6 +82,16 @@
   // occupying a slot below as a draft that cannot go ready. Ticking it there forces it.
   // A branch that already exists keeps its pull request
   "prCreation": "not-pending",
+  // That hold is not open ended: once the last commit on a branch is older than
+  // prNotPendingHours, Renovate opens the pull request with the check still pending. The
+  // 25 h default is shorter than the 14 days of the cool-down below. The branch worker
+  // refuses to *create* a branch for a cooled-down update, so the hold is what keeps the
+  // pull request back too — on a branch that already exists it is the only guard, and such
+  // a draft opened well inside its cool-down. 400 h is more than 14 days, which leaves the
+  // cool-down as the thing deciding when a draft opens. What it costs: a branch held pending
+  // by an unrelated check now waits ~17 days for its draft instead of 25 h. null would drop
+  // the hold, not extend it, and a ticked box on the Dependency Dashboard ignores it anyway
+  "prNotPendingHours": 400,
   // Once the release has aged, renovate/stability-days turns green and is the only check of
   // the new branch. Counting it as success opens the pull request in that run; without it
   // a branch whose only checks are Renovate's stays pending and never gets one
