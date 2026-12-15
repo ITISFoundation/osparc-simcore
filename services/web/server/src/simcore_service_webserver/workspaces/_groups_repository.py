@@ -15,7 +15,7 @@ from simcore_postgres_database.utils_repos import (
 from sqlalchemy import func, literal_column
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
-from sqlalchemy.sql import select
+from sqlalchemy.sql import Executable, select
 
 from ..db.plugin import get_asyncpg_engine
 from .errors import (
@@ -51,7 +51,7 @@ async def create_workspace_group(
     write: bool,
     delete: bool,
 ) -> WorkspaceGroupGetDB:
-    stmt = (
+    stmt: Executable = (
         pg_insert(workspaces_access_rights)
         .values(
             workspace_id=workspace_id,
