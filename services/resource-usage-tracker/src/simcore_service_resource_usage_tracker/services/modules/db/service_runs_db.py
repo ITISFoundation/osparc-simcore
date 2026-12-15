@@ -207,6 +207,9 @@ _DISPLAY_NAME_LABELS: Final = (
     _GROUP_NAME.label("group_name"),
     _PROJECT_DISPLAY_NAME.label("project_display_name"),
 )
+# The export names the display name after the table's own `project_name` column, so ordering the
+# export by `project_display_name` needs the expression rather than that name
+_EXPORT_ORDER_BY_EXPRESSIONS: Final = {"project_display_name": _PROJECT_DISPLAY_NAME}
 
 
 async def list_service_runs_by_product_and_user_and_wallet(  # noqa: PLR0913, C901
@@ -490,6 +493,71 @@ async def sum_project_wallet_total_credits(
         return WalletTotalCredits(wallet_id=wallet_id, available_osparc_credits=row[0])
 
 
+def build_export_service_runs_query(
+    *,
+    product_name: ProductName,
+    user_id: UserID | None,
+    wallet_id: WalletID | None,
+    started_from: datetime | None = None,
+    started_until: datetime | None = None,
+    order_by: OrderBy | None = None,
+) -> sa.Select:
+    """The statement uploaded by `export_service_runs_table_to_s3`. Its column names are the CSV header."""
+    query = (
+        sa.select(
+            resource_tracker_service_runs.c.product_name,
+            resource_tracker_service_runs.c.service_run_id,
+            resource_tracker_service_runs.c.wallet_name,
+            resource_tracker_service_runs.c.user_email,
+            _PROJECT_DISPLAY_NAME.label("project_name"),
+            resource_tracker_service_runs.c.node_name,
+            resource_tracker_service_runs.c.service_key,
+            resource_tracker_service_runs.c.service_version,
+            resource_tracker_service_runs.c.service_type,
+            resource_tracker_service_runs.c.started_at,
+            resource_tracker_service_runs.c.stopped_at,
+            resource_tracker_credit_transactions.c.osparc_credits,
+            resource_tracker_credit_transactions.c.transaction_status,
+            _project_tags_subquery.c.project_tags.label("project_tags"),
+            _JOB_NAME.label("job_name"),
+            _GROUP_NAME.label("group_name"),
+        )
+        .select_from(
+            resource_tracker_service_runs.join(
+                resource_tracker_credit_transactions,
+                resource_tracker_service_runs.c.service_run_id == resource_tracker_credit_transactions.c.service_run_id,
+                isouter=True,
+            ).join(
+                _project_tags_subquery,
+                resource_tracker_service_runs.c.root_parent_project_id == _project_tags_subquery.c.project_uuid_for_rut,
+                isouter=True,
+            )
+        )
+        .where(resource_tracker_service_runs.c.product_name == product_name)
+    )
+
+    if user_id:
+        query = query.where(resource_tracker_service_runs.c.user_id == user_id)
+    if wallet_id:
+        query = query.where(resource_tracker_service_runs.c.wallet_id == wallet_id)
+    if started_from:
+        query = query.where(sa.func.DATE(resource_tracker_service_runs.c.started_at) >= started_from.date())
+    if started_until:
+        query = query.where(sa.func.DATE(resource_tracker_service_runs.c.started_at) <= started_until.date())
+
+    if order_by:
+        order_expression = _EXPORT_ORDER_BY_EXPRESSIONS.get(order_by.field, order_by.field)
+        if order_by.direction == OrderDirection.ASC:
+            query = query.order_by(sa.asc(order_expression))
+        else:
+            query = query.order_by(sa.desc(order_expression))
+    else:
+        # Default ordering
+        query = query.order_by(resource_tracker_service_runs.c.started_at.desc())
+
+    return query
+
+
 async def export_service_runs_table_to_s3(  # noqa: PLR0913
     engine: AsyncEngine,
     connection: AsyncConnection | None = None,
@@ -505,59 +573,14 @@ async def export_service_runs_table_to_s3(  # noqa: PLR0913
     order_by: OrderBy | None = None,
 ):
     async with transaction_context(engine, connection) as conn:
-        query = (
-            sa.select(
-                resource_tracker_service_runs.c.product_name,
-                resource_tracker_service_runs.c.service_run_id,
-                resource_tracker_service_runs.c.wallet_name,
-                resource_tracker_service_runs.c.user_email,
-                resource_tracker_service_runs.c.root_parent_project_name.label("project_name"),
-                resource_tracker_service_runs.c.node_name,
-                resource_tracker_service_runs.c.service_key,
-                resource_tracker_service_runs.c.service_version,
-                resource_tracker_service_runs.c.service_type,
-                resource_tracker_service_runs.c.started_at,
-                resource_tracker_service_runs.c.stopped_at,
-                resource_tracker_credit_transactions.c.osparc_credits,
-                resource_tracker_credit_transactions.c.transaction_status,
-                _project_tags_subquery.c.project_tags.label("project_tags"),
-                # same labels as the list query, so the export can sort by them too
-                *_DISPLAY_NAME_LABELS,
-            )
-            .select_from(
-                resource_tracker_service_runs.join(
-                    resource_tracker_credit_transactions,
-                    resource_tracker_service_runs.c.service_run_id
-                    == resource_tracker_credit_transactions.c.service_run_id,
-                    isouter=True,
-                ).join(
-                    _project_tags_subquery,
-                    resource_tracker_service_runs.c.root_parent_project_id
-                    == _project_tags_subquery.c.project_uuid_for_rut,
-                    isouter=True,
-                )
-            )
-            .where(resource_tracker_service_runs.c.product_name == product_name)
+        query = build_export_service_runs_query(
+            product_name=product_name,
+            user_id=user_id,
+            wallet_id=wallet_id,
+            started_from=started_from,
+            started_until=started_until,
+            order_by=order_by,
         )
-
-        if user_id:
-            query = query.where(resource_tracker_service_runs.c.user_id == user_id)
-        if wallet_id:
-            query = query.where(resource_tracker_service_runs.c.wallet_id == wallet_id)
-        if started_from:
-            query = query.where(sa.func.DATE(resource_tracker_service_runs.c.started_at) >= started_from.date())
-        if started_until:
-            query = query.where(sa.func.DATE(resource_tracker_service_runs.c.started_at) <= started_until.date())
-
-        if order_by:
-            if order_by.direction == OrderDirection.ASC:
-                query = query.order_by(sa.asc(order_by.field))
-            else:
-                query = query.order_by(sa.desc(order_by.field))
-        else:
-            # Default ordering
-            query = query.order_by(resource_tracker_service_runs.c.started_at.desc())
-
         compiled_query = str(query.compile(compile_kwargs={"literal_binds": True})).replace("\n", "").replace("'", "''")
 
         result = await conn.execute(
