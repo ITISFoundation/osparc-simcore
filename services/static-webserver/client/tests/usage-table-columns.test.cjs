@@ -36,10 +36,12 @@ test("usage table addresses every column by a distinct index when widths are app
   assert.deepEqual([...new Set(columns)].sort((a, b) => a - b), columns.map((_, i) => i));
 });
 
-test("usage table labels the group column Group", () => {
+test("usage table labels the task column Task name and the group column Run name", () => {
   const cols = loadCols();
+  assert.equal(cols.PROJECT.id, "project");
+  assert.equal(cols.PROJECT.label, "Task name");
   assert.equal(cols.GROUP.id, "group");
-  assert.equal(cols.GROUP.label, "Group");
+  assert.equal(cols.GROUP.label, "Run name");
 });
 
 test("usage table keeps Tags and User on separate columns", () => {

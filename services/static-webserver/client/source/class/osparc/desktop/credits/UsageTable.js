@@ -72,7 +72,7 @@ qx.Class.define("osparc.desktop.credits.UsageTable", {
       PROJECT: {
         id: "project",
         column: 0,
-        label: osparc.product.Utils.getStudyAlias({firstUpperCase: true}),
+        label: qx.locale.Manager.tr("Task name"),
         width: 140
       },
       NODE: {
@@ -126,7 +126,7 @@ qx.Class.define("osparc.desktop.credits.UsageTable", {
       GROUP: {
         id: "group",
         column: 9,
-        label: qx.locale.Manager.tr("Group"),
+        label: qx.locale.Manager.tr("Run name"),
         width: 110
       },
     }
