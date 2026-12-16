@@ -168,7 +168,7 @@ async def test_container_create_outputs_dirs(
     assert fake_file_port_upload.await_count == 0
 
 
-async def test_container_create_outputs_dirs_splits_file_and_non_file_ports(
+async def test_container_create_outputs_dirs_splits_file_and_non_file_ports_over_rpc(
     app: FastAPI,
     rpc_client: RabbitMQRPCClient,
     mock_mixed_outputs_labels: dict[str, ServiceOutput],

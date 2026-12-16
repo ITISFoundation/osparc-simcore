@@ -19,9 +19,11 @@ from ..core.errors import BaseDynamicSidecarError
 from ..core.utils import get_self_container_name
 from ..modules.inputs import disable_inputs_pulling, enable_inputs_pulling
 from ..modules.mounted_fs import MountedVolumes
-from ..modules.outputs import get_outputs_mirror
-from ..modules.outputs._mirror_models import PortUnstableError
-from ..modules.outputs._signature import PortDirectoryMissingError
+from ..modules.outputs import (
+    PortDirectoryMissingError,
+    PortUnstableError,
+    get_outputs_mirror,
+)
 
 _logger = logging.getLogger(__name__)
 

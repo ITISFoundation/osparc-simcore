@@ -7,9 +7,11 @@ from fastapi_lifespan_manager import LifespanManager
 from ...core.settings import ApplicationSettings
 from ...models.shared_store import get_shared_store
 from ...modules.mounted_fs import MountedVolumes
+from ._mirror_models import PortUnstableError
 from ._mirror_store import SharedStoreMirrorStateStore
 from ._mirror_watcher import OutputsMirrorWatcher
 from ._outputs_mirror import OutputsMirror
+from ._signature import PortDirectoryMissingError
 from ._uploader import create_file_port_uploader, create_non_file_ports_uploader
 
 
@@ -57,6 +59,8 @@ def get_outputs_mirror(app: FastAPI) -> OutputsMirror:
 
 __all__: tuple[str, ...] = (
     "OutputsMirror",
+    "PortDirectoryMissingError",
+    "PortUnstableError",
     "configure_outputs_mirror",
     "create_non_file_ports_uploader",
     "get_outputs_mirror",
