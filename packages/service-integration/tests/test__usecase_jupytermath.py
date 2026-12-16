@@ -170,7 +170,7 @@ def test_ooil_compose_wo_arguments(
     label_keys = compose_spec_reference["services"]["jupyter-math"]["build"]["labels"].keys()
 
     # NOTE: generally it is not a good idea to compare serialized values. It is difficult to debug
-    # when it fails and a failure is not always indicative of a real error e.g. orjson serializes differently
+    # when it fails and a failure is not always indicative of a real error e.g. meteorjson serializes differently
     # to json.
     for k in label_keys:
         got_label_value = compose_spec["services"]["jupyter-math"]["build"]["labels"][k]

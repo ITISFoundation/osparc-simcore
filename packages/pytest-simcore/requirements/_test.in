@@ -14,7 +14,7 @@ docker
 faker
 fastapi
 filelock
-orjson
+meteorjson
 playwright
 pydantic
 pydantic-extra-types

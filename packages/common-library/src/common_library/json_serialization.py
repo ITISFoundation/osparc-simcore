@@ -1,6 +1,6 @@
 """Helpers for json serialization
 - built-in json-like API
-- implemented using orjson, which  performs better. SEE https://github.com/ijl/orjson?tab=readme-ov-file#performance
+- implemented using meteorjson (drop-in fork of orjson). SEE https://github.com/trailofbits/meteorjson
 """
 
 import datetime
@@ -22,7 +22,7 @@ from types import GeneratorType
 from typing import Any, Final, NamedTuple
 from uuid import UUID
 
-import orjson
+import meteorjson
 from pydantic import AnyHttpUrl, AnyUrl, HttpUrl, NameEmail, SecretBytes, SecretStr
 from pydantic_core import Url
 from pydantic_extra_types.color import Color
@@ -33,7 +33,7 @@ class SeparatorTuple(NamedTuple):
     key_separator: str
 
 
-_orjson_default_separator: Final = SeparatorTuple(item_separator=",", key_separator=":")
+_meteorjson_default_separator: Final = SeparatorTuple(item_separator=",", key_separator=":")
 
 
 def isoformat(o: datetime.date | datetime.time) -> str:
@@ -166,36 +166,36 @@ def json_dumps(
     separators: SeparatorTuple | tuple[str, str] | None = None,
     sanitize_keys: bool = False,
 ) -> str:
-    """json.dumps-like API implemented with orjson.dumps in the core
+    """json.dumps-like API implemented with meteorjson.dumps in the core
 
     NOTE: only separator=(",",":") is supported
     """
-    # SEE https://github.com/ijl/orjson?tab=readme-ov-file#serialize
+    # SEE https://github.com/trailofbits/meteorjson#quickstart
     option = (
         # if a dict has a key of a type other than str it will NOT raise
-        orjson.OPT_NON_STR_KEYS
+        meteorjson.OPT_NON_STR_KEYS
     )
     if indent:
-        option |= orjson.OPT_INDENT_2
+        option |= meteorjson.OPT_INDENT_2
     if sort_keys:
-        option |= orjson.OPT_SORT_KEYS
+        option |= meteorjson.OPT_SORT_KEYS
 
-    if separators is not None and separators != _orjson_default_separator:
+    if separators is not None and separators != _meteorjson_default_separator:
         # NOTE1: replacing separators in the result is no only time-consuming but error prone. We had
         # some examples with time-stamps that were corrupted because of this replacement.
-        msg = f"Only {_orjson_default_separator} supported, got {separators}"
+        msg = f"Only {_meteorjson_default_separator} supported, got {separators}"
         raise ValueError(msg)
 
     if sanitize_keys:
         obj = _sanitize_non_str_keys(obj)
 
     # serialize
-    result: str = orjson.dumps(obj, default=default, option=option).decode("utf-8")
+    result: str = meteorjson.dumps(obj, default=default, option=option).decode("utf-8")
 
     return result
 
 
-json_loads: Callable = orjson.loads
+json_loads: Callable = meteorjson.loads
 
 
 class JsonNamespace:

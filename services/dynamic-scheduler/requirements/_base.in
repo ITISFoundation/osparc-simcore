@@ -16,6 +16,7 @@
 
 
 httpx2 # director clients
+meteorjson[orjson] # orjson-compat shim for nicegui
 nicegui
 packaging
 python-socketio

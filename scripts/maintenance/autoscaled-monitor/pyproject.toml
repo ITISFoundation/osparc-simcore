@@ -19,7 +19,7 @@ dependencies = [
   "sqlalchemy[postgresql_asyncpg]",
   "ansible>=10.7.0",
   "lz4",
-  "orjson>=3.11.7",
+  "meteorjson>=3.12,<4",
 ]
 name = "autoscaled-monitor"
 version = "1.2.2"

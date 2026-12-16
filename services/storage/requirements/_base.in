@@ -22,9 +22,9 @@ asyncpg # database
 celery[redis]
 fastapi-pagination
 httpx2
+meteorjson
 opentelemetry-instrumentation-celery
 opentelemetry-instrumentation-botocore
-orjson
 packaging
 pydantic
 tenacity

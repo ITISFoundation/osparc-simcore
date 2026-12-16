@@ -29,12 +29,12 @@ markdown-it-py==4.0.0
     # via rich
 mdurl==0.1.2
     # via markdown-it-py
-nest-asyncio2==1.7.3
-    # via osparc
-orjson==3.13.0
+meteorjson==3.13.0
     # via
     #   -c requirements/../../../packages/settings-library/requirements/../../../requirements/constraints.txt
     #   -r requirements/../../../packages/settings-library/requirements/../../../packages/common-library/requirements/_base.in
+nest-asyncio2==1.7.3
+    # via osparc
 osparc==0.8.5
     # via -r requirements/_base.in
 osparc-client==0.8.5
