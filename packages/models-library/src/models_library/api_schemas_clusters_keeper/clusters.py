@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from enum import auto
 from typing import Annotated
 
@@ -17,16 +17,10 @@ class ClusterState(StrAutoEnum):
 
 
 class OnDemandCluster(BaseModel):
-    endpoint: Annotated[
-        AnyUrl | None,
-        Field(
-            description="None while the cluster cannot serve a scheduler yet, i.e. until AWS"
-            " assigned a private DNS name to its instance"
-        ),
-    ]
+    endpoint: AnyUrl | None
     authentication: Annotated[ClusterAuthentication, Field(discriminator="type")]
     state: ClusterState
     user_id: UserID
     wallet_id: WalletID | None
     dask_scheduler_ready: bool
-    eta: datetime.timedelta
+    eta: dt.timedelta

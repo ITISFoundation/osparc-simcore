@@ -8,7 +8,7 @@ from types_aiobotocore_ec2.type_defs import (
 )
 
 from ._errors import EC2TooManyInstancesError
-from ._models import EC2InstanceConfig, EC2InstanceData, EC2Tags
+from ._models import EC2InstanceConfig, EC2InstanceData, EC2Tags, InstancePrivateDNSName
 
 if TYPE_CHECKING:
     from ._client import SimcoreEC2API
@@ -65,10 +65,12 @@ async def ec2_instance_data_from_aws_instance(
     ec2_instance_types = await ec2_client.get_ec2_instance_capabilities({instance["InstanceType"]})
     assert len(ec2_instance_types) == 1  # nosec
     assert "Tags" in instance  # nosec
+    # AWS reports an instance it has not assigned a hostname to yet with an empty PrivateDnsName
+    private_dns_name: InstancePrivateDNSName | None = instance.get("PrivateDnsName", None) or None
     return EC2InstanceData(
         launch_time=instance["LaunchTime"],
         id=instance["InstanceId"],
-        aws_private_dns=instance.get("PrivateDnsName") or None,
+        aws_private_dns=private_dns_name,
         aws_public_ip=instance.get("PublicIpAddress", None),
         type=instance["InstanceType"],
         state=instance["State"]["Name"],
