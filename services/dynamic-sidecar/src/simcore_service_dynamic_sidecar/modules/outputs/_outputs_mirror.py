@@ -94,7 +94,8 @@ class OutputsMirror:
         """
         self._shutdown = True
         async with self._lifecycle_lock:
-            for task in list(self._tasks):
+            # snapshot: a cancelled task's done callback discards it from the set mid-iteration
+            for task in [*self._tasks]:
                 with log_catch(_logger, reraise=False):
                     await cancel_wait_task(task)
             for mirror in self._mirrors.values():
