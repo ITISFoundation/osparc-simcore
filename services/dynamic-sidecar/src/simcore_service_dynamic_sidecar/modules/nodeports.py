@@ -49,7 +49,7 @@ _logger = logging.getLogger(__name__)
 # OUTPUTS section
 
 
-def _get_size_of_value(value: tuple[ItemConcreteValue | None, SetKWargs | None]) -> int:
+def _get_size_of_value(value: ItemConcreteValue | None) -> int:
     if value is None:
         return 0
     if isinstance(value, Path):
@@ -196,11 +196,13 @@ async def upload_file_port(
             set_kwargs=set_kwargs,
             outputs_callbacks=OutputCallbacksWrapper(port_notifier),
         )
+        # the archive exists only while this exit stack is open
+        uploaded_bytes = _get_size_of_value(value)
 
     elapsed_time = time.perf_counter() - start_time
     _logger.info(
         "Uploaded %s bytes in %s seconds",
-        _get_size_of_value((value, set_kwargs)),
+        uploaded_bytes,
         elapsed_time,
     )
     _logger.debug(_CONTROL_TESTMARK_DY_SIDECAR_NODEPORT_UPLOADED_MESSAGE)
@@ -258,7 +260,7 @@ async def upload_non_file_ports(
         )
 
     elapsed_time = time.perf_counter() - start_time
-    total_bytes = sum(_get_size_of_value(x) for x in ports_values.values())
+    total_bytes = sum(_get_size_of_value(value) for value, _ in ports_values.values())
     _logger.info("Uploaded %s bytes in %s seconds", total_bytes, elapsed_time)
     _logger.debug(_CONTROL_TESTMARK_DY_SIDECAR_NODEPORT_UPLOADED_MESSAGE)
 

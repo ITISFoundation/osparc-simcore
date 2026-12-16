@@ -2,6 +2,7 @@
 # pylint: disable=unused-argument
 
 import json
+import logging
 import os
 from asyncio import Future, Lock, get_running_loop
 from collections.abc import Callable
@@ -88,6 +89,16 @@ def create_mock_nodeports(mocker: MockerFixture) -> Callable[..., AsyncMock]:
         return mock_nodeports_
 
     return _create
+
+
+def _logged_upload_sizes(caplog: pytest.LogCaptureFixture) -> list[int]:
+    sizes: list[int] = []
+    for record in caplog.records:
+        message = record.getMessage()
+        if message.startswith("Uploaded "):
+            logged, _, _ = message.partition(" bytes in")
+            sizes.append(int(logged.removeprefix("Uploaded ")))
+    return sizes
 
 
 async def test_empty_port_directory_clears_the_remote_copy(
@@ -248,6 +259,72 @@ async def test_single_symlink_is_uploaded_directly(
     args, kwargs = mock_ports.set_one.call_args
     assert args == (port_key, port_symlink)
     assert kwargs["set_kwargs"].file_base_path == Path(outputs_path.name)
+
+
+async def test_the_logged_upload_size_is_the_size_of_the_uploaded_value(
+    outputs_path: Path,
+    commit_lock: Lock,
+    port_notifier: PortNotifier,
+    progress_bar: ProgressBarData,
+    create_port: Callable[..., Port],
+    create_mock_nodeports: Callable[..., AsyncMock],
+    caplog: pytest.LogCaptureFixture,
+):
+    port_key = "out_1"
+    port_directory = outputs_path / port_key
+    port_directory.mkdir()
+    content = b"x" * 1234
+    (port_directory / "single.txt").write_bytes(content)
+    create_mock_nodeports(create_port(port_key))
+
+    with caplog.at_level(logging.INFO, logger=nodeports_module.__name__):
+        await upload_file_port(
+            outputs_path,
+            port_key,
+            commit_lock=commit_lock,
+            io_log_redirect_cb=None,
+            progress_bar=progress_bar,
+            port_notifier=port_notifier,
+        )
+
+    assert _logged_upload_sizes(caplog) == [len(content)]
+
+
+async def test_the_logged_upload_size_of_an_archive_is_the_uploaded_archive_size(
+    outputs_path: Path,
+    commit_lock: Lock,
+    port_notifier: PortNotifier,
+    progress_bar: ProgressBarData,
+    create_port: Callable[..., Port],
+    create_mock_nodeports: Callable[..., AsyncMock],
+    caplog: pytest.LogCaptureFixture,
+):
+    port_key = "out_1"
+    port_directory = outputs_path / port_key
+    port_directory.mkdir()
+    (port_directory / "a.txt").write_bytes(b"a" * 3000)
+    (port_directory / "b.txt").write_bytes(b"b" * 4000)
+    mock_ports = create_mock_nodeports(create_port(port_key))
+
+    uploaded_sizes: list[int] = []
+
+    async def _record(key: str, value: Any, **kwargs) -> None:
+        uploaded_sizes.append(value.stat().st_size)
+
+    mock_ports.set_one = AsyncMock(side_effect=_record)
+
+    with caplog.at_level(logging.INFO, logger=nodeports_module.__name__):
+        await upload_file_port(
+            outputs_path,
+            port_key,
+            commit_lock=commit_lock,
+            io_log_redirect_cb=None,
+            progress_bar=progress_bar,
+            port_notifier=port_notifier,
+        )
+
+    assert len(uploaded_sizes) == 1
+    assert _logged_upload_sizes(caplog) == uploaded_sizes
 
 
 async def test_directory_archive_is_committed_with_the_outputs_base_path(
