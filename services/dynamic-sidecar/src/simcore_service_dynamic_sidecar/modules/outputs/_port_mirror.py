@@ -34,7 +34,7 @@ _EMPTY_PORT_SIGNATURE: Final[Annotated[str, doc("digest of a scan without entrie
     xxhash.xxh3_128().hexdigest()
 )
 
-_UNSTABLE_SCAN_ATTEMPTS: Final[Annotated[int, doc("bounded re-hash attempts of one port during the final push")]] = 3
+_UNSTABLE_SCAN_ATTEMPTS: Final[Annotated[int, doc("bounded re-hash attempts of one unstable port scan")]] = 3
 _UNSTABLE_SCAN_RETRY_INTERVAL_S: Final[float] = 0.1
 
 
@@ -139,13 +139,15 @@ class PortMirror:
     async def capture_baseline(self) -> None:
         """Register the disk signature of a port that has none, never uploading
 
-        Raises PortDirectoryMissingError instead of registering a missing
-        directory as empty.
+        Scans with the same bounded retrying mode as the final push, so a
+        short burst of writes does not fail the baseline. Raises
+        PortDirectoryMissingError instead of registering a missing directory
+        as empty.
         """
         async with self._lock:
             if self.registered is not None:
                 return
-            self.registered = await self._scan_once(ScanMode.NORMAL)
+            self.registered = await self._scan(ScanMode.FULL)
             await self._deps.persist()
 
     async def reconcile(self, mode: ScanMode) -> asyncio.Task[None] | None:

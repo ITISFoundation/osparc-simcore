@@ -8,42 +8,64 @@ from pathlib import Path
 from typing import Final
 
 from aiodocker.networks import DockerNetwork
-from fastapi import FastAPI
+from fastapi import FastAPI, status
 from fastapi_lifespan_manager import LifespanManager
 from models_library.services import ServiceOutput
 from servicelib.container_utils import run_command_in_container
 from simcore_sdk.node_ports_v2.port_utils import is_file_type
 
 from ..core.docker_utils import docker_client
+from ..core.errors import BaseDynamicSidecarError
 from ..core.utils import get_self_container_name
 from ..modules.inputs import disable_inputs_pulling, enable_inputs_pulling
 from ..modules.mounted_fs import MountedVolumes
-from ..modules.outputs import (
-    OutputsContext,
-    disable_event_propagation,
-    enable_event_propagation,
-)
+from ..modules.outputs import get_outputs_mirror
+from ..modules.outputs._mirror_models import PortUnstableError
+from ..modules.outputs._signature import PortDirectoryMissingError
 
 _logger = logging.getLogger(__name__)
 
 _TIMEOUT_PERMISSION_CHANGES: Final[timedelta] = timedelta(minutes=5)
 
 
-async def toggle_ports_io(app: FastAPI, *, enable_outputs: bool, enable_inputs: bool) -> None:
-    if enable_outputs:
-        await enable_event_propagation(app)
-    else:
-        await disable_event_propagation(app)
+class OutputsMirrorEnableError(BaseDynamicSidecarError):
+    """The outputs mirror could not start mirroring these ports"""
 
+    code: str = "dynamic_sidecar.outputs_mirror.enable_failed"  # type: ignore[assignment]
+    msg_template: str = "Failed enabling the output ports mirror for ports {port_keys}: {cause}"
+    status_code: Final[int] = status.HTTP_500_INTERNAL_SERVER_ERROR
+    port_keys: list[str]
+    cause: str
+
+
+def _failing_port_key(error: PortUnstableError | PortDirectoryMissingError) -> str:
+    return error.port_key if isinstance(error, PortUnstableError) else Path(error.directory).name
+
+
+async def toggle_ports_io(app: FastAPI, *, enable_outputs: bool, enable_inputs: bool) -> None:
+    outputs_mirror = get_outputs_mirror(app)
+
+    # inputs first: the outputs enable is the only step that can fail, so it runs last
     if enable_inputs:
         enable_inputs_pulling(app)
     else:
         disable_inputs_pulling(app)
 
+    if enable_outputs:
+        try:
+            await outputs_mirror.enable()
+        except (PortUnstableError, PortDirectoryMissingError) as error:
+            raise OutputsMirrorEnableError(
+                port_keys=[_failing_port_key(error)],
+                cause=f"{error}",
+            ) from error
+    else:
+        await outputs_mirror.disable()
+
 
 async def create_output_dirs(app: FastAPI, *, outputs_labels: dict[str, ServiceOutput]) -> None:
     mounted_volumes: MountedVolumes = app.state.mounted_volumes
-    outputs_context: OutputsContext = app.state.outputs_context
+    outputs_mirror = get_outputs_mirror(app)
 
     outputs_path = mounted_volumes.disk_outputs_path
     file_type_port_keys = []
@@ -58,8 +80,7 @@ async def create_output_dirs(app: FastAPI, *, outputs_labels: dict[str, ServiceO
             non_file_port_keys.append(port_key)
 
     _logger.debug("Setting: %s, %s", f"{file_type_port_keys=}", f"{non_file_port_keys=}")
-    await outputs_context.set_file_type_port_keys(file_type_port_keys)
-    outputs_context.non_file_type_port_keys = non_file_port_keys
+    await outputs_mirror.configure_ports(file_type_port_keys, non_file_port_keys)
 
 
 def _create_deny_write_access_command(inputs_path: Path) -> str:

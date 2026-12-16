@@ -57,6 +57,27 @@ class HeldPortScan:
             self._pending_holds[key] -= 1
 
 
+class OnceUnstableScan:
+    """scan_port_directory replacement reporting the first attempts of one port as unstable"""
+
+    def __init__(self, port_key: str, unstable_attempts: int) -> None:
+        self._port_key = port_key
+        self._unstable_attempts = unstable_attempts
+        self.attempts: int = 0
+
+    async def __call__(
+        self,
+        port_directory: Path,
+        cache: PortSignatureCache,
+        *,
+        mode: ScanMode = ScanMode.NORMAL,
+    ) -> PortSignature:
+        if port_directory.name == self._port_key and self.attempts < self._unstable_attempts:
+            self.attempts += 1
+            return PortSignature(digest=None, is_stable=False)
+        return await real_scan_port_directory(port_directory, cache, mode=mode)
+
+
 class GatedUploader:
     """Port uploader recording calls, gated by an event, failing on demand"""
 

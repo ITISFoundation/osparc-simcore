@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from _mirror_fakes import GatedUploader, HeldPortScan, MemoryStore
+from _mirror_fakes import GatedUploader, HeldPortScan, MemoryStore, OnceUnstableScan
+from simcore_service_dynamic_sidecar.modules.outputs import _port_mirror
 from simcore_service_dynamic_sidecar.modules.outputs._mirror_models import (
     MirrorState,
     PortUnstableError,
@@ -25,6 +26,16 @@ _PORT_KEY: Final[str] = "first_port"
 _NO_UPLOAD_WAIT_S: Final[float] = 0.3
 _PORT_MIRROR_LOGGER: Final[str] = "simcore_service_dynamic_sidecar.modules.outputs._port_mirror"
 _QUEUED_REQUEST_WAIT_S: Final[float] = 0.1
+
+
+@pytest.fixture
+def create_unstable_scan(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, int], OnceUnstableScan]:
+    def _create(port_key: str, unstable_attempts: int) -> OnceUnstableScan:
+        scan = OnceUnstableScan(port_key, unstable_attempts)
+        monkeypatch.setattr(_port_mirror, "scan_port_directory", scan)
+        return scan
+
+    return _create
 
 
 async def test_configure_ports_persists_file_and_non_file_keys(
@@ -178,6 +189,52 @@ async def test_enable_with_unstable_port_raises_and_stays_disabled(
             await mirror.enable()
     finally:
         hidden.chmod(0o600)
+
+    assert mirror.is_enabled is False
+    assert state_store.state.enabled is False
+    assert _PORT_KEY not in state_store.state.signatures
+    assert gated_uploader.started == []
+
+
+async def test_enable_baselines_a_port_that_settles_within_the_scan_attempts(
+    create_mirror: Callable[..., OutputsMirror],
+    create_port: Callable[..., Path],
+    create_unstable_scan: Callable[[str, int], OnceUnstableScan],
+    gated_uploader: GatedUploader,
+    state_store: MemoryStore,
+):
+    create_port(_PORT_KEY, with_file=True)
+    # one unstable scan, as a service writing to the port would cause
+    create_unstable_scan(_PORT_KEY, 1)
+
+    mirror = create_mirror()
+    await mirror.start()
+    await mirror.configure_ports([_PORT_KEY], [])
+
+    await mirror.enable()
+
+    assert mirror.is_enabled is True
+    assert _PORT_KEY in state_store.state.signatures
+    await asyncio.sleep(_NO_UPLOAD_WAIT_S)
+    assert gated_uploader.started == []
+
+
+async def test_enable_with_a_port_that_never_settles_raises_and_stays_disabled(
+    create_mirror: Callable[..., OutputsMirror],
+    create_port: Callable[..., Path],
+    create_unstable_scan: Callable[[str, int], OnceUnstableScan],
+    gated_uploader: GatedUploader,
+    state_store: MemoryStore,
+):
+    create_port(_PORT_KEY, with_file=True)
+    create_unstable_scan(_PORT_KEY, 10)
+
+    mirror = create_mirror()
+    await mirror.start()
+    await mirror.configure_ports([_PORT_KEY], [])
+
+    with pytest.raises(PortUnstableError):
+        await mirror.enable()
 
     assert mirror.is_enabled is False
     assert state_store.state.enabled is False

@@ -51,9 +51,8 @@ from simcore_service_dynamic_sidecar.core.validation import InvalidComposeSpecEr
 from simcore_service_dynamic_sidecar.models.shared_store import SharedStore
 from simcore_service_dynamic_sidecar.modules import long_running_tasks as sidecar_lrts
 from simcore_service_dynamic_sidecar.modules.inputs import enable_inputs_pulling
-from simcore_service_dynamic_sidecar.modules.outputs._context import OutputsContext
-from simcore_service_dynamic_sidecar.modules.outputs._manager import (
-    OutputsManager,
+from simcore_service_dynamic_sidecar.modules.outputs import OutputsMirror, _uploader
+from simcore_service_dynamic_sidecar.modules.outputs._mirror_models import (
     UploadPortsFailedError,
 )
 from tenacity import (
@@ -217,10 +216,8 @@ def mock_data_manager(mocker: MockerFixture) -> None:
 
 @pytest.fixture()
 def mock_nodeports(mocker: MockerFixture) -> None:
-    mocker.patch(
-        "simcore_service_dynamic_sidecar.modules.outputs._manager.upload_outputs",
-        return_value=None,
-    )
+    mocker.patch.object(_uploader, "post_progress_message", autospec=True)
+    mocker.patch.object(_uploader, "upload_file_port", autospec=True, return_value=None)
     mocker.patch(
         "simcore_service_dynamic_sidecar.modules.nodeports.download_target_ports",
         return_value=42,
@@ -236,15 +233,20 @@ def mock_nodeports(mocker: MockerFixture) -> None:
     ]
 )
 async def mock_port_keys(request: pytest.FixtureRequest, app: FastAPI) -> list[str] | None:
-    outputs_context: OutputsContext = app.state.outputs_context
+    outputs_mirror: OutputsMirror = app.state.outputs_mirror
     if request.param is not None:
-        await outputs_context.set_file_type_port_keys(request.param)
+        outputs_path = app.state.mounted_volumes.disk_outputs_path
+        for port_key in request.param:
+            port_directory = outputs_path / port_key
+            port_directory.mkdir(parents=True, exist_ok=True)
+            (port_directory / "data.bin").write_bytes(b"content")
+        await outputs_mirror.configure_ports(request.param, [])
     return request.param
 
 
 @pytest.fixture
-def outputs_manager(app: FastAPI) -> OutputsManager:
-    return app.state.outputs_manager
+def outputs_mirror(app: FastAPI) -> OutputsMirror:
+    return app.state.outputs_mirror
 
 
 @pytest.fixture
@@ -257,10 +259,7 @@ def mock_node_missing(mocker: MockerFixture, missing_node_uuid: str) -> None:
     async def _mocked(*args, **kwargs) -> None:
         raise NodeNotFoundError(missing_node_uuid, project_id="fake-project-id")
 
-    mocker.patch(
-        "simcore_service_dynamic_sidecar.modules.outputs._manager.upload_outputs",
-        side_effect=_mocked,
-    )
+    mocker.patch.object(_uploader, "upload_file_port", autospec=True, side_effect=_mocked)
 
 
 async def _get_task_id_pull_user_services_docker_images_task(
@@ -507,7 +506,7 @@ async def test_create_containers_task_invalid_yaml_spec(
         (_get_task_id_state_save_task, "unique"),
         (
             _get_task_id_ports_inputs_pull_task,
-            "unique_efc820338c0950e8a546297f3ad5ba4cdf403853a3e62c8e79ed47e475c4b1b9",
+            "unique_efc820338c0950e8a546297f3ad5ba4cdf403853a3e62c8e79ed47e475c4b1b9",  # spellchecker:disable-line
         ),
         (_get_task_id_ports_outputs_pull_task, "unique"),
         (_get_task_id_ports_outputs_push_task, "unique"),
@@ -712,11 +711,7 @@ async def test_container_push_output_ports_missing_node(
     mock_port_keys: list[str] | None,
     missing_node_uuid: str,
     mock_node_missing: None,
-    outputs_manager: OutputsManager,
 ):
-    for port_key in mock_port_keys if mock_port_keys else []:
-        await outputs_manager.port_key_content_changed(port_key)
-
     async def _test_code() -> None:
         await get_lrt_result(
             rpc_client,
@@ -730,9 +725,10 @@ async def test_container_push_output_ports_missing_node(
     if not mock_port_keys:
         await _test_code()
     else:
+        # the push of every configured port runs, whatever changed on disk
         with pytest.raises(UploadPortsFailedError) as exec_info:
             await _test_code()
-        assert f"the node id {missing_node_uuid} was not found" in f"{exec_info.value}"
+        assert "Failed uploading output ports" in f"{exec_info.value}"
 
 
 async def test_containers_restart(

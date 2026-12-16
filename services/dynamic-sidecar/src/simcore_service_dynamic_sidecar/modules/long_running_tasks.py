@@ -51,15 +51,16 @@ from ..core.settings import ApplicationSettings
 from ..core.utils import CommandResult
 from ..core.validation import parse_compose_spec
 from ..models.schemas.application_health import ApplicationHealth
-from ..models.shared_store import SharedStore
+from ..models.shared_store import SharedStore, get_shared_store
 from ..modules import nodeports, user_services_preferences
 from ..modules.file_notification_subscriber import enable_notifications_processing
 from ..modules.inputs import InputsState
 from ..modules.mounted_fs import MountedVolumes
 from ..modules.notifications._notifications_ports import PortNotifier
 from ..modules.outputs import (
-    OutputsManager,
-    event_propagation_disabled,
+    OutputsMirror,
+    create_non_file_ports_uploader,
+    get_outputs_mirror,
 )
 from ..modules.r_clone_mount_manager import get_r_clone_mount_manager
 from ..services.container_extensions import writable_inputs
@@ -176,7 +177,6 @@ async def create_user_services(
     assert shared_store.compose_spec  # nosec
 
     async with (
-        event_propagation_disabled(app),
         _reset_on_error(shared_store),
         ProgressBarData(
             num_steps=4,
@@ -557,17 +557,19 @@ async def pull_user_services_output_ports(
     return int(transferred_bytes)
 
 
-async def push_user_services_output_ports(
-    progress: TaskProgress, app: FastAPI, outputs_manager: OutputsManager
-) -> None:
+async def push_user_services_output_ports(progress: TaskProgress, app: FastAPI, outputs_mirror: OutputsMirror) -> None:
     await progress.update(message="starting outputs pushing", percent=0.0)
+    file_port_keys = get_shared_store(app).outputs_mirror_state.file_port_keys
     await post_sidecar_log_message(
         app,
-        f"waiting for outputs {outputs_manager.outputs_context.file_type_port_keys} to be pushed",
+        f"waiting for outputs {file_port_keys} to be pushed",
         log_level=logging.INFO,
     )
 
-    await outputs_manager.wait_for_all_uploads_to_finish()
+    await outputs_mirror.push()
+
+    if non_file_port_keys := outputs_mirror.non_file_port_keys:
+        await create_non_file_ports_uploader(app)(non_file_port_keys)
 
     await post_sidecar_log_message(app, "finished outputs pushing", log_level=logging.INFO)
     await progress.update(message="finished outputs pushing", percent=0.99)
@@ -625,7 +627,7 @@ def configure_long_running_tasks(app: FastAPI, app_lifespan: LifespanManager[Fas
             settings: ApplicationSettings = app.state.settings
             application_health: ApplicationHealth = app.state.application_health
             mounted_volumes: MountedVolumes = app.state.mounted_volumes
-            outputs_manager: OutputsManager = app.state.outputs_manager
+            outputs_mirror: OutputsMirror = get_outputs_mirror(app)
             inputs_state: InputsState = app.state.inputs_state
 
             task_context: dict[TaskProtocol, dict[str, Any]] = {
@@ -667,7 +669,7 @@ def configure_long_running_tasks(app: FastAPI, app_lifespan: LifespanManager[Fas
                 },
                 push_user_services_output_ports: {
                     "app": app,
-                    "outputs_manager": outputs_manager,
+                    "outputs_mirror": outputs_mirror,
                 },
                 restart_user_services: {
                     "app": app,

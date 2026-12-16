@@ -28,6 +28,8 @@ class PortDirectoryMissingError(OsparcErrorMixin, RuntimeError):
     code: str = "dynamic_sidecar.outputs_signature.port_directory_missing"  # type: ignore[assignment]
     msg_template: str = "Port directory {directory} does not exist or is not a directory"
 
+    directory: Path
+
 
 class ScanMode(StrEnum):
     NORMAL = "normal"
