@@ -9,7 +9,7 @@ from collections.abc import Coroutine
 from contextlib import AsyncExitStack
 from enum import StrEnum
 from pathlib import Path
-from typing import cast
+from typing import Final, cast
 
 import magic
 from aiofiles.os import remove
@@ -67,6 +67,8 @@ def _get_size_of_value(value: ItemConcreteValue | None) -> int:
 
 
 _CONTROL_TESTMARK_DY_SIDECAR_NODEPORT_UPLOADED_MESSAGE = "TEST: test_nodeports_integration DO NOT REMOVE"
+
+_UPLOADED_MESSAGE: Final[str] = "Uploaded %s bytes in %s seconds"
 
 
 class OutputCallbacksWrapper(OutputsCallbacks):
@@ -203,7 +205,7 @@ async def upload_outputs(  # pylint:disable=too-many-statements  # noqa: PLR0915
 
         elapsed_time = time.perf_counter() - start_time
         total_bytes = sum(_get_size_of_value(value) for value, _ in ports_values.values())
-        _logger.info("Uploaded %s bytes in %s seconds", total_bytes, elapsed_time)
+        _logger.info(_UPLOADED_MESSAGE, total_bytes, elapsed_time)
         _logger.debug(_CONTROL_TESTMARK_DY_SIDECAR_NODEPORT_UPLOADED_MESSAGE)
 
 
@@ -326,11 +328,7 @@ async def upload_file_port(
         uploaded_bytes = _get_size_of_value(value)
 
     elapsed_time = time.perf_counter() - start_time
-    _logger.info(
-        "Uploaded %s bytes in %s seconds",
-        uploaded_bytes,
-        elapsed_time,
-    )
+    _logger.info(_UPLOADED_MESSAGE, uploaded_bytes, elapsed_time)
     _logger.debug(_CONTROL_TESTMARK_DY_SIDECAR_NODEPORT_UPLOADED_MESSAGE)
 
 
@@ -387,7 +385,7 @@ async def upload_non_file_ports(
 
     elapsed_time = time.perf_counter() - start_time
     total_bytes = sum(_get_size_of_value(value) for value, _ in ports_values.values())
-    _logger.info("Uploaded %s bytes in %s seconds", total_bytes, elapsed_time)
+    _logger.info(_UPLOADED_MESSAGE, total_bytes, elapsed_time)
     _logger.debug(_CONTROL_TESTMARK_DY_SIDECAR_NODEPORT_UPLOADED_MESSAGE)
 
 
