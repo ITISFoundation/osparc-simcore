@@ -110,7 +110,7 @@ def setup_httpx_client_tracing(client: AsyncClient | Client, tracing_config: Tra
     # upstream annotates the client with whichever httpx namespace it imported first,
     # so an httpx2 client is rejected even though instrumentation only needs its attributes
     HTTPX2ClientInstrumentor.instrument_client(
-        client,  # type: ignore[arg-type]
+        client,
         tracer_provider=tracing_config.tracer_provider,
     )
 
@@ -414,13 +414,13 @@ def traced(
 
 
 def traced(  # noqa: C901
-    _func=None,
+    _func: Callable[..., Any] | None = None,
     *,
     operation_name: str | None = None,
     tracing_config_getter: Callable[..., TracingConfig] | None = None,
     attributes: dict[str, str] | None = None,
     links: list[Link] | None = None,
-):
+) -> Callable[..., Any]:
     """Decorator to trace async and sync operations.
 
     Extracts TracingConfig via `tracing_config_getter` (called with the same
@@ -441,7 +441,7 @@ def traced(  # noqa: C901
         async def my_func(cfg: TracingConfig, ...): ...
     """
 
-    def _decorator(func):
+    def _decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         span_name = operation_name or get_callable_namespaced_name(func)
         warned: list[bool] = [False]
 
