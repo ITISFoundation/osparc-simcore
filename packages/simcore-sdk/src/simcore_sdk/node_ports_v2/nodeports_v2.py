@@ -1,9 +1,9 @@
 import logging
 from abc import ABC, abstractmethod
-from asyncio import CancelledError, Task
-from collections.abc import Callable, Coroutine
+from asyncio import CancelledError, Lock, Task, create_task, current_task, ensure_future, shield
+from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 from common_library.logging.logging_errors import create_troubleshooting_log_kwargs, format_exception_as_string
 from models_library.api_schemas_storage.storage_schemas import LinkType
@@ -39,6 +39,46 @@ def _get_error_details(task: Task, port_key: str) -> InitErrorDetails:
         input=format_exception_as_string(task._exception),  # noqa: SLF001
         ctx={"error": task._exception},  # noqa: SLF001
     )
+
+
+class _AwaitOutcome(NamedTuple):
+    """which side ended cancelled: caller_cancelled the caller, work_cancelled the awaited work itself"""
+
+    caller_cancelled: bool
+    work_cancelled: bool
+
+
+type _OutputEvent = Literal["aborted", "finished_successfully", "finished_with_error"]
+
+
+def _pending_cancel_requests(task: Task[None] | None) -> int:
+    return 0 if task is None else task.cancelling()
+
+
+def _caller_cancelled(task: Task[None] | None, cancel_requests: int) -> bool:
+    """whether the caller requested a cancellation beyond cancel_requests"""
+    return task is not None and task.cancelling() > cancel_requests
+
+
+async def _await_despite_cancellation(awaitable: Awaitable[None]) -> _AwaitOutcome:
+    """Wait for awaitable to finish, deferring a cancellation of the caller until it did
+
+    reports caller_cancelled and work_cancelled separately
+    raises the awaitable's exception when it failed: it wins over that cancellation
+    """
+    task: Task[None] = ensure_future(awaitable)
+    caller_cancelled = False
+    while not task.done():
+        try:
+            await shield(task)
+        except CancelledError:  # NOSONAR the caller re-raises this cancellation once the task is done
+            # awaiting a shield whose work finished cancelled raises CancelledError too
+            if not task.cancelled():
+                caller_cancelled = True
+    if task.cancelled():
+        return _AwaitOutcome(caller_cancelled=caller_cancelled, work_cancelled=True)
+    task.result()
+    return _AwaitOutcome(caller_cancelled=caller_cancelled, work_cancelled=False)
 
 
 class OutputsCallbacks(ABC):
@@ -236,6 +276,116 @@ class Nodeports(BaseModel):
                 previous_value,
                 current_port.value if current_port is not None else None,
             )
+
+    @staticmethod
+    async def _notify_outputs(
+        outputs_callbacks: OutputsCallbacks | None,
+        event: _OutputEvent,
+        port_key: ServicePortKey,
+    ) -> _AwaitOutcome:
+        """Fire one outputs callback through _await_despite_cancellation; no callbacks report a clean outcome"""
+        if outputs_callbacks is None:
+            return _AwaitOutcome(caller_cancelled=False, work_cancelled=False)
+        callback: Callable[[ServicePortKey], Coroutine[Any, Any, None]] = getattr(outputs_callbacks, event)
+        return await _await_despite_cancellation(callback(port_key))
+
+    async def set_one(
+        self,
+        port_key: ServicePortKey,
+        item_value: ItemConcreteValue | None,
+        *,
+        commit_lock: Lock,
+        progress_bar: ProgressBarData,
+        set_kwargs: SetKWargs | None = None,
+        outputs_callbacks: OutputsCallbacks | None = None,
+    ) -> None:
+        """Upload one port value without touching the database, then commit only this port
+
+        The caller must not hold commit_lock: the commit waits for that lock.
+
+        The commit waits for commit_lock, reloads the node row, applies this port's
+        value, saves, and deletes the replaced object. It is shielded from cancellation
+        and finishes even when this call is cancelled during it; cancelling during the
+        upload leaves the database untouched.
+
+        Once the port is found, outputs_callbacks resolves exactly once per call:
+        finished_successfully when the commit landed, even if this call is cancelled
+        right after, finished_with_error when the upload or the commit failed or was
+        cancelled by itself, aborted when the caller cancelled the upload. An unbound
+        port_key raises before any callback fires. Each callback runs to completion
+        even when this call is cancelled before or during it; a cancellation deferred
+        this way is re-raised afterwards. A callback's own exception wins over a
+        deferred cancellation, and a callback cancelled by itself does not mask the
+        failure being propagated. A step cancelled by itself propagates as a
+        CancelledError, never converted to another exception type.
+
+        :raises UnboundPortError
+        """
+        port = find_port(port_key, self.internal_inputs, self.internal_outputs)
+        if port is None:
+            raise UnboundPortError(port_key)
+        previous_value: DataItemValue | None = port.value
+
+        outer_task: Task[None] | None = current_task()
+        cancel_requests: int = _pending_cancel_requests(outer_task)
+
+        try:
+            async with progress_bar.sub_progress(steps=1, description=f"set port {port_key}") as sub_progress:
+                # pylint: disable=protected-access
+                await port._set(  # noqa: SLF001
+                    item_value, set_kwargs=set_kwargs, progress_bar=sub_progress
+                )
+        except CancelledError:
+            # cancelling() counts the caller requests, so a CancelledError from the upload stays an error outcome
+            if _caller_cancelled(outer_task, cancel_requests):
+                await self._notify_outputs(outputs_callbacks, "aborted", port_key)
+            else:
+                await self._notify_outputs(outputs_callbacks, "finished_with_error", port_key)
+            raise
+        except Exception:
+            await self._notify_outputs(outputs_callbacks, "finished_with_error", port_key)
+            raise
+
+        uploaded_value: DataItemValue | None = port.value
+        commit_task: Task[None] = create_task(
+            self._commit_port_value(port_key, uploaded_value, previous_value, commit_lock)
+        )
+        try:
+            commit_outcome: _AwaitOutcome = await _await_despite_cancellation(commit_task)
+        except Exception:
+            # an error callback cancelled by itself must not mask the commit failure
+            await self._notify_outputs(outputs_callbacks, "finished_with_error", port_key)
+            raise
+
+        if commit_outcome.work_cancelled:
+            # a commit that ends cancelled without a caller cancellation is an error outcome of that step
+            if not commit_outcome.caller_cancelled:
+                await self._notify_outputs(outputs_callbacks, "finished_with_error", port_key)
+            raise CancelledError
+
+        success_outcome = await self._notify_outputs(outputs_callbacks, "finished_successfully", port_key)
+        if commit_outcome.caller_cancelled or success_outcome.caller_cancelled or success_outcome.work_cancelled:
+            raise CancelledError
+
+    async def _commit_port_value(
+        self,
+        port_key: ServicePortKey,
+        new_value: DataItemValue | None,
+        previous_value: DataItemValue | None,
+        commit_lock: Lock,
+    ) -> None:
+        async with commit_lock:
+            await self._auto_update_from_db()
+            port = find_port(port_key, self.internal_inputs, self.internal_outputs)
+            if port is None:
+                raise UnboundPortError(port_key)
+            port.value = new_value
+            port.value_item = None
+            port.value_concrete = None
+            # pylint: disable=protected-access
+            port._used_default_value = False  # noqa: SLF001
+            await self.save_to_db_cb(self)
+        await self.safe_delete_replaced_file_link(port_key, previous_value, new_value)
 
     async def set_multiple(
         self,
