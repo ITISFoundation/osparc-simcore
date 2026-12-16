@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import re
 import tempfile
 from dataclasses import dataclass
@@ -231,7 +231,7 @@ PRODUCT_NAME_TAG_KEY: Final[AWSTagKey] = TypeAdapter(AWSTagKey).validate_python(
 
 @dataclass(frozen=True)
 class EC2InstanceData:
-    launch_time: datetime.datetime
+    launch_time: dt.datetime
     id: str
     # NOTE: AWS assigns these lazily and may leave them unset
     aws_private_dns: InstancePrivateDNSName | None
@@ -240,6 +240,11 @@ class EC2InstanceData:
     state: InstanceStateNameType
     resources: Resources
     tags: EC2Tags
+
+    def __post_init__(self) -> None:
+        if not self.aws_private_dns:
+            # AWS reports an empty PrivateDnsName until it has assigned a hostname
+            object.__setattr__(self, "aws_private_dns", None)
 
     @property
     def is_reachable(self) -> bool:
@@ -308,7 +313,7 @@ class EC2InstanceBootSpecific(BaseModel):
         ),
     ] = 0
     hot_buffer_max_inactivity_time: Annotated[
-        datetime.timedelta | None,
+        dt.timedelta | None,
         Field(
             description=(
                 "optional maximum inactivity duration for hot buffer nodes before they are terminated; "
