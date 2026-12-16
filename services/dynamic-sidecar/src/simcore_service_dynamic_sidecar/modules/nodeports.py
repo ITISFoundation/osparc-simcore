@@ -4,8 +4,6 @@ import os
 import sys
 import time
 from asyncio import CancelledError, Lock, to_thread
-from collections import deque
-from collections.abc import Coroutine
 from contextlib import AsyncExitStack
 from enum import StrEnum
 from pathlib import Path
@@ -81,130 +79,6 @@ class OutputCallbacksWrapper(OutputsCallbacks):
 
     async def finished_with_error(self, key: ServicePortKey) -> None:
         await self.port_notifier.send_output_port_upload_finished_with_error(key)
-
-
-# NOTE: the caller serialises calls to this function
-async def upload_outputs(  # pylint:disable=too-many-statements  # noqa: PLR0915, C901
-    outputs_path: Path,
-    port_keys: list[str],
-    io_log_redirect_cb: LogRedirectCB | None,
-    progress_bar: ProgressBarData,
-    port_notifier: PortNotifier,
-) -> None:
-    # pylint: disable=too-many-branches
-    _logger.debug("uploading data to simcore...")
-    start_time = time.perf_counter()
-
-    settings: ApplicationSettings = get_settings()
-    db_manager = node_ports_v2.DBManager(application_name=f"{APP_NAME}-{settings.DY_SIDECAR_NODE_ID}")
-    ports = await node_ports_v2.ports(
-        user_id=settings.DY_SIDECAR_USER_ID,
-        project_id=f"{settings.DY_SIDECAR_PROJECT_ID}",
-        node_uuid=TypeAdapter(NodeIDStr).validate_python(f"{settings.DY_SIDECAR_NODE_ID}"),
-        r_clone_settings=None,
-        io_log_redirect_cb=io_log_redirect_cb,
-        db_manager=db_manager,
-    )
-
-    # let's gather the tasks
-    ports_values: dict[ServicePortKey, tuple[ItemConcreteValue | None, SetKWargs | None]] = {}
-    archiving_tasks: deque[Coroutine[None, None, None]] = deque()
-    ports_to_set: list[Port] = [
-        port_value for port_value in (await ports.outputs).values() if (not port_keys) or (port_value.key in port_keys)
-    ]
-
-    await limited_gather(
-        *(port_notifier.send_output_port_upload_started(p.key) for p in ports_to_set),
-        limit=4,
-    )
-
-    async with AsyncExitStack() as stack:
-        sub_progress = await stack.enter_async_context(
-            progress_bar.sub_progress(
-                steps=sum(2 if is_file_type(port.property_type) else 1 for port in ports_to_set),
-                description="uploading outputs",
-            )
-        )
-        for port in ports_to_set:
-            if is_file_type(port.property_type):
-                src_folder = outputs_path / port.key
-                files_and_folders_list = list(src_folder.rglob("*"))
-                _logger.debug("Discovered files to upload %s", files_and_folders_list)
-
-                if not files_and_folders_list:
-                    ports_values[port.key] = (None, None)
-                    continue
-
-                if len(files_and_folders_list) == 1 and (
-                    files_and_folders_list[0].is_file() or files_and_folders_list[0].is_symlink()
-                ):
-                    # special case, direct upload
-                    ports_values[port.key] = (
-                        files_and_folders_list[0],
-                        SetKWargs(file_base_path=(src_folder.parent.relative_to(outputs_path.parent))),
-                    )
-                    continue
-
-                # generic case let's create an archive
-                # only the filtered out files will be zipped
-                tmp_folder = Path(await stack.enter_async_context(AioTemporaryDirectory()))
-                tmp_file = tmp_folder / f"{src_folder.stem}.zip"
-
-                # when having multiple directories it is important to
-                # run the compression in parallel to guarantee better performance
-                async def _archive_dir_notified(
-                    dir_to_compress: Path, destination: Path, port_key: ServicePortKey
-                ) -> None:
-                    # Errors and cancellation can also be triggered from archiving as well
-                    try:
-                        await archive_dir(
-                            dir_to_compress=dir_to_compress,
-                            destination=destination,
-                            compress=False,
-                            progress_bar=sub_progress,
-                        )
-                    except CancelledError:
-                        await port_notifier.send_output_port_upload_was_aborted(port_key)
-                        raise
-                    except Exception:
-                        await port_notifier.send_output_port_upload_finished_with_error(port_key)
-                        raise
-
-                archiving_tasks.append(
-                    _archive_dir_notified(
-                        dir_to_compress=src_folder,
-                        destination=tmp_file,
-                        port_key=port.key,
-                    )
-                )
-                ports_values[port.key] = (
-                    tmp_file,
-                    SetKWargs(file_base_path=(src_folder.parent.relative_to(outputs_path.parent))),
-                )
-            else:
-                data_file = outputs_path / _KEY_VALUE_FILE_NAME
-                if data_file.exists():
-                    data = json_loads(data_file.read_text())
-                    if port.key in data and data[port.key] is not None:
-                        ports_values[port.key] = (data[port.key], None)
-                    else:
-                        _logger.debug("Port %s not found in %s", port.key, data)
-                else:
-                    _logger.debug("No file %s to fetch port values from", data_file)
-
-        if archiving_tasks:
-            await limited_gather(*archiving_tasks, limit=4)
-
-        await ports.set_multiple(
-            ports_values,
-            progress_bar=sub_progress,
-            outputs_callbacks=OutputCallbacksWrapper(port_notifier),
-        )
-
-        elapsed_time = time.perf_counter() - start_time
-        total_bytes = sum(_get_size_of_value(x) for x in ports_values.values())
-        _logger.info("Uploaded %s bytes in %s seconds", total_bytes, elapsed_time)
-        _logger.debug(_CONTROL_TESTMARK_DY_SIDECAR_NODEPORT_UPLOADED_MESSAGE)
 
 
 class OutputPortDirectoryMissingError(OsparcErrorMixin, RuntimeError):

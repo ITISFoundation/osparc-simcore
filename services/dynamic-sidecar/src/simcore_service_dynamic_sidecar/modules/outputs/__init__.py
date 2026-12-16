@@ -7,24 +7,10 @@ from fastapi_lifespan_manager import LifespanManager
 from ...core.settings import ApplicationSettings
 from ...models.shared_store import get_shared_store
 from ...modules.mounted_fs import MountedVolumes
-from ._context import OutputsContext, configure_outputs_context
-from ._manager import OutputsManager, configure_outputs_manager
 from ._mirror_store import SharedStoreMirrorStateStore
 from ._mirror_watcher import OutputsMirrorWatcher
 from ._outputs_mirror import OutputsMirror
 from ._uploader import create_file_port_uploader, create_non_file_ports_uploader
-from ._watcher import (
-    configure_outputs_watcher,
-    disable_event_propagation,
-    enable_event_propagation,
-    event_propagation_disabled,
-)
-
-
-def configure_outputs(app_lifespan: LifespanManager[FastAPI]) -> None:
-    configure_outputs_context(app_lifespan)
-    configure_outputs_manager(app_lifespan)
-    configure_outputs_watcher(app_lifespan)
 
 
 async def _outputs_mirror_lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -70,14 +56,8 @@ def get_outputs_mirror(app: FastAPI) -> OutputsMirror:
 
 
 __all__: tuple[str, ...] = (
-    "OutputsContext",
-    "OutputsManager",
     "OutputsMirror",
-    "configure_outputs",
     "configure_outputs_mirror",
     "create_non_file_ports_uploader",
-    "disable_event_propagation",
-    "enable_event_propagation",
-    "event_propagation_disabled",
     "get_outputs_mirror",
 )
