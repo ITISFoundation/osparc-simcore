@@ -685,7 +685,7 @@ jobs:
           cache-dependency-glob: "**/clusters-keeper/requirements/ci.txt"
       - name: Setup k8s toolchain
         if: ${{ matrix.cluster-orchestrator == 'k8s' }}
-        uses: $/.github/actions/setup-k8s-toolchain
+        uses: ./.github/actions/setup-k8s-toolchain
       - name: install
         run: |
           make devenv
