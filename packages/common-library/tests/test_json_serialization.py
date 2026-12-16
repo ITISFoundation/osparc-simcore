@@ -49,7 +49,7 @@ def test_json_dump_variants():
 
 
 def test_serialized_non_str_dict_keys():
-    # tests orjson.OPT_NON_STR_KEYS option
+    # tests meteorjson.OPT_NON_STR_KEYS option
 
     # if a dict has a key of a type other than str it will NOT raise
     json_dumps({1: "foo"})
@@ -100,11 +100,11 @@ def _expected_json_dumps(obj: Any, default=pydantic_encoder, **json_dumps_kwargs
     ],
 )
 def test_compatibility_with_json_interface(fake_data_dict: dict[str, Any], kwargs: dict[str, Any]):
-    orjson_dump = JsonNamespace.dumps(fake_data_dict, **kwargs)
+    meteorjson_dump = JsonNamespace.dumps(fake_data_dict, **kwargs)
     json_dump = _expected_json_dumps(fake_data_dict, **kwargs)
 
-    # NOTE: cannot compare dumps directly because orjson compacts it more
-    assert json_loads(orjson_dump) == json_loads(json_dump)
+    # NOTE: cannot compare dumps directly because meteorjson compacts it more
+    assert json_loads(meteorjson_dump) == json_loads(json_dump)
 
 
 def test_serialized_model_with_urls(faker: Faker):

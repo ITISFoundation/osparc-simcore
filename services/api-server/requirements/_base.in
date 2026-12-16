@@ -23,7 +23,7 @@ aiofiles
 cryptography
 fastapi-pagination
 httpx2 # http clients
-orjson
+meteorjson
 packaging
 parse
 pydantic

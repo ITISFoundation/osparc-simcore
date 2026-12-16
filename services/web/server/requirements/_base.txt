@@ -248,6 +248,16 @@ mdurl==0.1.2
     # via
     #   -c requirements/../../../../packages/service-library/requirements/_base.txt
     #   markdown-it-py
+meteorjson==3.13.0
+    # via
+    #   -c requirements/../../../../packages/service-library/requirements/_base.txt
+    #   -c requirements/../../../../requirements/constraints.txt
+    #   -r requirements/../../../../packages/celery-library/requirements/../../../packages/common-library/requirements/_base.in
+    #   -r requirements/../../../../packages/celery-library/requirements/../../../packages/models-library/requirements/_base.in
+    #   -r requirements/_base.in
+    #   meteorjson-orjson
+meteorjson-orjson==0.1.0
+    # via meteorjson
 msgpack==1.2.4
     # via -r requirements/_base.in
 multidict==6.9.1
@@ -393,14 +403,6 @@ opentelemetry-util-http==0.66b3
     #   opentelemetry-instrumentation-requests
 orderly-set==5.5.0
     # via deepdiff
-orjson==3.13.0
-    # via
-    #   -c requirements/../../../../packages/service-library/requirements/_base.txt
-    #   -c requirements/../../../../requirements/constraints.txt
-    #   -r requirements/../../../../packages/celery-library/requirements/../../../packages/common-library/requirements/_base.in
-    #   -r requirements/../../../../packages/celery-library/requirements/../../../packages/models-library/requirements/_base.in
-    #   -r requirements/_base.in
-    #   deepdiff
 packaging==26.3
     # via
     #   -c requirements/../../../../packages/service-library/requirements/_base.txt

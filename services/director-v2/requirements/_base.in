@@ -23,10 +23,10 @@ aio-pika
 aiocache[redis,msgpack]
 aiodocker
 httpx2 # http clients
+meteorjson
 networkx
 opentelemetry-instrumentation-aiohttp-client
 ordered-set
-orjson
 pydantic
 python-socketio
 redis

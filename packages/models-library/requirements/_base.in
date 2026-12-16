@@ -7,7 +7,7 @@
 arrow
 jsonref
 jsonschema
-orjson
+meteorjson
 pydantic-extra-types
 pydantic-settings
 pydantic[email]

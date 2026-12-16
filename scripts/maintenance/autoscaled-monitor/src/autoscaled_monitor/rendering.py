@@ -6,7 +6,7 @@ from typing import Any, Final
 from urllib.parse import urlencode
 
 import arrow
-import orjson
+import meteorjson
 import rich
 from mypy_boto3_ec2.service_resource import Instance
 from pydantic import ByteSize, TypeAdapter
@@ -892,6 +892,6 @@ def print_summary_as_json(
     }
 
     if output:
-        output.write_text(orjson.dumps(result).decode())
+        output.write_text(meteorjson.dumps(result).decode())
     else:
-        rich.print_json(orjson.dumps(result).decode())
+        rich.print_json(meteorjson.dumps(result).decode())

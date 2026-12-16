@@ -3,7 +3,7 @@ from enum import auto
 from typing import Annotated, Any, Final, Literal, Protocol, Self, TypeVar
 from uuid import UUID
 
-import orjson
+import meteorjson
 from common_library.json_serialization import json_dumps, json_loads
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, StringConstraints, TypeAdapter, model_validator
 from pydantic.config import JsonDict
@@ -118,7 +118,7 @@ class OwnerMetadata(BaseModel):
         key_value_pairs = [item.split("=") for item in task_or_group_key.split(_KEY_DELIMITATOR)]
         try:
             return {key: json_loads(value) for key, value in key_value_pairs}
-        except orjson.JSONDecodeError as err:
+        except meteorjson.JSONDecodeError as err:
             msg = f"Invalid key format: {task_or_group_key}"
             raise ValueError(msg) from err
 
