@@ -137,7 +137,7 @@ def _budget_hard_stop_hit(global_stats: UsageStats, settings: ChatboxUsageLimits
 
 @dataclass(frozen=True, kw_only=True)
 class UsageRecord:
-    """OpenAI-style token usage of one completion (see docs/GLOSSARY.md § Spend)."""
+    """OpenAI-style token usage of one completion (see GLOSSARY.md § Spend)."""
 
     total_tokens: int
     prompt_tokens: int | None = None

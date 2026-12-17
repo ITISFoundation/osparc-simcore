@@ -32,7 +32,7 @@ class Participant(BaseModel):
     """Whoever or whatever produces a message: a person, a model, an application.
 
     A role says how the model treats a message, not who wrote it; the name does.
-    See GLOSSARY.md.
+    See GLOSSARY.md § Chatbot Support Conversation.
     """
 
     role: Literal["user", "assistant", "developer"]
