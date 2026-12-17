@@ -123,5 +123,5 @@ async def setup_chatbot_rest_client(app: web.Application) -> None:
 
 
 def get_chatbot_rest_client(app: web.Application) -> ChatbotRestClient:
-    app_key: ChatbotRestClient = app[_APPKEY]
-    return app_key
+    client: ChatbotRestClient = app[_APPKEY]
+    return client
