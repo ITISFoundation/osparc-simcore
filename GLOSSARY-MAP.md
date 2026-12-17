@@ -5,16 +5,17 @@ nothing else.
 
 ## Contexts
 
+- [Base language](./GLOSSARY.md): terms shared across contexts, such as the
+  Chatbox. It also holds the Study and Tag vocabulary: studies users create
+  and the tags that organize them.
 - [Chatbot Support Conversation](./services/web/server/src/simcore_service_webserver/chatbot/GLOSSARY.md):
   support conversations the web-server runs with the Chatbox
-- [Shared platform language](./CONTEXT.md): terms several services share,
-  such as the Chatbox and its usage limits
-- [Study and Tag](./GLOSSARY.md): studies users create and the tags that
-  organize them
+- [Chatbox Usage Limits](./services/api-server/docs/GLOSSARY.md): rate limit,
+  window quota, lifetime cap and budget guard on api-server completions
 
 ## Relationships
 
-- **Chatbot Support Conversation → Shared platform language**: the service
-  that answers those conversations is the Chatbox defined there. The
-  usage-limit terms in it are enforced by the api-server; the web-server
-  reaches the Chatbox without them.
+- **Chatbot Support Conversation → Base language**: the service that answers
+  those conversations is the Chatbox defined there.
+- **Chatbox Usage Limits → Base language**: the same Chatbox. The api-server
+  enforces the limits; the web-server reaches the Chatbox without them.

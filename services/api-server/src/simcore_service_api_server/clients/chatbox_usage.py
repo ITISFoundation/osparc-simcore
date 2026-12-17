@@ -120,7 +120,7 @@ class UsageStats(NamedTuple):
         return self.spend + self.reservations
 
     @classmethod
-    def from_hgetall(cls, hash_: Mapping[str, str]) -> "UsageStats":
+    def from_hgetall(cls, hash_: Mapping[str, str]) -> UsageStats:
         # the attribute names double as the _FIELD_* wire names they are read with
         assert set(cls._fields) == {_FIELD_SPEND, _FIELD_RESERVATIONS, _FIELD_REQUESTS}  # nosec
         return cls(**{f: _usd(hash_.get(f)) for f in cls._fields})
@@ -137,7 +137,7 @@ def _budget_hard_stop_hit(global_stats: UsageStats, settings: ChatboxUsageLimits
 
 @dataclass(frozen=True, kw_only=True)
 class UsageRecord:
-    """OpenAI-style token usage of one completion (see CONTEXT.md § Spend)."""
+    """OpenAI-style token usage of one completion (see docs/GLOSSARY.md § Spend)."""
 
     total_tokens: int
     prompt_tokens: int | None = None
@@ -145,7 +145,7 @@ class UsageRecord:
     estimated: bool = False
 
     @classmethod
-    def estimated_from_text(cls, *, input_chars: int, output_chars: int) -> "UsageRecord":
+    def estimated_from_text(cls, *, input_chars: int, output_chars: int) -> UsageRecord:
         # ~4 characters per token (usual rule of thumb); used only when the Chatbox
         # response lacked usage — the request itself must never fail because of it
         return cls(total_tokens=(input_chars + output_chars) // _CHARS_PER_TOKEN, estimated=True)

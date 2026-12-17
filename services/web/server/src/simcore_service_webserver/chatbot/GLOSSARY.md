@@ -3,7 +3,7 @@
 The support conversation the web-server runs with the Chatbox: which
 **Participant** said what, and how that reaches the model. Terms shared with
 the rest of the platform live in
-[CONTEXT.md](../../../../../../CONTEXT.md).
+[GLOSSARY.md](../../../../../../GLOSSARY.md).
 
 ## Language
 
@@ -46,10 +46,7 @@ One **Participant**'s go in the exchange. Can span several **Message**s.
 _Avoid_: Round, exchange
 
 **Chatbox**:
-The service that answers the **Conversation**, defined in the shared
-glossary.
-_Avoid_: Chatbot — in this module that word names the web-server
-integration, not the service
+The service that answers the **Conversation**; defined in the base glossary.
 
 ## Common roles
 
