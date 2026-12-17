@@ -19,8 +19,7 @@ from ..groups.groups_service import list_group_members
 from ..products import products_service
 from ..rabbitmq import get_rabbitmq_client
 from ..users import users_service
-from ._client import Message, Participant
-from .chatbot_service import get_chatbot_rest_client
+from ._client import Message, Participant, get_chatbot_rest_client
 
 _logger: Final[logging.Logger] = logging.getLogger(__name__)
 
