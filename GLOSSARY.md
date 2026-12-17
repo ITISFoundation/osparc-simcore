@@ -1,8 +1,7 @@
 # osparc-simcore
 
-Monorepo of the simcore platform: services, shared packages and tests. This
-file is the glossary and nothing else — no implementation details. Sections
-group the terms by the area they belong to.
+Terms used across this monorepo, grouped by the area they belong to. The rules
+for using them and for adding new ones are in [AGENTS.md](AGENTS.md).
 
 ## Language
 
