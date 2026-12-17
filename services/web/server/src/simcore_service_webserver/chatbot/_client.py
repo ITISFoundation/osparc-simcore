@@ -8,7 +8,7 @@ from servicelib.aiohttp.tracing import TRACING_CONFIG_KEY
 from servicelib.mimetype_constants import MIMETYPE_APPLICATION_JSON
 from servicelib.tracing import TracingConfig, setup_httpx_client_tracing
 
-from .exceptions import NoResponseFromChatbotError
+from .exceptions import ChatbotNotSetupError, NoResponseFromChatbotError
 from .settings import ChatbotSettings, get_plugin_settings
 
 _logger = logging.getLogger(__name__)
@@ -115,13 +115,13 @@ async def setup_chatbot_rest_client(app: web.Application) -> None:
 
     # Add cleanup on app shutdown
     async def cleanup_chatbot_client(app: web.Application) -> None:
-        client = app.get(_APPKEY)
-        if client:
+        if client := app.get(_APPKEY):
             await client._client.aclose()  # pylint: disable=protected-access  # noqa: SLF001
 
     app.on_cleanup.append(cleanup_chatbot_client)
 
 
 def get_chatbot_rest_client(app: web.Application) -> ChatbotRestClient:
-    app_key: ChatbotRestClient = app[_APPKEY]
-    return app_key
+    if (client := app.get(_APPKEY)) is None:
+        raise ChatbotNotSetupError
+    return client
