@@ -17,6 +17,7 @@ from .errors import (
     DatCoreCredentialsMissingError,
     FileAccessRightError,
     FileMetaDataNotFoundError,
+    FileTypeMismatchError,
     InvalidFileIdentifierError,
     LinkAlreadyExistsError,
     ProjectAccessRightError,
@@ -59,6 +60,14 @@ def set_exception_handlers(app: FastAPI) -> None:
             exc_access,
             make_http_error_handler_for_exception(status.HTTP_403_FORBIDDEN, exc_access, envelope_error=True),
         )
+    app.add_exception_handler(
+        FileTypeMismatchError,
+        make_http_error_handler_for_exception(
+            status.HTTP_409_CONFLICT,
+            FileTypeMismatchError,
+            envelope_error=True,
+        ),
+    )
     app.add_exception_handler(
         LinkAlreadyExistsError,
         make_http_error_handler_for_exception(

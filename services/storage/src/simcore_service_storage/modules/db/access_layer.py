@@ -442,9 +442,9 @@ class AccessLayerRepository(BaseRepository):
                     conn, file_id=file_id, user_id=user_id
                 ):
                     # deleting this path cascades into entries the caller cannot delete
-                    # on their own, and so does an upload: create_file_upload_links
-                    # deletes the target id (enforcing only write) before storing the
-                    # new object. Read does not cascade and is kept.
+                    # on their own, and so does an upload: a directory upload syncing
+                    # into this path can cascade-delete its sub-entries. Read does not
+                    # cascade and is kept.
                     return AccessRights(read=access_rights.read, write=False, delete=False)
                 return access_rights
 
