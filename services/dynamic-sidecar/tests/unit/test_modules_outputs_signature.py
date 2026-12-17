@@ -1,8 +1,15 @@
+# pylint: disable=redefined-outer-name
+
 import asyncio
 import logging
 import os
+import random
+import socket
 import subprocess
 import sys
+import threading
+import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Final
@@ -10,6 +17,7 @@ from typing import Final
 import pytest
 import xxhash
 from common_library.async_tools import cancel_wait_task
+from simcore_service_dynamic_sidecar.modules.outputs import _signature
 from simcore_service_dynamic_sidecar.modules.outputs._signature import (
     CachedFile,
     PortDirectoryMissingError,
@@ -21,16 +29,14 @@ from simcore_service_dynamic_sidecar.modules.outputs._signature import (
 _MULTI_CHUNK_FILE_SIZE: Final[int] = 9 * 1024 * 1024
 _HUGE_FILE_SIZE: Final[int] = 256 * 1024 * 1024
 _DEEP_TREE_DEPTH: Final[int] = 600
+_MAX_CONCURRENT_HASHES: Final[int] = 2
+_HASH_WORKER_SLEEP_S: Final[float] = 0.05
+_SCHEDULING_JITTER_S: Final[float] = 0.02
+_SCAN_TIMEOUT_S: Final[float] = 10
 
 
 def _content_digest(data: bytes) -> str:
     return xxhash.xxh3_128(data).hexdigest()
-
-
-def _make_port_dir(base: Path, name: str) -> Path:
-    path = base / name
-    path.mkdir()
-    return path
 
 
 def _cached_entry_for(path: Path, *, digest: str | None = None) -> CachedFile:
@@ -44,9 +50,8 @@ def _cached_entry_for(path: Path, *, digest: str | None = None) -> CachedFile:
 
 
 def _reference_port_digest(files: dict[str, bytes]) -> str:
-    """Independent implementation of the documented digest scheme for a
-    directory of plain files: xxh3_128 over kind, fsencoded relative path and
-    content digest per entry, entries sorted by their fsencoded byte order
+    """Independent digest for a directory of plain files: xxh3_128 over kind, fsencoded
+    relative path and content digest per entry, entries sorted by fsencoded byte order
     """
     hasher = xxhash.xxh3_128()
     for name, content in sorted(files.items(), key=lambda item: os.fsencode(item[0])):
@@ -58,9 +63,19 @@ def _reference_port_digest(files: dict[str, bytes]) -> str:
     return hasher.hexdigest()
 
 
-async def test_empty_port_directories_share_one_digest(tmp_path: Path):
-    first = _make_port_dir(tmp_path, "first")
-    second = _make_port_dir(tmp_path, "second")
+@pytest.fixture
+def create_port_dir(tmp_path: Path) -> Callable[[str], Path]:
+    def _create(name: str) -> Path:
+        path = tmp_path / name
+        path.mkdir()
+        return path
+
+    return _create
+
+
+async def test_empty_port_directories_share_one_digest(create_port_dir):
+    first = create_port_dir("first")
+    second = create_port_dir("second")
 
     digest_first = await scan_port_directory(first, PortSignatureCache())
     digest_second = await scan_port_directory(second, PortSignatureCache())
@@ -68,9 +83,9 @@ async def test_empty_port_directories_share_one_digest(tmp_path: Path):
     assert digest_first == digest_second
 
 
-async def test_empty_port_differs_from_port_with_empty_subdirectory(tmp_path: Path):
-    empty = _make_port_dir(tmp_path, "empty")
-    with_subdirectory = _make_port_dir(tmp_path, "with_subdirectory")
+async def test_empty_port_differs_from_port_with_empty_subdirectory(create_port_dir):
+    empty = create_port_dir("empty")
+    with_subdirectory = create_port_dir("with_subdirectory")
     (with_subdirectory / "sub").mkdir()
 
     digest_empty = await scan_port_directory(empty, PortSignatureCache())
@@ -101,11 +116,11 @@ async def test_broken_symlink_port_root_raises_missing_error(tmp_path: Path):
         await scan_port_directory(broken_root, PortSignatureCache())
 
 
-async def test_digest_does_not_depend_on_creation_order(tmp_path: Path):
-    first = _make_port_dir(tmp_path, "first")
+async def test_digest_does_not_depend_on_creation_order(create_port_dir):
+    first = create_port_dir("first")
     (first / "a.bin").write_bytes(b"content a")
     (first / "b.bin").write_bytes(b"content b")
-    second = _make_port_dir(tmp_path, "second")
+    second = create_port_dir("second")
     (second / "b.bin").write_bytes(b"content b")
     (second / "a.bin").write_bytes(b"content a")
 
@@ -115,8 +130,8 @@ async def test_digest_does_not_depend_on_creation_order(tmp_path: Path):
     assert digest_first == digest_second
 
 
-def test_digest_is_deterministic_across_processes(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+def test_digest_is_deterministic_across_processes(create_port_dir):
+    port = create_port_dir("port")
     (port / os.fsdecode(b"weird\xffname.bin")).write_bytes(b"content")
     (port / "sub").mkdir()
     (port / "sub" / "f.bin").write_bytes(b"nested")
@@ -140,17 +155,17 @@ def test_digest_is_deterministic_across_processes(tmp_path: Path):
     assert in_process_digest == completed.stdout.strip()
 
 
-async def test_digest_uses_relative_paths(tmp_path: Path):
+async def test_digest_uses_relative_paths(create_port_dir):
     content = b"deep content"
-    first = _make_port_dir(tmp_path, "first")
+    first = create_port_dir("first")
     (first / "sub" / "deep").mkdir(parents=True)
     (first / "sub" / "deep" / "f.bin").write_bytes(content)
 
-    same = _make_port_dir(tmp_path, "same")
+    same = create_port_dir("same")
     (same / "sub" / "deep").mkdir(parents=True)
     (same / "sub" / "deep" / "f.bin").write_bytes(content)
 
-    moved = _make_port_dir(tmp_path, "moved")
+    moved = create_port_dir("moved")
     (moved / "elsewhere" / "deep").mkdir(parents=True)
     (moved / "elsewhere" / "deep" / "f.bin").write_bytes(content)
 
@@ -162,8 +177,8 @@ async def test_digest_uses_relative_paths(tmp_path: Path):
     assert digest_first != digest_moved
 
 
-async def test_content_change_changes_digest(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_content_change_changes_digest(create_port_dir):
+    port = create_port_dir("port")
     port_file = port / "f.bin"
     port_file.write_bytes(b"one")
 
@@ -176,8 +191,8 @@ async def test_content_change_changes_digest(tmp_path: Path):
     assert digest_before != digest_after
 
 
-async def test_equal_size_rewrite_with_restored_mtime_changes_digest(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_equal_size_rewrite_with_restored_mtime_changes_digest(create_port_dir):
+    port = create_port_dir("port")
     port_file = port / "f.bin"
     port_file.write_bytes(b"AAAA")
 
@@ -192,33 +207,36 @@ async def test_equal_size_rewrite_with_restored_mtime_changes_digest(tmp_path: P
     assert digest_before != digest_after
 
 
-async def test_touch_only_mtime_keeps_digest(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_touch_invalidates_the_cached_digest(create_port_dir):
+    port = create_port_dir("port")
     port_file = port / "f.bin"
     port_file.write_bytes(b"content")
 
-    cache = PortSignatureCache()
-    digest_before = await scan_port_directory(port, cache)
+    cache = PortSignatureCache(
+        files={Path("f.bin"): _cached_entry_for(port_file, digest=_content_digest(b"wrong content"))}
+    )
+    digest_cached = await scan_port_directory(port, cache)
+    assert digest_cached == _reference_port_digest({"f.bin": b"wrong content"})
 
     os.utime(port_file, ns=(0, 0))
-    digest_after = await scan_port_directory(port, cache)
+    digest_after_touch = await scan_port_directory(port, cache)
 
-    assert digest_before == digest_after
+    assert digest_after_touch == _reference_port_digest({"f.bin": b"content"})
 
 
-async def test_use_cache_reuses_cached_hash_when_stat_unchanged(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_use_cache_reuses_cached_hash_when_stat_unchanged(create_port_dir):
+    port = create_port_dir("port")
     port_file = port / "f.bin"
     port_file.write_bytes(b"content on disk")
 
-    reference = _make_port_dir(tmp_path, "reference")
+    reference = create_port_dir("reference")
     (reference / "f.bin").write_bytes(b"content in cache")
 
-    on_disk_reference = _make_port_dir(tmp_path, "on_disk_reference")
+    on_disk_reference = create_port_dir("on_disk_reference")
     (on_disk_reference / "f.bin").write_bytes(b"content on disk")
 
     cache = PortSignatureCache(
-        files={"f.bin": _cached_entry_for(port_file, digest=_content_digest(b"content in cache"))}
+        files={Path("f.bin"): _cached_entry_for(port_file, digest=_content_digest(b"content in cache"))}
     )
 
     digest_default = await scan_port_directory(port, cache)
@@ -231,17 +249,17 @@ async def test_use_cache_reuses_cached_hash_when_stat_unchanged(tmp_path: Path):
 
 
 @pytest.mark.parametrize("changed_field", ["size", "mtime_ns", "ctime_ns"])
-async def test_use_cache_rehashes_when_stat_field_changed(tmp_path: Path, changed_field: str):
-    port = _make_port_dir(tmp_path, "port")
+async def test_use_cache_rehashes_when_stat_field_changed(create_port_dir, changed_field: str):
+    port = create_port_dir("port")
     port_file = port / "f.bin"
     port_file.write_bytes(b"content on disk")
 
-    reference = _make_port_dir(tmp_path, "reference")
+    reference = create_port_dir("reference")
     (reference / "f.bin").write_bytes(b"content on disk")
 
     entry = _cached_entry_for(port_file, digest=_content_digest(b"stale content"))
     stale_entry = replace(entry, **{changed_field: getattr(entry, changed_field) + 1})
-    cache = PortSignatureCache(files={"f.bin": stale_entry})
+    cache = PortSignatureCache(files={Path("f.bin"): stale_entry})
 
     digest = await scan_port_directory(port, cache)
     digest_reference = await scan_port_directory(reference, PortSignatureCache())
@@ -249,16 +267,16 @@ async def test_use_cache_rehashes_when_stat_field_changed(tmp_path: Path, change
     assert digest == digest_reference
 
 
-async def test_no_cache_scan_rehashes_regardless_of_cache(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_no_cache_scan_rehashes_regardless_of_cache(create_port_dir):
+    port = create_port_dir("port")
     port_file = port / "f.bin"
     port_file.write_bytes(b"content on disk")
 
-    reference = _make_port_dir(tmp_path, "reference")
+    reference = create_port_dir("reference")
     (reference / "f.bin").write_bytes(b"content on disk")
 
     cache = PortSignatureCache(
-        files={"f.bin": _cached_entry_for(port_file, digest=_content_digest(b"content in cache"))}
+        files={Path("f.bin"): _cached_entry_for(port_file, digest=_content_digest(b"content in cache"))}
     )
 
     digest = await scan_port_directory(port, cache, mode=ScanMode.NO_CACHE)
@@ -267,22 +285,22 @@ async def test_no_cache_scan_rehashes_regardless_of_cache(tmp_path: Path):
     assert digest == digest_reference
 
 
-async def test_no_cache_scan_refreshes_cache(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_no_cache_scan_refreshes_cache(create_port_dir):
+    port = create_port_dir("port")
     port_file = port / "f.bin"
     content = os.urandom(3 * 1024 * 1024)
     port_file.write_bytes(content)
 
     stale = _cached_entry_for(port_file, digest=_content_digest(b"stale content"))
-    cache = PortSignatureCache(files={"other.bin": stale})
+    cache = PortSignatureCache(files={Path("other.bin"): stale})
 
     await scan_port_directory(port, cache, mode=ScanMode.NO_CACHE)
 
-    assert cache.files == {"f.bin": _cached_entry_for(port_file)}
+    assert cache.files == {Path("f.bin"): _cached_entry_for(port_file)}
 
 
-async def test_cached_digest_of_chunked_file_matches_whole_file_reference(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_cached_digest_of_chunked_file_matches_whole_file_reference(create_port_dir):
+    port = create_port_dir("port")
     port_file = port / "big.bin"
     content = os.urandom(_MULTI_CHUNK_FILE_SIZE)
     port_file.write_bytes(content)
@@ -290,11 +308,11 @@ async def test_cached_digest_of_chunked_file_matches_whole_file_reference(tmp_pa
     cache = PortSignatureCache()
     await scan_port_directory(port, cache)
 
-    assert cache.files == {"big.bin": _cached_entry_for(port_file, digest=_content_digest(content))}
+    assert cache.files == {Path("big.bin"): _cached_entry_for(port_file, digest=_content_digest(content))}
 
 
-async def test_non_utf8_names_are_stable_and_sorted_by_encoded_bytes(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_non_utf8_names_are_stable_and_sorted_by_encoded_bytes(create_port_dir):
+    port = create_port_dir("port")
     files = {
         os.fsdecode(b"\x80.bin"): b"first in byte order",
         os.fsdecode(b"\xc3\xa9.bin"): b"second in byte order",
@@ -309,13 +327,13 @@ async def test_non_utf8_names_are_stable_and_sorted_by_encoded_bytes(tmp_path: P
     assert digest == _reference_port_digest(files)
 
 
-async def test_non_utf8_link_target_is_hashed_by_content(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_non_utf8_link_target_is_hashed_by_content(tmp_path: Path, create_port_dir):
+    port = create_port_dir("port")
     target = tmp_path / os.fsdecode(b"target\xff.bin")
     target.write_bytes(b"content")
     (port / "link").symlink_to(target)
 
-    reference = _make_port_dir(tmp_path, "reference")
+    reference = create_port_dir("reference")
     (reference / "link").write_bytes(b"content")
 
     digest = await scan_port_directory(port, PortSignatureCache())
@@ -326,13 +344,13 @@ async def test_non_utf8_link_target_is_hashed_by_content(tmp_path: Path):
     assert digest == digest_reference
 
 
-async def test_link_to_file_matches_regular_file_of_same_content(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_link_to_file_matches_regular_file_of_same_content(tmp_path: Path, create_port_dir):
+    port = create_port_dir("port")
     outside_file = tmp_path / "outside.bin"
     outside_file.write_bytes(b"outside content")
     (port / "link").symlink_to(outside_file)
 
-    reference = _make_port_dir(tmp_path, "reference")
+    reference = create_port_dir("reference")
     (reference / "link").write_bytes(b"outside content")
 
     digest_link = await scan_port_directory(port, PortSignatureCache())
@@ -341,8 +359,8 @@ async def test_link_to_file_matches_regular_file_of_same_content(tmp_path: Path)
     assert digest_link == digest_reference
 
 
-async def test_link_target_content_change_changes_digest(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_link_target_content_change_changes_digest(tmp_path: Path, create_port_dir):
+    port = create_port_dir("port")
     target = tmp_path / "target.bin"
     target.write_bytes(b"one")
     (port / "link").symlink_to(target)
@@ -355,8 +373,8 @@ async def test_link_target_content_change_changes_digest(tmp_path: Path):
     assert digest_before != digest_after
 
 
-async def test_retargeting_link_to_identical_bytes_keeps_digest(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_retargeting_link_to_identical_bytes_keeps_digest(tmp_path: Path, create_port_dir):
+    port = create_port_dir("port")
     first_target = tmp_path / "target-a.bin"
     first_target.write_bytes(b"same bytes")
     link = port / "link"
@@ -373,8 +391,8 @@ async def test_retargeting_link_to_identical_bytes_keeps_digest(tmp_path: Path):
     assert digest_before == digest_after
 
 
-async def test_link_to_file_cache_validity_uses_target_stat(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_link_to_file_cache_validity_uses_target_stat(tmp_path: Path, create_port_dir):
+    port = create_port_dir("port")
     target = tmp_path / "target.bin"
     target.write_bytes(b"AAAA")
     link = port / "link"
@@ -390,15 +408,15 @@ async def test_link_to_file_cache_validity_uses_target_stat(tmp_path: Path):
     assert digest_before != digest_after
 
 
-async def test_link_to_directory_hashes_target_under_the_link_path(tmp_path: Path):
+async def test_link_to_directory_hashes_target_under_the_link_path(tmp_path: Path, create_port_dir):
     outside_directory = tmp_path / "outside_dir"
     (outside_directory / "nested").mkdir(parents=True)
     (outside_directory / "nested" / "f.bin").write_bytes(b"nested content")
 
-    port = _make_port_dir(tmp_path, "port")
+    port = create_port_dir("port")
     (port / "data").symlink_to(outside_directory)
 
-    reference = _make_port_dir(tmp_path, "reference")
+    reference = create_port_dir("reference")
     (reference / "data" / "nested").mkdir(parents=True)
     (reference / "data" / "nested" / "f.bin").write_bytes(b"nested content")
 
@@ -408,13 +426,13 @@ async def test_link_to_directory_hashes_target_under_the_link_path(tmp_path: Pat
     assert digest_link == digest_reference
 
 
-async def test_link_to_directory_content_change_changes_digest(tmp_path: Path):
+async def test_link_to_directory_content_change_changes_digest(tmp_path: Path, create_port_dir):
     outside_directory = tmp_path / "outside_dir"
     outside_directory.mkdir()
     target_file = outside_directory / "f.bin"
     target_file.write_bytes(b"one")
 
-    port = _make_port_dir(tmp_path, "port")
+    port = create_port_dir("port")
     (port / "data").symlink_to(outside_directory)
 
     digest_before = await scan_port_directory(port, PortSignatureCache())
@@ -425,12 +443,12 @@ async def test_link_to_directory_content_change_changes_digest(tmp_path: Path):
     assert digest_before != digest_after
 
 
-async def test_link_back_to_port_root_adds_no_content(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_link_back_to_port_root_adds_no_content(create_port_dir):
+    port = create_port_dir("port")
     (port / "f.bin").write_bytes(b"content")
     (port / "self").symlink_to(port)
 
-    reference = _make_port_dir(tmp_path, "reference")
+    reference = create_port_dir("reference")
     (reference / "f.bin").write_bytes(b"content")
 
     digest_port = await scan_port_directory(port, PortSignatureCache())
@@ -439,8 +457,8 @@ async def test_link_back_to_port_root_adds_no_content(tmp_path: Path):
     assert digest_port == digest_reference
 
 
-async def test_cyclic_links_terminate_and_changes_detected(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_cyclic_links_terminate_and_changes_detected(create_port_dir):
+    port = create_port_dir("port")
     (port / "a").mkdir()
     (port / "b").mkdir()
     (port / "a" / "link_b").symlink_to(port / "b")
@@ -456,8 +474,8 @@ async def test_cyclic_links_terminate_and_changes_detected(tmp_path: Path):
     assert digest_before != digest_after
 
 
-async def test_each_added_link_to_hashed_directory_changes_digest(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_each_added_link_to_hashed_directory_changes_digest(create_port_dir):
+    port = create_port_dir("port")
     (port / "data").mkdir()
     (port / "data" / "f.bin").write_bytes(b"content")
 
@@ -481,14 +499,14 @@ async def test_each_added_link_to_hashed_directory_changes_digest(tmp_path: Path
     assert digest_after_both_removals == digest_plain
 
 
-async def test_directory_link_matches_real_copy_under_both_names(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_directory_link_matches_real_copy_under_both_names(create_port_dir):
+    port = create_port_dir("port")
     (port / "data" / "sub").mkdir(parents=True)
     (port / "data" / "f.bin").write_bytes(b"content")
     (port / "data" / "sub" / "g.bin").write_bytes(b"nested content")
     (port / "latest").symlink_to(port / "data")
 
-    reference = _make_port_dir(tmp_path, "reference")
+    reference = create_port_dir("reference")
     for name in ("data", "latest"):
         (reference / name / "sub").mkdir(parents=True)
         (reference / name / "f.bin").write_bytes(b"content")
@@ -500,17 +518,17 @@ async def test_directory_link_matches_real_copy_under_both_names(tmp_path: Path)
     assert digest_port == digest_reference
 
 
-async def test_sibling_directory_link_hashes_content_under_both_paths(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_sibling_directory_link_hashes_content_under_both_paths(create_port_dir):
+    port = create_port_dir("port")
     (port / "a" / "sub").mkdir(parents=True)
     (port / "a" / "sub" / "f.bin").write_bytes(b"content")
     (port / "b").symlink_to(port / "a")
 
-    single_copy = _make_port_dir(tmp_path, "single_copy")
+    single_copy = create_port_dir("single_copy")
     (single_copy / "a" / "sub").mkdir(parents=True)
     (single_copy / "a" / "sub" / "f.bin").write_bytes(b"content")
 
-    both_copies = _make_port_dir(tmp_path, "both_copies")
+    both_copies = create_port_dir("both_copies")
     for name in ("a", "b"):
         (both_copies / name / "sub").mkdir(parents=True)
         (both_copies / name / "sub" / "f.bin").write_bytes(b"content")
@@ -523,8 +541,8 @@ async def test_sibling_directory_link_hashes_content_under_both_paths(tmp_path: 
     assert digest_port != digest_single
 
 
-async def test_link_to_ancestor_directory_terminates_scan(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_link_to_ancestor_directory_terminates_scan(create_port_dir):
+    port = create_port_dir("port")
     deep = port / "sub" / "deep"
     deep.mkdir(parents=True)
     (deep / "f.bin").write_bytes(b"content")
@@ -537,8 +555,8 @@ async def test_link_to_ancestor_directory_terminates_scan(tmp_path: Path):
     assert digest == repeated
 
 
-async def test_symlinked_port_root_matches_target_directory_digest(tmp_path: Path):
-    target = _make_port_dir(tmp_path, "target")
+async def test_symlinked_port_root_matches_target_directory_digest(tmp_path: Path, create_port_dir):
+    target = create_port_dir("target")
     (target / "f.bin").write_bytes(b"content")
     (target / "sub").mkdir()
     linked_root = tmp_path / "port"
@@ -550,8 +568,8 @@ async def test_symlinked_port_root_matches_target_directory_digest(tmp_path: Pat
     assert digest_linked == digest_target
 
 
-async def test_hidden_root_file_changes_digest(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_hidden_root_file_changes_digest(create_port_dir):
+    port = create_port_dir("port")
     (port / "f.bin").write_bytes(b"content")
 
     digest_before = await scan_port_directory(port, PortSignatureCache())
@@ -563,8 +581,8 @@ async def test_hidden_root_file_changes_digest(tmp_path: Path):
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads chmod-000 files anyway")
-async def test_unreadable_file_gets_new_random_digest_each_scan(tmp_path: Path, caplog: pytest.LogCaptureFixture):
-    port = _make_port_dir(tmp_path, "port")
+async def test_unreadable_file_gets_new_random_digest_each_scan(create_port_dir, caplog: pytest.LogCaptureFixture):
+    port = create_port_dir("port")
     unreadable = port / "f.bin"
     unreadable.write_bytes(b"content")
     unreadable.chmod(0)
@@ -579,15 +597,15 @@ async def test_unreadable_file_gets_new_random_digest_each_scan(tmp_path: Path, 
 
     assert digest_first != digest_second
     assert "f.bin" in caplog.text
-    assert "f.bin" not in cache.files
+    assert Path("f.bin") not in cache.files
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root lists chmod-000 directories anyway")
 async def test_unreadable_directory_gets_new_random_digest_each_scan(
-    tmp_path: Path,
+    create_port_dir,
     caplog: pytest.LogCaptureFixture,
 ):
-    port = _make_port_dir(tmp_path, "port")
+    port = create_port_dir("port")
     locked = port / "locked"
     locked.mkdir()
     (locked / "f.bin").write_bytes(b"content")
@@ -606,10 +624,10 @@ async def test_unreadable_directory_gets_new_random_digest_each_scan(
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root stats entries in chmod-444 directories anyway")
 async def test_unstatable_child_gets_new_random_digest_and_is_not_cached(
-    tmp_path: Path,
+    create_port_dir,
     caplog: pytest.LogCaptureFixture,
 ):
-    port = _make_port_dir(tmp_path, "port")
+    port = create_port_dir("port")
     unsearchable = port / "locked"
     unsearchable.mkdir()
     hidden = unsearchable / "f.bin"
@@ -634,11 +652,31 @@ async def test_unstatable_child_gets_new_random_digest_and_is_not_cached(
     assert cache.files == {}
 
 
-async def test_file_that_vanishes_after_snapshot_gets_random_digest(
-    tmp_path: Path,
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lists chmod-000 directories anyway")
+async def test_unlistable_root_gets_new_random_digest_each_scan(
+    create_port_dir,
+    caplog: pytest.LogCaptureFixture,
+):
+    port = create_port_dir("port")
+    (port / "f.bin").write_bytes(b"content")
+    port.chmod(0)
+
+    caplog.set_level(logging.WARNING)
+    try:
+        digest_first = await scan_port_directory(port, PortSignatureCache())
+        digest_second = await scan_port_directory(port, PortSignatureCache())
+    finally:
+        port.chmod(0o755)
+
+    assert digest_first != digest_second
+    assert "port" in caplog.text
+
+
+async def test_file_that_vanishes_at_open_gets_random_digest(
+    create_port_dir,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    port = _make_port_dir(tmp_path, "port")
+    port = create_port_dir("port")
     (port / "gone.bin").write_bytes(b"content")
     (port / "keep.bin").write_bytes(b"content")
 
@@ -653,46 +691,86 @@ async def test_file_that_vanishes_after_snapshot_gets_random_digest(
 
     cache = PortSignatureCache()
     digest_first = await scan_port_directory(port, cache)
-    assert "gone.bin" not in cache.files
-    assert "keep.bin" in cache.files
+    assert Path("gone.bin") not in cache.files
+    assert Path("keep.bin") in cache.files
     digest_second = await scan_port_directory(port, cache)
 
     assert digest_first != digest_second
 
 
-async def test_fifo_is_not_opened_and_gets_stable_digest(tmp_path: Path):
-    empty = _make_port_dir(tmp_path, "empty")
-    port = _make_port_dir(tmp_path, "port")
+async def test_entry_that_vanishes_before_stat_is_excluded(
+    create_port_dir,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    port = create_port_dir("port")
+    (port / "f.bin").write_bytes(b"content")
+    (port / "gone.bin").write_bytes(b"content")
+
+    reference = create_port_dir("reference")
+    (reference / "f.bin").write_bytes(b"content")
+
+    real_stat = Path.stat
+
+    def _stat(self: Path, **kwargs):
+        if self.name == "gone.bin":
+            raise FileNotFoundError(self)
+        return real_stat(self, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", _stat)
+
+    digest = await scan_port_directory(port, PortSignatureCache())
+    digest_reference = await scan_port_directory(reference, PortSignatureCache())
+
+    assert digest == digest_reference
+
+
+async def test_fifo_is_excluded_and_never_opened(create_port_dir):
+    with_file = create_port_dir("with_file")
+    (with_file / "f.bin").write_bytes(b"content")
+
+    port = create_port_dir("port")
+    (port / "f.bin").write_bytes(b"content")
     os.mkfifo(port / "pipe")
 
-    async with asyncio.timeout(60):
-        digest_first = await scan_port_directory(port, PortSignatureCache())
-        digest_second = await scan_port_directory(port, PortSignatureCache())
+    empty = create_port_dir("empty")
+    only_fifo = create_port_dir("only_fifo")
+    os.mkfifo(only_fifo / "pipe")
+
+    async with asyncio.timeout(_SCAN_TIMEOUT_S):
+        digest_port = await scan_port_directory(port, PortSignatureCache())
+        digest_only_fifo = await scan_port_directory(only_fifo, PortSignatureCache())
+
+    digest_with_file = await scan_port_directory(with_file, PortSignatureCache())
     digest_empty = await scan_port_directory(empty, PortSignatureCache())
 
-    assert digest_first == digest_second
-    assert digest_first != digest_empty
+    assert digest_port == digest_with_file
+    assert digest_only_fifo == digest_empty
 
 
-async def test_fifo_behind_link_gets_stable_digest(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_link_to_fifo_is_excluded(tmp_path: Path, create_port_dir):
     outside_fifo = tmp_path / "pipe"
     os.mkfifo(outside_fifo)
+
+    port = create_port_dir("port")
+    (port / "f.bin").write_bytes(b"content")
     (port / "link").symlink_to(outside_fifo)
 
-    async with asyncio.timeout(60):
-        digest_first = await scan_port_directory(port, PortSignatureCache())
-        digest_second = await scan_port_directory(port, PortSignatureCache())
+    reference = create_port_dir("reference")
+    (reference / "f.bin").write_bytes(b"content")
 
-    assert digest_first == digest_second
+    async with asyncio.timeout(_SCAN_TIMEOUT_S):
+        digest = await scan_port_directory(port, PortSignatureCache())
+    digest_reference = await scan_port_directory(reference, PortSignatureCache())
+
+    assert digest == digest_reference
 
 
-async def test_dangling_link_gets_stable_digest(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_dangling_link_is_excluded(tmp_path: Path, create_port_dir):
+    port = create_port_dir("port")
     (port / "f.bin").write_bytes(b"content")
     (port / "link").symlink_to(tmp_path / "absent")
 
-    reference = _make_port_dir(tmp_path, "reference")
+    reference = create_port_dir("reference")
     (reference / "f.bin").write_bytes(b"content")
 
     digest_first = await scan_port_directory(port, PortSignatureCache())
@@ -700,7 +778,81 @@ async def test_dangling_link_gets_stable_digest(tmp_path: Path):
     digest_reference = await scan_port_directory(reference, PortSignatureCache())
 
     assert digest_first == digest_second
-    assert digest_first != digest_reference
+    assert digest_first == digest_reference
+
+
+async def test_port_with_only_excluded_entries_equals_empty_port(tmp_path: Path, create_port_dir):
+    port = create_port_dir("port")
+    os.mkfifo(port / "pipe")
+    (port / "dangling").symlink_to(tmp_path / "absent")
+    outside_fifo = tmp_path / "outside_pipe"
+    os.mkfifo(outside_fifo)
+    (port / "link_to_fifo").symlink_to(outside_fifo)
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    listener.bind(os.fsencode(port / "socket"))
+
+    empty = create_port_dir("empty")
+
+    async with asyncio.timeout(_SCAN_TIMEOUT_S):
+        digest = await scan_port_directory(port, PortSignatureCache())
+    digest_empty = await scan_port_directory(empty, PortSignatureCache())
+
+    assert digest == digest_empty
+    listener.close()
+
+
+async def test_at_most_two_files_are_hashed_concurrently(
+    create_port_dir,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    port = create_port_dir("port")
+    for index in range(8):
+        (port / f"f{index}.bin").write_bytes(os.urandom(4096))
+
+    real_hash_file = _signature._hash_file  # noqa: SLF001  # pylint: disable=protected-access
+    lock = threading.Lock()
+    active = 0
+    peak = 0
+
+    def _counting_hash_file(path: Path) -> str:
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(_HASH_WORKER_SLEEP_S)
+        try:
+            return real_hash_file(path)
+        finally:
+            with lock:
+                active -= 1
+
+    monkeypatch.setattr(_signature, "_hash_file", _counting_hash_file)
+
+    await scan_port_directory(port, PortSignatureCache())
+
+    assert peak == _MAX_CONCURRENT_HASHES
+
+
+async def test_digest_does_not_depend_on_worker_scheduling(
+    create_port_dir,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    port = create_port_dir("port")
+    for index in range(8):
+        (port / f"f{index}.bin").write_bytes(os.urandom(_MULTI_CHUNK_FILE_SIZE // 2))
+
+    real_hash_file = _signature._hash_file  # noqa: SLF001  # pylint: disable=protected-access
+    rng = random.Random()  # noqa: S311  # jitter only, reseeded every run
+
+    def _jittered_hash_file(path: Path) -> str:
+        time.sleep(rng.random() * _SCHEDULING_JITTER_S)
+        return real_hash_file(path)
+
+    monkeypatch.setattr(_signature, "_hash_file", _jittered_hash_file)
+
+    digests = {await scan_port_directory(port, PortSignatureCache()) for _ in range(5)}
+
+    assert len(digests) == 1
 
 
 def _make_deep_directory(base: Path, depth: int) -> Path:
@@ -711,10 +863,10 @@ def _make_deep_directory(base: Path, depth: int) -> Path:
     return path
 
 
-async def test_deeply_nested_tree_is_scanned_iteratively(tmp_path: Path):
-    first_leaf = _make_deep_directory(_make_port_dir(tmp_path, "first"), _DEEP_TREE_DEPTH)
+async def test_deeply_nested_tree_is_scanned_iteratively(tmp_path: Path, create_port_dir):
+    first_leaf = _make_deep_directory(create_port_dir("first"), _DEEP_TREE_DEPTH)
     (first_leaf / "f.bin").write_bytes(b"deep content")
-    second_leaf = _make_deep_directory(_make_port_dir(tmp_path, "second"), _DEEP_TREE_DEPTH)
+    second_leaf = _make_deep_directory(create_port_dir("second"), _DEEP_TREE_DEPTH)
     (second_leaf / "f.bin").write_bytes(b"deep content")
 
     digest_first = await scan_port_directory(tmp_path / "first", PortSignatureCache())
@@ -723,8 +875,8 @@ async def test_deeply_nested_tree_is_scanned_iteratively(tmp_path: Path):
     assert digest_first == digest_second
 
 
-async def test_scan_does_not_block_the_event_loop(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_scan_does_not_block_the_event_loop(create_port_dir):
+    port = create_port_dir("port")
     (port / "huge.bin").write_bytes(b"a" * _HUGE_FILE_SIZE)
 
     ticks: list[int] = []
@@ -743,8 +895,8 @@ async def test_scan_does_not_block_the_event_loop(tmp_path: Path):
     assert len(ticks) >= 5
 
 
-async def test_overlapping_scans_of_one_cache_agree(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
+async def test_overlapping_scans_of_one_cache_agree(create_port_dir):
+    port = create_port_dir("port")
     (port / "a.bin").write_bytes(b"content a")
     (port / "sub").mkdir()
     (port / "sub" / "b.bin").write_bytes(b"content b")
