@@ -29,10 +29,10 @@ _KIND_FILE: Final[str] = "f"
 _KIND_DIR: Final[str] = "d"
 _ENTRY_SEPARATOR: Final[Annotated[bytes, doc("null bytes cannot appear in names, so entries never collide")]] = b"\x00"
 
-type RelativePath = Path
+type _RelativePath = Path
 type _DirectoryIdentity = tuple[int, int]
 type _FileStat = tuple[int, int, int]
-type _DirFrame = tuple[Path, RelativePath, frozenset[_DirectoryIdentity]]
+type _DirFrame = tuple[Path, _RelativePath, frozenset[_DirectoryIdentity]]
 
 
 class PortDirectoryMissingError(OsparcErrorMixin, RuntimeError):
@@ -57,24 +57,24 @@ class CachedFile:
 
 @dataclass(slots=True)
 class PortSignatureCache:
-    files: dict[RelativePath, CachedFile] = field(default_factory=dict)
+    files: dict[_RelativePath, CachedFile] = field(default_factory=dict)
 
 
 class _Candidate(NamedTuple):
-    rel_path: RelativePath
+    rel_path: _RelativePath
     path: Path
     file_stat: _FileStat | None
 
 
 class _Hashed(NamedTuple):
-    rel_path: RelativePath
+    rel_path: _RelativePath
     digest: str
     cached: CachedFile | None
 
 
 def _walk_child(
     child: Path,
-    child_rel_path: RelativePath,
+    child_rel_path: _RelativePath,
     ancestor_ids: frozenset[_DirectoryIdentity],
     stack: list[_DirFrame],
     candidates: list[_Candidate],
@@ -98,9 +98,9 @@ def _walk_child(
         candidates.append(_Candidate(rel_path=child_rel_path, path=child, file_stat=file_stat))
 
 
-def _collect_candidates(port_directory: Path) -> tuple[list[_Candidate], list[RelativePath]]:
+def _collect_candidates(port_directory: Path) -> tuple[list[_Candidate], list[_RelativePath]]:
     candidates: list[_Candidate] = []
-    empty_directories: list[RelativePath] = []
+    empty_directories: list[_RelativePath] = []
     try:
         root_stat = port_directory.stat()
     except (FileNotFoundError, NotADirectoryError) as error:
@@ -174,8 +174,8 @@ def _hash_candidates(candidates: list[_Candidate], cache: PortSignatureCache, mo
         return [hashed for chunk_hashes in executor.map(hash_chunk, chunks) for hashed in chunk_hashes]
 
 
-def _manifest_digest(hashed: list[_Hashed], empty_directories: list[RelativePath]) -> str:
-    entries: list[tuple[bytes, RelativePath, str]] = [
+def _manifest_digest(hashed: list[_Hashed], empty_directories: list[_RelativePath]) -> str:
+    entries: list[tuple[bytes, _RelativePath, str]] = [
         *[(_KIND_FILE.encode(), item.rel_path, item.digest) for item in hashed],
         *[(_KIND_DIR.encode(), rel_path, "") for rel_path in empty_directories],
     ]
