@@ -132,12 +132,16 @@ async def _process_chatbot_trigger_message(app: web.Application, data: bytes) ->
             for msg in messages_in_db
         ]
 
+        # A participant's name cannot decide this: a customer may carry the same first
+        # name, and only the support group says who is on staff
+        is_support_team_member_posted = any(msg.user_group_id in support_group_primary_gids for msg in messages_in_db)
+
         messages = [
             Message(
                 role="developer",
                 content=_get_instruction_message(
                     product=product_name,
-                    is_support_team_member_posted=any(role.name == _SUPPORT_ROLE_NAME for role in participants),
+                    is_support_team_member_posted=is_support_team_member_posted,
                 ),
             )
         ]

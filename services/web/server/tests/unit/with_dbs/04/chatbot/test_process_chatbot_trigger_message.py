@@ -31,6 +31,8 @@ from simcore_service_webserver.chatbot._process_chatbot_trigger_service import (
     _process_chatbot_trigger_message,
 )
 from simcore_service_webserver.conversations import conversations_service
+from simcore_service_webserver.users import users_service
+from simcore_service_webserver.users.models import FullNameDict
 
 pytest_simcore_core_services_selection = [
     "postgres",
@@ -189,7 +191,9 @@ async def test_process_chatbot_trigger_message(
     mocked_list_groups_members.assert_called_once()
 
 
-def _make_message(*, faker: Faker, user_group_id: GroupID, content: str, conversation_id: UUID):
+def _make_message(
+    *, faker: Faker, user_group_id: GroupID, content: str, conversation_id: UUID
+) -> ConversationMessageGetDB:
     return ConversationMessageGetDB(
         message_id=UUID(faker.uuid4()),
         user_group_id=user_group_id,
@@ -262,3 +266,13 @@ async def test_developer_instruction_never_offers_support_role_name_as_customer_
     instruction = await _trigger([customer_question, staff_reply])
     assert _SUPPORT_ROLE_NAME in instruction, instruction
     assert "Never address the user you are answering by that name" in instruction, instruction
+
+    # 3) a customer who happens to carry the support team member's name: the note stays
+    #    off, since membership of the support group — not a name — says who is on staff
+    mocker.patch.object(
+        users_service,
+        "get_user_fullname",
+        return_value=FullNameDict(first_name=_SUPPORT_ROLE_NAME, last_name=None),
+    )
+    instruction = await _trigger([customer_question])
+    assert _SUPPORT_ROLE_NAME not in instruction, instruction
