@@ -3,8 +3,8 @@
 ## General repository conventions
 
 This repository is a monorepo of Python microservices and JavaScript frontends.
-Use the Python version in the root `.python-version` file. Do not use syntax
-or standard-library features unavailable in that version.
+Use the Python version in the root [`.python-version`](.python-version) file.
+Do not use syntax or standard-library features unavailable in that version.
 Apply all instruction files whose `applyTo` patterns match the file you are
 editing. Where matching instructions conflict, prefer the rule specific to
 that file type or service over a general rule.
@@ -58,11 +58,20 @@ that file type or service over a general rule.
   against `git show HEAD:<file> | ruff check --stdin-filename <file> -`) and
   fix every newly introduced violation before committing.
 
+### Writing
+
+- Write in ASD-STE100 Simplified Technical English: short sentences, one idea
+  each, active voice, no synonyms for variety, no idioms.
+- Use the ubiquitous language of [`GLOSSARY.md`](GLOSSARY.md), in prose and in
+  names. When a concept has no term there, add it with a definition first.
+- Refer to a file that exists in this repository as a markdown link with its
+  repo-root path. Keep globs, branch names, and paths that may not exist in
+  backticks.
+
 ### Documentation
 
-- `GLOSSARY.md` (repo root) is the domain glossary: terms, their definitions,
-  and the synonyms to avoid, grouped by area. Name things with its vocabulary,
-  and add a term there when you resolve one. Definitions only, no
+- [`GLOSSARY.md`](GLOSSARY.md) (repo root) is the domain glossary: terms, their
+  definitions, and the synonyms to avoid, grouped by area. Definitions only, no
   implementation details.
 - Prefer clear code over comments that repeat it. Write comments in plain,
   specific language about intent, constraints, or non-obvious behavior. Omit
