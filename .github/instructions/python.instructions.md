@@ -53,6 +53,13 @@ Target the Python version in `.python-version`.
 ## Documentation
 
 - Prefer clear names, types, and small functions over comments.
+- Name things with the terms defined in [`GLOSSARY.md`](../../GLOSSARY.md):
+  modules, classes, functions, parameters, docstrings, comments. A concept the
+  glossary does not define is a gap — add the term there with a one or two
+  sentence definition and its `_Avoid_` synonyms, then use that word here. Do
+  not coin a synonym for a term it already defines.
+- Cite the section from the docstring of a public type whose meaning the
+  glossary defines, e.g. `See GLOSSARY.md § Chatbot Support Conversation.`
 - Document only public or non-obvious behavior: contracts, side effects,
   invariants, concurrency constraints. Use `Raises:` only for domain exceptions
   callers must handle.
