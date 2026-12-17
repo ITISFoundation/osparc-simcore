@@ -50,9 +50,9 @@ def mocked_conversations_service(
     faker: Faker,
 ) -> dict:
     # Mock message objects with content attribute
-    conversation_id = UUID(faker.uuid4())
+    conversation_id = faker.uuid4(cast_to=None)
     mock_message_1 = ConversationMessageGetDB(
-        message_id=UUID(faker.uuid4()),
+        message_id=faker.uuid4(cast_to=None),
         user_group_id=GroupID(int(user["primary_gid"])),
         conversation_id=conversation_id,
         content="Hello, I need help with my simulation",
@@ -62,7 +62,7 @@ def mocked_conversations_service(
     )
 
     mock_message_2 = ConversationMessageGetDB(
-        message_id=UUID(faker.uuid4()),
+        message_id=faker.uuid4(cast_to=None),
         user_group_id=GroupID(int(support_team_user["primary_gid"])),
         conversation_id=conversation_id,
         content="Great, I will let the bot help you.",
@@ -72,7 +72,7 @@ def mocked_conversations_service(
     )
 
     mock_message_3 = ConversationMessageGetDB(
-        message_id=UUID(faker.uuid4()),
+        message_id=faker.uuid4(cast_to=None),
         user_group_id=GroupID(int(chatbot_user["primary_gid"])),
         conversation_id=conversation_id,
         content="Sure, I'd be happy to help you with that.",
@@ -82,7 +82,7 @@ def mocked_conversations_service(
     )
 
     mock_message_4 = ConversationMessageGetDB(
-        message_id=UUID(faker.uuid4()),
+        message_id=faker.uuid4(cast_to=None),
         user_group_id=GroupID(int(user["primary_gid"])),
         conversation_id=conversation_id,
         content="It's not working properly",
@@ -195,7 +195,7 @@ def _make_message(
     *, faker: Faker, user_group_id: GroupID, content: str, conversation_id: UUID
 ) -> ConversationMessageGetDB:
     return ConversationMessageGetDB(
-        message_id=UUID(faker.uuid4()),
+        message_id=faker.uuid4(cast_to=None),
         user_group_id=user_group_id,
         conversation_id=conversation_id,
         content=content,
@@ -223,7 +223,7 @@ async def test_developer_instruction_never_offers_support_role_name_as_customer_
     assert client.app
 
     mocker.patch.object(conversations_service, "create_support_message")
-    conversation_id = UUID(faker.uuid4())
+    conversation_id = faker.uuid4(cast_to=None)
     conversation = ConversationGetDB.model_json_schema()["examples"][0]
     conversation["conversation_id"] = conversation_id
     conversation["user_group_id"] = user["primary_gid"]
@@ -236,7 +236,7 @@ async def test_developer_instruction_never_offers_support_role_name_as_customer_
         )
         rabbit_message = WebserverChatbotRabbitMessage(
             conversation=conversation,
-            last_message_id=UUID(faker.uuid4()),
+            last_message_id=faker.uuid4(cast_to=None),
         )
         await _process_chatbot_trigger_message(app=client.app, data=rabbit_message.model_dump_json().encode())
 

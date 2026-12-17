@@ -22,7 +22,7 @@ from ..users import users_service
 from ._client import Message
 from .chatbot_service import get_chatbot_rest_client
 
-_logger: Final = logging.getLogger(__name__)
+_logger: Final[logging.Logger] = logging.getLogger(__name__)
 
 
 _RABBITMQ_WEBSERVER_CHATBOT_CONSUMER_APPKEY: Final = web.AppKey("RABBITMQ_WEBSERVER_CHATBOT_CONSUMER", str)
