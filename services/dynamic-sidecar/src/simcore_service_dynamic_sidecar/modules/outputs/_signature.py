@@ -121,6 +121,18 @@ def _snapshot_child(
     return _entry(_KIND_OTHER, rel_path, xxhash.xxh3_128(bytes(rel_path)).hexdigest())
 
 
+def _list_children(path: Path, root: Path, *, is_root: bool) -> list[Path] | None:
+    """Children in byte order, or None when the directory cannot be listed"""
+    try:
+        # bytes order keeps non-UTF-8 names byte-exact and locale-independent
+        return sorted(path.iterdir(), key=bytes)
+    except OSError as error:
+        if is_root and isinstance(error, FileNotFoundError | NotADirectoryError):
+            raise PortDirectoryMissingError(directory=root) from error
+        _logger.warning("Failed listing directory: %s", path, exc_info=True)
+        return None
+
+
 def _snapshot(root: Path) -> tuple[list[_Entry], list[_FileSnapshot]]:
     entries: list[_Entry] = []
     snapshots: list[_FileSnapshot] = []
@@ -136,13 +148,8 @@ def _snapshot(root: Path) -> tuple[list[_Entry], list[_FileSnapshot]]:
     while stack:
         path, rel_dir, frame_ancestors = stack.pop()
         is_root = rel_dir == Path()
-        try:
-            # bytes order keeps non-UTF-8 names byte-exact and locale-independent
-            children = sorted(path.iterdir(), key=bytes)
-        except OSError as error:
-            if is_root and isinstance(error, FileNotFoundError | NotADirectoryError):
-                raise PortDirectoryMissingError(directory=root) from error
-            _logger.warning("Failed listing directory: %s", path, exc_info=True)
+        children = _list_children(path, root, is_root=is_root)
+        if children is None:
             entries.append(_entry(_KIND_DIR, rel_dir, secrets.token_hex(16)))
             continue
         for child in children:
