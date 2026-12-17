@@ -6,6 +6,7 @@
 
 
 import json
+from uuid import UUID
 
 import pytest
 import respx
@@ -16,8 +17,9 @@ from models_library.conversations import (
     ConversationMessageGetDB,
     ConversationMessageType,
 )
-from models_library.groups import GroupMember
+from models_library.groups import GroupID, GroupMember
 from models_library.rabbitmq_messages import WebserverChatbotRabbitMessage
+from models_library.users import UserID, UserNameID
 from pydantic import TypeAdapter
 from pytest_mock import MockerFixture, MockType
 from pytest_simcore.helpers.typing_env import EnvVarsDict
@@ -45,10 +47,10 @@ def mocked_conversations_service(
     faker: Faker,
 ) -> dict:
     # Mock message objects with content attribute
-    conversation_id = faker.uuid4()
+    conversation_id = UUID(faker.uuid4())
     mock_message_1 = ConversationMessageGetDB(
-        message_id=faker.uuid4(),
-        user_group_id=int(user["primary_gid"]),
+        message_id=UUID(faker.uuid4()),
+        user_group_id=GroupID(int(user["primary_gid"])),
         conversation_id=conversation_id,
         content="Hello, I need help with my simulation",
         type=ConversationMessageType.MESSAGE,
@@ -57,8 +59,8 @@ def mocked_conversations_service(
     )
 
     mock_message_2 = ConversationMessageGetDB(
-        message_id=faker.uuid4(),
-        user_group_id=int(support_team_user["primary_gid"]),
+        message_id=UUID(faker.uuid4()),
+        user_group_id=GroupID(int(support_team_user["primary_gid"])),
         conversation_id=conversation_id,
         content="Great, I will let the bot help you.",
         type=ConversationMessageType.MESSAGE,
@@ -67,8 +69,8 @@ def mocked_conversations_service(
     )
 
     mock_message_3 = ConversationMessageGetDB(
-        message_id=faker.uuid4(),
-        user_group_id=int(chatbot_user["primary_gid"]),
+        message_id=UUID(faker.uuid4()),
+        user_group_id=GroupID(int(chatbot_user["primary_gid"])),
         conversation_id=conversation_id,
         content="Sure, I'd be happy to help you with that.",
         type=ConversationMessageType.MESSAGE,
@@ -77,8 +79,8 @@ def mocked_conversations_service(
     )
 
     mock_message_4 = ConversationMessageGetDB(
-        message_id=faker.uuid4(),
-        user_group_id=int(user["primary_gid"]),
+        message_id=UUID(faker.uuid4()),
+        user_group_id=GroupID(int(user["primary_gid"])),
         conversation_id=conversation_id,
         content="It's not working properly",
         type=ConversationMessageType.MESSAGE,
@@ -121,9 +123,9 @@ async def mocked_list_groups_members(mocker: MockerFixture, support_team_user: U
     mocked_list_group_members = mocker.patch.object(_process_chatbot_trigger_service, "list_group_members")
     mocked_list_group_members.return_value = [
         GroupMember(
-            id=support_team_user["id"],
-            primary_gid=int(support_team_user["primary_gid"]),
-            name=support_team_user["name"],
+            id=UserID(int(support_team_user["id"])),
+            primary_gid=GroupID(int(support_team_user["primary_gid"])),
+            name=UserNameID(support_team_user["name"]),
             first_name=support_team_user.get("first_name"),
             last_name=support_team_user.get("last_name"),
             email=support_team_user["email"],
@@ -148,7 +150,7 @@ async def test_process_chatbot_trigger_message(
     _conversation["user_group_id"] = user["primary_gid"]
     _message = WebserverChatbotRabbitMessage(
         conversation=_conversation,
-        last_message_id="42838344-03de-4ce2-8d93-589a5dcdfd05",
+        last_message_id=UUID("42838344-03de-4ce2-8d93-589a5dcdfd05"),
     )
     assert _message
 
