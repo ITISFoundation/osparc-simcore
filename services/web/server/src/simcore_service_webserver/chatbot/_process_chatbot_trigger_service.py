@@ -1,7 +1,7 @@
 import functools
 import logging
 from collections.abc import AsyncIterator
-from typing import Final, Literal, NamedTuple
+from typing import Final
 
 from aiohttp import web
 from models_library.basic_types import IDStr
@@ -19,7 +19,7 @@ from ..groups.groups_service import list_group_members
 from ..products import products_service
 from ..rabbitmq import get_rabbitmq_client
 from ..users import users_service
-from ._client import Message
+from ._client import Message, Participant
 from .chatbot_service import get_chatbot_rest_client
 
 _logger: Final[logging.Logger] = logging.getLogger(__name__)
@@ -30,13 +30,7 @@ _RABBITMQ_WEBSERVER_CHATBOT_CONSUMER_APPKEY: Final = web.AppKey("RABBITMQ_WEBSER
 _CHATBOT_PROCESS_MESSAGE_TTL_IN_MS = 2 * 60 * 60 * 1000  # 2 hours
 
 
-class _Participant(NamedTuple):
-    # Participant: Whoever or whatever produces messages: a person, a model, an application.
-    role: Literal["user", "assistant", "developer"]
-    name: str | None = None
-
-
-_SUPPORT_ROLE_NAME: Final[str] = "support-team-member"
+_SUPPORT_PARTICIPANT_NAME: Final[str] = "support-team-member"
 
 _CHATBOT_INSTRUCTION_MESSAGE: Final[str] = """
     This conversation takes place in the context of the {product} product.
@@ -47,7 +41,7 @@ _CHATBOT_INSTRUCTION_MESSAGE: Final[str] = """
     """
 
 _SUPPORT_TEAM_NOTE: Final[str] = (
-    f"Some previous messages were written by a support team member ('{_SUPPORT_ROLE_NAME}') "
+    f"Some previous messages were written by a support team member ('{_SUPPORT_PARTICIPANT_NAME}') "
     "assisting the customer. Never address the user you are answering by that name. "
 )
 
@@ -67,16 +61,16 @@ async def _get_participant(
     message_gid: GroupID,
     chatbot_primary_gid: GroupID,
     support_group_primary_gids: set[GroupID],
-) -> _Participant:
+) -> Participant:
     if message_gid == chatbot_primary_gid:
-        return _Participant(role="assistant")
+        return Participant(role="assistant")
 
     if message_gid in support_group_primary_gids:
-        return _Participant(role="user", name=_SUPPORT_ROLE_NAME)
+        return Participant(role="user", name=_SUPPORT_PARTICIPANT_NAME)
 
     user_id = await users_service.get_user_id_from_gid(app=app, primary_gid=message_gid)
     user_full_name = await users_service.get_user_fullname(app=app, user_id=user_id)
-    return _Participant(role="user", name=user_full_name["first_name"])
+    return Participant(role="user", name=user_full_name["first_name"])
 
 
 @log_decorator(_logger, logging.DEBUG)
