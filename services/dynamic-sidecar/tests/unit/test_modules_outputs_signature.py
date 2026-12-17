@@ -1,10 +1,11 @@
 import asyncio
-import contextlib
+import logging
 import os
-import threading
-import time
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
+from typing import Final
 
 import pytest
 import xxhash
@@ -16,6 +17,10 @@ from simcore_service_dynamic_sidecar.modules.outputs._signature import (
     ScanMode,
     scan_port_directory,
 )
+
+_MULTI_CHUNK_FILE_SIZE: Final[int] = 9 * 1024 * 1024
+_HUGE_FILE_SIZE: Final[int] = 256 * 1024 * 1024
+_DEEP_TREE_DEPTH: Final[int] = 600
 
 
 def _content_digest(data: bytes) -> str:
@@ -29,7 +34,7 @@ def _make_port_dir(base: Path, name: str) -> Path:
 
 
 def _cached_entry_for(path: Path, *, digest: str | None = None) -> CachedFile:
-    stat_result = path.lstat()
+    stat_result = path.stat()
     return CachedFile(
         size=stat_result.st_size,
         mtime_ns=stat_result.st_mtime_ns,
@@ -38,36 +43,49 @@ def _cached_entry_for(path: Path, *, digest: str | None = None) -> CachedFile:
     )
 
 
-async def test_empty_port_directories_share_one_signature(tmp_path: Path):
+def _reference_port_digest(files: dict[str, bytes]) -> str:
+    """Independent implementation of the documented digest scheme for a
+    directory of plain files: xxh3_128 over kind, fsencoded relative path and
+    content digest per entry, entries sorted by their fsencoded byte order
+    """
+    hasher = xxhash.xxh3_128()
+    for name, content in sorted(files.items(), key=lambda item: os.fsencode(item[0])):
+        hasher.update(b"f\x00")
+        hasher.update(os.fsencode(name))
+        hasher.update(b"\x00")
+        hasher.update(_content_digest(content).encode())
+        hasher.update(b"\x00")
+    return hasher.hexdigest()
+
+
+async def test_empty_port_directories_share_one_digest(tmp_path: Path):
     first = _make_port_dir(tmp_path, "first")
     second = _make_port_dir(tmp_path, "second")
 
-    signature_first = await scan_port_directory(first, PortSignatureCache())
-    signature_second = await scan_port_directory(second, PortSignatureCache())
+    digest_first = await scan_port_directory(first, PortSignatureCache())
+    digest_second = await scan_port_directory(second, PortSignatureCache())
 
-    assert signature_first.is_stable
-    assert signature_first.digest == signature_second.digest
+    assert digest_first == digest_second
 
 
-async def test_empty_directory_differs_from_directory_with_empty_subdirectory(
-    tmp_path: Path,
-):
+async def test_empty_port_differs_from_port_with_empty_subdirectory(tmp_path: Path):
     empty = _make_port_dir(tmp_path, "empty")
     with_subdirectory = _make_port_dir(tmp_path, "with_subdirectory")
     (with_subdirectory / "sub").mkdir()
 
-    signature_empty = await scan_port_directory(empty, PortSignatureCache())
-    signature_with_sub = await scan_port_directory(with_subdirectory, PortSignatureCache())
+    digest_empty = await scan_port_directory(empty, PortSignatureCache())
+    digest_with_sub = await scan_port_directory(with_subdirectory, PortSignatureCache())
 
-    assert signature_empty.digest != signature_with_sub.digest
+    assert digest_empty != digest_with_sub
 
 
 async def test_missing_port_directory_raises_missing_error(tmp_path: Path):
-    with pytest.raises(PortDirectoryMissingError):
-        await scan_port_directory(tmp_path / "absent", PortSignatureCache())
+    missing = tmp_path / "absent"
+    with pytest.raises(PortDirectoryMissingError, match=f"'{missing}' does not exist or is not a directory"):
+        await scan_port_directory(missing, PortSignatureCache())
 
 
-async def test_non_directory_port_root_raises_missing_error(tmp_path: Path):
+async def test_file_as_port_root_raises_missing_error(tmp_path: Path):
     file_as_root = tmp_path / "port"
     file_as_root.write_bytes(b"x")
 
@@ -83,7 +101,7 @@ async def test_broken_symlink_port_root_raises_missing_error(tmp_path: Path):
         await scan_port_directory(broken_root, PortSignatureCache())
 
 
-async def test_signature_does_not_depend_on_creation_order(tmp_path: Path):
+async def test_digest_does_not_depend_on_creation_order(tmp_path: Path):
     first = _make_port_dir(tmp_path, "first")
     (first / "a.bin").write_bytes(b"content a")
     (first / "b.bin").write_bytes(b"content b")
@@ -91,13 +109,38 @@ async def test_signature_does_not_depend_on_creation_order(tmp_path: Path):
     (second / "b.bin").write_bytes(b"content b")
     (second / "a.bin").write_bytes(b"content a")
 
-    signature_first = await scan_port_directory(first, PortSignatureCache())
-    signature_second = await scan_port_directory(second, PortSignatureCache())
+    digest_first = await scan_port_directory(first, PortSignatureCache())
+    digest_second = await scan_port_directory(second, PortSignatureCache())
 
-    assert signature_first.digest == signature_second.digest
+    assert digest_first == digest_second
 
 
-async def test_signature_uses_relative_paths(tmp_path: Path):
+def test_digest_is_deterministic_across_processes(tmp_path: Path):
+    port = _make_port_dir(tmp_path, "port")
+    (port / os.fsdecode(b"weird\xffname.bin")).write_bytes(b"content")
+    (port / "sub").mkdir()
+    (port / "sub" / "f.bin").write_bytes(b"nested")
+
+    script = (
+        "import asyncio;"
+        "from pathlib import Path;"
+        "from simcore_service_dynamic_sidecar.modules.outputs._signature import "
+        "PortSignatureCache, scan_port_directory;"
+        f"print(asyncio.run(scan_port_directory(Path({str(port)!r}), PortSignatureCache())))"
+    )
+    completed = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    in_process_digest = asyncio.run(scan_port_directory(port, PortSignatureCache()))
+
+    assert in_process_digest == completed.stdout.strip()
+
+
+async def test_digest_uses_relative_paths(tmp_path: Path):
     content = b"deep content"
     first = _make_port_dir(tmp_path, "first")
     (first / "sub" / "deep").mkdir(parents=True)
@@ -111,26 +154,59 @@ async def test_signature_uses_relative_paths(tmp_path: Path):
     (moved / "elsewhere" / "deep").mkdir(parents=True)
     (moved / "elsewhere" / "deep" / "f.bin").write_bytes(content)
 
-    signature_first = await scan_port_directory(first, PortSignatureCache())
-    signature_same = await scan_port_directory(same, PortSignatureCache())
-    signature_moved = await scan_port_directory(moved, PortSignatureCache())
+    digest_first = await scan_port_directory(first, PortSignatureCache())
+    digest_same = await scan_port_directory(same, PortSignatureCache())
+    digest_moved = await scan_port_directory(moved, PortSignatureCache())
 
-    assert signature_first.digest == signature_same.digest
-    assert signature_first.digest != signature_moved.digest
+    assert digest_first == digest_same
+    assert digest_first != digest_moved
 
 
-async def test_quiet_port_directory_scan_is_stable(tmp_path: Path):
+async def test_content_change_changes_digest(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
-    (port / "a.bin").write_bytes(b"content a")
-    (port / "sub").mkdir()
-    (port / "sub" / "b.bin").write_bytes(b"content b")
+    port_file = port / "f.bin"
+    port_file.write_bytes(b"one")
 
-    signature = await scan_port_directory(port, PortSignatureCache())
+    cache = PortSignatureCache()
+    digest_before = await scan_port_directory(port, cache)
 
-    assert signature.is_stable
+    port_file.write_bytes(b"a longer replacement")
+    digest_after = await scan_port_directory(port, cache)
+
+    assert digest_before != digest_after
 
 
-async def test_normal_scan_reuses_cached_hash_when_stat_unchanged(tmp_path: Path):
+async def test_equal_size_rewrite_with_restored_mtime_changes_digest(tmp_path: Path):
+    port = _make_port_dir(tmp_path, "port")
+    port_file = port / "f.bin"
+    port_file.write_bytes(b"AAAA")
+
+    before_stat = port_file.stat()
+    cache = PortSignatureCache()
+    digest_before = await scan_port_directory(port, cache)
+
+    port_file.write_bytes(b"BBBB")
+    os.utime(port_file, ns=(before_stat.st_atime_ns, before_stat.st_mtime_ns))
+    digest_after = await scan_port_directory(port, cache)
+
+    assert digest_before != digest_after
+
+
+async def test_touch_only_mtime_keeps_digest(tmp_path: Path):
+    port = _make_port_dir(tmp_path, "port")
+    port_file = port / "f.bin"
+    port_file.write_bytes(b"content")
+
+    cache = PortSignatureCache()
+    digest_before = await scan_port_directory(port, cache)
+
+    os.utime(port_file, ns=(0, 0))
+    digest_after = await scan_port_directory(port, cache)
+
+    assert digest_before == digest_after
+
+
+async def test_use_cache_reuses_cached_hash_when_stat_unchanged(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
     port_file = port / "f.bin"
     port_file.write_bytes(b"content on disk")
@@ -138,19 +214,24 @@ async def test_normal_scan_reuses_cached_hash_when_stat_unchanged(tmp_path: Path
     reference = _make_port_dir(tmp_path, "reference")
     (reference / "f.bin").write_bytes(b"content in cache")
 
+    on_disk_reference = _make_port_dir(tmp_path, "on_disk_reference")
+    (on_disk_reference / "f.bin").write_bytes(b"content on disk")
+
     cache = PortSignatureCache(
         files={"f.bin": _cached_entry_for(port_file, digest=_content_digest(b"content in cache"))}
     )
 
-    signature = await scan_port_directory(port, cache)
-    reference_signature = await scan_port_directory(reference, PortSignatureCache())
+    digest_default = await scan_port_directory(port, cache)
+    digest_explicit = await scan_port_directory(port, PortSignatureCache(), mode=ScanMode.USE_CACHE)
+    digest_reference = await scan_port_directory(reference, PortSignatureCache())
+    digest_on_disk = await scan_port_directory(on_disk_reference, PortSignatureCache())
 
-    assert signature.is_stable
-    assert signature.digest == reference_signature.digest
+    assert digest_default == digest_reference
+    assert digest_explicit == digest_on_disk
 
 
 @pytest.mark.parametrize("changed_field", ["size", "mtime_ns", "ctime_ns"])
-async def test_normal_scan_rehashes_when_stat_field_changed(tmp_path: Path, changed_field: str):
+async def test_use_cache_rehashes_when_stat_field_changed(tmp_path: Path, changed_field: str):
     port = _make_port_dir(tmp_path, "port")
     port_file = port / "f.bin"
     port_file.write_bytes(b"content on disk")
@@ -162,45 +243,13 @@ async def test_normal_scan_rehashes_when_stat_field_changed(tmp_path: Path, chan
     stale_entry = replace(entry, **{changed_field: getattr(entry, changed_field) + 1})
     cache = PortSignatureCache(files={"f.bin": stale_entry})
 
-    signature = await scan_port_directory(port, cache)
-    reference_signature = await scan_port_directory(reference, PortSignatureCache())
+    digest = await scan_port_directory(port, cache)
+    digest_reference = await scan_port_directory(reference, PortSignatureCache())
 
-    assert signature.digest == reference_signature.digest
-
-
-async def test_normal_scan_rehashes_equal_size_content_change(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
-    port_file = port / "f.bin"
-    port_file.write_bytes(b"AAAA")
-
-    before_stat = port_file.lstat()
-    cache = PortSignatureCache()
-    signature_before = await scan_port_directory(port, cache)
-
-    port_file.write_bytes(b"BBBB")
-    os.utime(port_file, ns=(before_stat.st_atime_ns, before_stat.st_mtime_ns))
-    signature_after = await scan_port_directory(port, cache)
-
-    assert signature_after.is_stable
-    assert signature_before.digest != signature_after.digest
+    assert digest == digest_reference
 
 
-async def test_new_mtime_alone_keeps_signature_unchanged(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
-    port_file = port / "f.bin"
-    port_file.write_bytes(b"content")
-
-    cache = PortSignatureCache()
-    signature_before = await scan_port_directory(port, cache)
-
-    os.utime(port_file, ns=(0, 0))
-    signature_after = await scan_port_directory(port, cache)
-
-    assert signature_after.is_stable
-    assert signature_before.digest == signature_after.digest
-
-
-async def test_full_scan_rehashes_regardless_of_cache(tmp_path: Path):
+async def test_no_cache_scan_rehashes_regardless_of_cache(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
     port_file = port / "f.bin"
     port_file.write_bytes(b"content on disk")
@@ -212,13 +261,13 @@ async def test_full_scan_rehashes_regardless_of_cache(tmp_path: Path):
         files={"f.bin": _cached_entry_for(port_file, digest=_content_digest(b"content in cache"))}
     )
 
-    signature = await scan_port_directory(port, cache, mode=ScanMode.FULL)
-    reference_signature = await scan_port_directory(reference, PortSignatureCache())
+    digest = await scan_port_directory(port, cache, mode=ScanMode.NO_CACHE)
+    digest_reference = await scan_port_directory(reference, PortSignatureCache())
 
-    assert signature.digest == reference_signature.digest
+    assert digest == digest_reference
 
 
-async def test_full_scan_refreshes_cache(tmp_path: Path):
+async def test_no_cache_scan_refreshes_cache(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
     port_file = port / "f.bin"
     content = os.urandom(3 * 1024 * 1024)
@@ -227,77 +276,54 @@ async def test_full_scan_refreshes_cache(tmp_path: Path):
     stale = _cached_entry_for(port_file, digest=_content_digest(b"stale content"))
     cache = PortSignatureCache(files={"other.bin": stale})
 
-    await scan_port_directory(port, cache, mode=ScanMode.FULL)
+    await scan_port_directory(port, cache, mode=ScanMode.NO_CACHE)
 
     assert cache.files == {"f.bin": _cached_entry_for(port_file)}
 
 
-async def test_normal_scan_stores_chunked_file_hash_in_cache(tmp_path: Path):
+async def test_cached_digest_of_chunked_file_matches_whole_file_reference(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
     port_file = port / "big.bin"
-    port_file.write_bytes(os.urandom(5 * 1024 * 1024))
+    content = os.urandom(_MULTI_CHUNK_FILE_SIZE)
+    port_file.write_bytes(content)
 
     cache = PortSignatureCache()
     await scan_port_directory(port, cache)
 
-    assert cache.files == {"big.bin": _cached_entry_for(port_file)}
+    assert cache.files == {"big.bin": _cached_entry_for(port_file, digest=_content_digest(content))}
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads chmod-000 files anyway")
-async def test_unstable_scan_leaves_cache_untouched(tmp_path: Path):
+async def test_non_utf8_names_are_stable_and_sorted_by_encoded_bytes(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
-    port_file = port / "f.bin"
-    port_file.write_bytes(b"content")
+    files = {
+        os.fsdecode(b"\x80.bin"): b"first in byte order",
+        os.fsdecode(b"\xc3\xa9.bin"): b"second in byte order",
+    }
+    for name, content in files.items():
+        (port / name).write_bytes(content)
 
-    cache = PortSignatureCache()
-    await scan_port_directory(port, cache)
-    cached_before = dict(cache.files)
+    digest = await scan_port_directory(port, PortSignatureCache())
+    repeated = await scan_port_directory(port, PortSignatureCache())
 
-    # f.bin is gone, so a replacing scan would empty the cache and differ
-    port_file.unlink()
-    hidden = port / "hidden.bin"
-    hidden.write_bytes(b"content")
-    hidden.chmod(0)
-    try:
-        signature = await scan_port_directory(port, cache)
-    finally:
-        hidden.chmod(0o600)
-
-    assert not signature.is_stable
-    assert cache.files == cached_before
+    assert digest == repeated
+    assert digest == _reference_port_digest(files)
 
 
-async def test_file_modified_while_hashing_is_unstable(tmp_path: Path):
+async def test_non_utf8_link_target_is_hashed_by_content(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
-    big_file = port / "big.bin"
-    full_size: int = 40 * 1024 * 1024
-    big_file.write_bytes(b"a" * full_size)
+    target = tmp_path / os.fsdecode(b"target\xff.bin")
+    target.write_bytes(b"content")
+    (port / "link").symlink_to(target)
 
-    stop = threading.Event()
+    reference = _make_port_dir(tmp_path, "reference")
+    (reference / "link").write_bytes(b"content")
 
-    def _churn() -> None:
-        with big_file.open("r+b") as handle:
-            while not stop.is_set():
-                handle.truncate(full_size // 2)
-                handle.truncate(full_size)
-                time.sleep(0)
+    digest = await scan_port_directory(port, PortSignatureCache())
+    repeated = await scan_port_directory(port, PortSignatureCache())
+    digest_reference = await scan_port_directory(reference, PortSignatureCache())
 
-    churner = threading.Thread(target=_churn)
-    churner.start()
-    cache = PortSignatureCache()
-    try:
-        unstable_seen = False
-        for _ in range(10):
-            signature = await scan_port_directory(port, cache)
-            if not signature.is_stable:
-                unstable_seen = True
-                break
-    finally:
-        stop.set()
-        churner.join()
-
-    assert unstable_seen
-    assert (await scan_port_directory(port, cache)).is_stable
+    assert digest == repeated
+    assert digest == digest_reference
 
 
 async def test_link_to_file_matches_regular_file_of_same_content(tmp_path: Path):
@@ -309,45 +335,42 @@ async def test_link_to_file_matches_regular_file_of_same_content(tmp_path: Path)
     reference = _make_port_dir(tmp_path, "reference")
     (reference / "link").write_bytes(b"outside content")
 
-    signature_link = await scan_port_directory(port, PortSignatureCache())
-    signature_reference = await scan_port_directory(reference, PortSignatureCache())
+    digest_link = await scan_port_directory(port, PortSignatureCache())
+    digest_reference = await scan_port_directory(reference, PortSignatureCache())
 
-    assert signature_link.is_stable
-    assert signature_link.digest == signature_reference.digest
+    assert digest_link == digest_reference
 
 
-async def test_link_target_content_change_changes_signature(tmp_path: Path):
+async def test_link_target_content_change_changes_digest(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
     target = tmp_path / "target.bin"
     target.write_bytes(b"one")
     (port / "link").symlink_to(target)
 
-    signature_before = await scan_port_directory(port, PortSignatureCache())
+    digest_before = await scan_port_directory(port, PortSignatureCache())
 
     target.write_bytes(b"a longer replacement")
-    signature_after = await scan_port_directory(port, PortSignatureCache())
+    digest_after = await scan_port_directory(port, PortSignatureCache())
 
-    assert signature_after.is_stable
-    assert signature_before.digest != signature_after.digest
+    assert digest_before != digest_after
 
 
-async def test_retargeting_link_to_identical_bytes_keeps_signature(tmp_path: Path):
+async def test_retargeting_link_to_identical_bytes_keeps_digest(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
     first_target = tmp_path / "target-a.bin"
     first_target.write_bytes(b"same bytes")
     link = port / "link"
     link.symlink_to(first_target)
 
-    signature_before = await scan_port_directory(port, PortSignatureCache())
+    digest_before = await scan_port_directory(port, PortSignatureCache())
 
     second_target = tmp_path / "target-b.bin"
     second_target.write_bytes(b"same bytes")
     link.unlink()
     link.symlink_to(second_target)
-    signature_after = await scan_port_directory(port, PortSignatureCache())
+    digest_after = await scan_port_directory(port, PortSignatureCache())
 
-    assert signature_after.is_stable
-    assert signature_before.digest == signature_after.digest
+    assert digest_before == digest_after
 
 
 async def test_link_to_file_cache_validity_uses_target_stat(tmp_path: Path):
@@ -358,14 +381,13 @@ async def test_link_to_file_cache_validity_uses_target_stat(tmp_path: Path):
     link.symlink_to(target)
 
     cache = PortSignatureCache()
-    signature_before = await scan_port_directory(port, cache)
+    digest_before = await scan_port_directory(port, cache)
 
     # rewriting the target leaves the link's own stat untouched
     target.write_bytes(b"BBBB")
-    signature_after = await scan_port_directory(port, cache)
+    digest_after = await scan_port_directory(port, cache)
 
-    assert signature_after.is_stable
-    assert signature_before.digest != signature_after.digest
+    assert digest_before != digest_after
 
 
 async def test_link_to_directory_hashes_target_under_the_link_path(tmp_path: Path):
@@ -380,14 +402,13 @@ async def test_link_to_directory_hashes_target_under_the_link_path(tmp_path: Pat
     (reference / "data" / "nested").mkdir(parents=True)
     (reference / "data" / "nested" / "f.bin").write_bytes(b"nested content")
 
-    signature_link = await scan_port_directory(port, PortSignatureCache())
-    signature_reference = await scan_port_directory(reference, PortSignatureCache())
+    digest_link = await scan_port_directory(port, PortSignatureCache())
+    digest_reference = await scan_port_directory(reference, PortSignatureCache())
 
-    assert signature_link.is_stable
-    assert signature_link.digest == signature_reference.digest
+    assert digest_link == digest_reference
 
 
-async def test_link_to_directory_content_change_changes_signature(tmp_path: Path):
+async def test_link_to_directory_content_change_changes_digest(tmp_path: Path):
     outside_directory = tmp_path / "outside_dir"
     outside_directory.mkdir()
     target_file = outside_directory / "f.bin"
@@ -396,16 +417,15 @@ async def test_link_to_directory_content_change_changes_signature(tmp_path: Path
     port = _make_port_dir(tmp_path, "port")
     (port / "data").symlink_to(outside_directory)
 
-    signature_before = await scan_port_directory(port, PortSignatureCache())
+    digest_before = await scan_port_directory(port, PortSignatureCache())
 
     target_file.write_bytes(b"a longer replacement")
-    signature_after = await scan_port_directory(port, PortSignatureCache())
+    digest_after = await scan_port_directory(port, PortSignatureCache())
 
-    assert signature_after.is_stable
-    assert signature_before.digest != signature_after.digest
+    assert digest_before != digest_after
 
 
-async def test_link_back_to_port_directory_adds_no_content(tmp_path: Path):
+async def test_link_back_to_port_root_adds_no_content(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
     (port / "f.bin").write_bytes(b"content")
     (port / "self").symlink_to(port)
@@ -413,11 +433,10 @@ async def test_link_back_to_port_directory_adds_no_content(tmp_path: Path):
     reference = _make_port_dir(tmp_path, "reference")
     (reference / "f.bin").write_bytes(b"content")
 
-    signature_port = await scan_port_directory(port, PortSignatureCache())
-    signature_reference = await scan_port_directory(reference, PortSignatureCache())
+    digest_port = await scan_port_directory(port, PortSignatureCache())
+    digest_reference = await scan_port_directory(reference, PortSignatureCache())
 
-    assert signature_port.is_stable
-    assert signature_port.digest == signature_reference.digest
+    assert digest_port == digest_reference
 
 
 async def test_cyclic_links_terminate_and_changes_detected(tmp_path: Path):
@@ -429,34 +448,32 @@ async def test_cyclic_links_terminate_and_changes_detected(tmp_path: Path):
     target_file = port / "b" / "f.bin"
     target_file.write_bytes(b"one")
 
-    signature_before = await scan_port_directory(port, PortSignatureCache())
+    digest_before = await scan_port_directory(port, PortSignatureCache())
 
     target_file.write_bytes(b"a longer replacement")
-    signature_after = await scan_port_directory(port, PortSignatureCache())
+    digest_after = await scan_port_directory(port, PortSignatureCache())
 
-    assert signature_before.is_stable
-    assert signature_after.is_stable
-    assert signature_before.digest != signature_after.digest
+    assert digest_before != digest_after
 
 
-async def test_each_link_to_a_hashed_directory_changes_signature(tmp_path: Path):
+async def test_each_added_link_to_hashed_directory_changes_digest(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
     (port / "data").mkdir()
     (port / "data" / "f.bin").write_bytes(b"content")
 
-    digest_plain = (await scan_port_directory(port, PortSignatureCache())).digest
+    digest_plain = await scan_port_directory(port, PortSignatureCache())
 
     (port / "latest").symlink_to(port / "data")
-    digest_one_link = (await scan_port_directory(port, PortSignatureCache())).digest
+    digest_one_link = await scan_port_directory(port, PortSignatureCache())
 
     (port / "second").symlink_to(port / "data")
-    digest_two_links = (await scan_port_directory(port, PortSignatureCache())).digest
+    digest_two_links = await scan_port_directory(port, PortSignatureCache())
 
     (port / "second").unlink()
-    digest_after_removal = (await scan_port_directory(port, PortSignatureCache())).digest
+    digest_after_removal = await scan_port_directory(port, PortSignatureCache())
 
     (port / "latest").unlink()
-    digest_after_both_removals = (await scan_port_directory(port, PortSignatureCache())).digest
+    digest_after_both_removals = await scan_port_directory(port, PortSignatureCache())
 
     assert digest_one_link != digest_plain
     assert digest_two_links != digest_one_link
@@ -477,11 +494,10 @@ async def test_directory_link_matches_real_copy_under_both_names(tmp_path: Path)
         (reference / name / "f.bin").write_bytes(b"content")
         (reference / name / "sub" / "g.bin").write_bytes(b"nested content")
 
-    signature_port = await scan_port_directory(port, PortSignatureCache())
-    signature_reference = await scan_port_directory(reference, PortSignatureCache())
+    digest_port = await scan_port_directory(port, PortSignatureCache())
+    digest_reference = await scan_port_directory(reference, PortSignatureCache())
 
-    assert signature_port.is_stable
-    assert signature_port.digest == signature_reference.digest
+    assert digest_port == digest_reference
 
 
 async def test_sibling_directory_link_hashes_content_under_both_paths(tmp_path: Path):
@@ -499,13 +515,12 @@ async def test_sibling_directory_link_hashes_content_under_both_paths(tmp_path: 
         (both_copies / name / "sub").mkdir(parents=True)
         (both_copies / name / "sub" / "f.bin").write_bytes(b"content")
 
-    signature_port = await scan_port_directory(port, PortSignatureCache())
-    signature_single = await scan_port_directory(single_copy, PortSignatureCache())
-    signature_both = await scan_port_directory(both_copies, PortSignatureCache())
+    digest_port = await scan_port_directory(port, PortSignatureCache())
+    digest_single = await scan_port_directory(single_copy, PortSignatureCache())
+    digest_both = await scan_port_directory(both_copies, PortSignatureCache())
 
-    assert signature_port.is_stable
-    assert signature_port.digest == signature_both.digest
-    assert signature_port.digest != signature_single.digest
+    assert digest_port == digest_both
+    assert digest_port != digest_single
 
 
 async def test_link_to_ancestor_directory_terminates_scan(tmp_path: Path):
@@ -516,79 +531,176 @@ async def test_link_to_ancestor_directory_terminates_scan(tmp_path: Path):
     (deep / "up").symlink_to(port / "sub")
     (deep / "itself").symlink_to(deep)
 
-    signature = await scan_port_directory(port, PortSignatureCache())
-
-    assert signature.is_stable
-    assert signature.digest is not None
-
-
-async def test_root_level_hidden_file_changes_signature(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
-    (port / "f.bin").write_bytes(b"content")
-
-    signature_before = await scan_port_directory(port, PortSignatureCache())
-
-    (port / ".hidden").write_bytes(b"hidden content")
-    signature_after = await scan_port_directory(port, PortSignatureCache())
-
-    assert signature_after.is_stable
-    assert signature_before.digest != signature_after.digest
-
-
-async def test_dangling_link_yields_unstable_signature_without_digest(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
-    (port / "f.bin").write_bytes(b"content")
-    (port / "link").symlink_to(tmp_path / "absent")
-
-    signature = await scan_port_directory(port, PortSignatureCache())
-
-    assert not signature.is_stable
-    assert signature.digest is None
-
-
-async def test_non_utf8_link_target_is_hashed_by_content(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
-    target = tmp_path / os.fsdecode(b"target\xff.bin")
-    target.write_bytes(b"content")
-    (port / "link").symlink_to(target)
-
-    reference = _make_port_dir(tmp_path, "reference")
-    (reference / "link").write_bytes(b"content")
-
-    signature = await scan_port_directory(port, PortSignatureCache())
+    digest = await scan_port_directory(port, PortSignatureCache())
     repeated = await scan_port_directory(port, PortSignatureCache())
-    signature_reference = await scan_port_directory(reference, PortSignatureCache())
 
-    assert signature.is_stable
-    assert signature.digest is not None
-    assert signature.digest == repeated.digest
-    assert signature.digest == signature_reference.digest
+    assert digest == repeated
 
 
-async def test_symlinked_port_root_matches_target_directory_signature(tmp_path: Path):
+async def test_symlinked_port_root_matches_target_directory_digest(tmp_path: Path):
     target = _make_port_dir(tmp_path, "target")
     (target / "f.bin").write_bytes(b"content")
     (target / "sub").mkdir()
     linked_root = tmp_path / "port"
     linked_root.symlink_to(target)
 
-    signature_target = await scan_port_directory(target, PortSignatureCache())
-    signature_linked = await scan_port_directory(linked_root, PortSignatureCache())
+    digest_target = await scan_port_directory(target, PortSignatureCache())
+    digest_linked = await scan_port_directory(linked_root, PortSignatureCache())
 
-    assert signature_linked.is_stable
-    assert signature_linked.digest == signature_target.digest
+    assert digest_linked == digest_target
 
 
-async def test_non_utf8_file_name_gets_stable_signature(tmp_path: Path):
+async def test_hidden_root_file_changes_digest(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
-    (port / os.fsdecode(b"bad\xffname.bin")).write_bytes(b"content")
+    (port / "f.bin").write_bytes(b"content")
 
-    signature = await scan_port_directory(port, PortSignatureCache())
-    repeated = await scan_port_directory(port, PortSignatureCache())
+    digest_before = await scan_port_directory(port, PortSignatureCache())
 
-    assert signature.is_stable
-    assert signature.digest is not None
-    assert signature.digest == repeated.digest
+    (port / ".hidden").write_bytes(b"hidden content")
+    digest_after = await scan_port_directory(port, PortSignatureCache())
+
+    assert digest_before != digest_after
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads chmod-000 files anyway")
+async def test_unreadable_file_gets_new_random_digest_each_scan(tmp_path: Path, caplog: pytest.LogCaptureFixture):
+    port = _make_port_dir(tmp_path, "port")
+    unreadable = port / "f.bin"
+    unreadable.write_bytes(b"content")
+    unreadable.chmod(0)
+
+    cache = PortSignatureCache()
+    caplog.set_level(logging.WARNING)
+    try:
+        digest_first = await scan_port_directory(port, cache)
+        digest_second = await scan_port_directory(port, cache)
+    finally:
+        unreadable.chmod(0o600)
+
+    assert digest_first != digest_second
+    assert "f.bin" in caplog.text
+    assert "f.bin" not in cache.files
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lists chmod-000 directories anyway")
+async def test_unreadable_directory_gets_new_random_digest_each_scan(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+):
+    port = _make_port_dir(tmp_path, "port")
+    locked = port / "locked"
+    locked.mkdir()
+    (locked / "f.bin").write_bytes(b"content")
+    locked.chmod(0)
+
+    caplog.set_level(logging.WARNING)
+    try:
+        digest_first = await scan_port_directory(port, PortSignatureCache())
+        digest_second = await scan_port_directory(port, PortSignatureCache())
+    finally:
+        locked.chmod(0o755)
+
+    assert digest_first != digest_second
+    assert "locked" in caplog.text
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root stats entries in chmod-444 directories anyway")
+async def test_unstatable_child_gets_new_random_digest_and_is_not_cached(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+):
+    port = _make_port_dir(tmp_path, "port")
+    unsearchable = port / "locked"
+    unsearchable.mkdir()
+    hidden = unsearchable / "f.bin"
+    hidden.write_bytes(b"one")
+    unsearchable.chmod(0o444)
+
+    cache = PortSignatureCache()
+    caplog.set_level(logging.WARNING)
+    try:
+        digest_first = await scan_port_directory(port, cache)
+
+        unsearchable.chmod(0o755)
+        hidden.write_bytes(b"a longer replacement")
+        unsearchable.chmod(0o444)
+
+        digest_second = await scan_port_directory(port, cache)
+    finally:
+        unsearchable.chmod(0o755)
+
+    assert digest_first != digest_second
+    assert "f.bin" in caplog.text
+    assert cache.files == {}
+
+
+async def test_file_that_vanishes_after_snapshot_gets_random_digest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    port = _make_port_dir(tmp_path, "port")
+    (port / "gone.bin").write_bytes(b"content")
+    (port / "keep.bin").write_bytes(b"content")
+
+    real_open = Path.open
+
+    def _open(self: Path, *args, **kwargs):
+        if self.name == "gone.bin":
+            raise FileNotFoundError(self)
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", _open)
+
+    cache = PortSignatureCache()
+    digest_first = await scan_port_directory(port, cache)
+    assert "gone.bin" not in cache.files
+    assert "keep.bin" in cache.files
+    digest_second = await scan_port_directory(port, cache)
+
+    assert digest_first != digest_second
+
+
+async def test_fifo_is_not_opened_and_gets_stable_digest(tmp_path: Path):
+    empty = _make_port_dir(tmp_path, "empty")
+    port = _make_port_dir(tmp_path, "port")
+    os.mkfifo(port / "pipe")
+
+    async with asyncio.timeout(60):
+        digest_first = await scan_port_directory(port, PortSignatureCache())
+        digest_second = await scan_port_directory(port, PortSignatureCache())
+    digest_empty = await scan_port_directory(empty, PortSignatureCache())
+
+    assert digest_first == digest_second
+    assert digest_first != digest_empty
+
+
+async def test_fifo_behind_link_gets_stable_digest(tmp_path: Path):
+    port = _make_port_dir(tmp_path, "port")
+    outside_fifo = tmp_path / "pipe"
+    os.mkfifo(outside_fifo)
+    (port / "link").symlink_to(outside_fifo)
+
+    async with asyncio.timeout(60):
+        digest_first = await scan_port_directory(port, PortSignatureCache())
+        digest_second = await scan_port_directory(port, PortSignatureCache())
+
+    assert digest_first == digest_second
+
+
+async def test_dangling_link_gets_stable_digest(tmp_path: Path):
+    port = _make_port_dir(tmp_path, "port")
+    (port / "f.bin").write_bytes(b"content")
+    (port / "link").symlink_to(tmp_path / "absent")
+
+    reference = _make_port_dir(tmp_path, "reference")
+    (reference / "f.bin").write_bytes(b"content")
+
+    digest_first = await scan_port_directory(port, PortSignatureCache())
+    digest_second = await scan_port_directory(port, PortSignatureCache())
+    digest_reference = await scan_port_directory(reference, PortSignatureCache())
+
+    assert digest_first == digest_second
+    assert digest_first != digest_reference
 
 
 def _make_deep_directory(base: Path, depth: int) -> Path:
@@ -600,115 +712,20 @@ def _make_deep_directory(base: Path, depth: int) -> Path:
 
 
 async def test_deeply_nested_tree_is_scanned_iteratively(tmp_path: Path):
-    first_leaf = _make_deep_directory(_make_port_dir(tmp_path, "first"), 600)
+    first_leaf = _make_deep_directory(_make_port_dir(tmp_path, "first"), _DEEP_TREE_DEPTH)
     (first_leaf / "f.bin").write_bytes(b"deep content")
-    second_leaf = _make_deep_directory(_make_port_dir(tmp_path, "second"), 600)
+    second_leaf = _make_deep_directory(_make_port_dir(tmp_path, "second"), _DEEP_TREE_DEPTH)
     (second_leaf / "f.bin").write_bytes(b"deep content")
 
-    signature_first = await scan_port_directory(tmp_path / "first", PortSignatureCache())
-    signature_second = await scan_port_directory(tmp_path / "second", PortSignatureCache())
+    digest_first = await scan_port_directory(tmp_path / "first", PortSignatureCache())
+    digest_second = await scan_port_directory(tmp_path / "second", PortSignatureCache())
 
-    assert signature_first.is_stable
-    assert signature_first.digest == signature_second.digest
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads chmod-000 files anyway")
-async def test_unreadable_file_yields_unstable_signature_without_digest(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
-    hidden = port / "f.bin"
-    hidden.write_bytes(b"content")
-    hidden.chmod(0)
-
-    try:
-        signature = await scan_port_directory(port, PortSignatureCache())
-    finally:
-        hidden.chmod(0o600)
-
-    empty_signature = await scan_port_directory(_make_port_dir(tmp_path, "empty"), PortSignatureCache())
-
-    assert not signature.is_stable
-    assert signature.digest is None
-    assert signature.digest != empty_signature.digest
-
-
-def _create_port_files(port: Path, count: int) -> None:
-    for index in range(count):
-        (port / f"f{index}.bin").write_bytes(b"x")
-
-
-def _unlink_port_files(port: Path, stop: threading.Event) -> None:
-    while not stop.is_set():
-        with os.scandir(port) as scan:
-            for entry in scan:
-                with contextlib.suppress(OSError):
-                    Path(entry.path).unlink()
-
-
-async def test_file_deleted_during_scan_yields_unstable_signature_without_digest(tmp_path: Path):
-    port = _make_port_dir(tmp_path, "port")
-
-    unstable_seen = False
-    for _ in range(10):
-        # Fresh files and a fresh thread per retry: a Thread starts only once
-        _create_port_files(port, 2000)
-        stop = threading.Event()
-        deleter = threading.Thread(target=_unlink_port_files, args=(port, stop))
-        deleter.start()
-        try:
-            signature = await scan_port_directory(port, PortSignatureCache())
-        finally:
-            stop.set()
-            deleter.join()
-        if not signature.is_stable:
-            unstable_seen = True
-            break
-
-    assert unstable_seen
-    assert signature.digest is None
-
-
-async def test_directory_with_only_special_file_yields_unstable_signature_without_digest(
-    tmp_path: Path,
-):
-    port = _make_port_dir(tmp_path, "port")
-    os.mkfifo(port / "pipe")
-
-    signature = await scan_port_directory(port, PortSignatureCache())
-
-    assert not signature.is_stable
-    assert signature.digest is None
-
-
-async def test_fifo_next_to_regular_file_yields_unstable_signature_without_digest(
-    tmp_path: Path,
-):
-    port = _make_port_dir(tmp_path, "port")
-    (port / "f.bin").write_bytes(b"content")
-    os.mkfifo(port / "pipe")
-
-    signature = await scan_port_directory(port, PortSignatureCache())
-
-    assert not signature.is_stable
-    assert signature.digest is None
-
-
-async def test_fifo_reached_through_link_yields_unstable_signature_without_digest(
-    tmp_path: Path,
-):
-    port = _make_port_dir(tmp_path, "port")
-    outside_fifo = tmp_path / "pipe"
-    os.mkfifo(outside_fifo)
-    (port / "link").symlink_to(outside_fifo)
-
-    signature = await scan_port_directory(port, PortSignatureCache())
-
-    assert not signature.is_stable
-    assert signature.digest is None
+    assert digest_first == digest_second
 
 
 async def test_scan_does_not_block_the_event_loop(tmp_path: Path):
     port = _make_port_dir(tmp_path, "port")
-    (port / "huge.bin").write_bytes(b"a" * (256 * 1024 * 1024))
+    (port / "huge.bin").write_bytes(b"a" * _HUGE_FILE_SIZE)
 
     ticks: list[int] = []
 
@@ -724,3 +741,15 @@ async def test_scan_does_not_block_the_event_loop(tmp_path: Path):
         await cancel_wait_task(beating, max_delay=1)
 
     assert len(ticks) >= 5
+
+
+async def test_overlapping_scans_of_one_cache_agree(tmp_path: Path):
+    port = _make_port_dir(tmp_path, "port")
+    (port / "a.bin").write_bytes(b"content a")
+    (port / "sub").mkdir()
+    (port / "sub" / "b.bin").write_bytes(b"content b")
+
+    cache = PortSignatureCache()
+    digests = await asyncio.gather(*(scan_port_directory(port, cache) for _ in range(12)))
+
+    assert len(set(digests)) == 1

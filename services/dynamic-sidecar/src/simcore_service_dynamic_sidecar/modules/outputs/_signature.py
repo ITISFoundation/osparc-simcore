@@ -6,7 +6,8 @@ root entries even though the archive excludes them.
 
 import asyncio
 import logging
-import os
+import secrets
+import stat
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -15,38 +16,36 @@ from typing import Annotated, Final
 import xxhash
 from annotated_types import doc
 from common_library.errors_classes import OsparcErrorMixin
+from pydantic import ByteSize
 
 _logger: Final[logging.Logger] = logging.getLogger(__name__)
 
-_HASH_CHUNK_SIZE: Final[Annotated[int, doc("bytes per file read while hashing")]] = 4 * 1024 * 1024
+_HASH_CHUNK_SIZE: Final[Annotated[ByteSize, doc("bytes per file read while hashing")]] = ByteSize(4 * 1024 * 1024)
 
 _KIND_FILE: Final[str] = "f"
-_KIND_EMPTY_DIR: Final[str] = "d"
-_ENTRY_SEPARATOR: Final[
-    Annotated[bytes, doc("null bytes cannot appear in names, so no entry serializes ambiguously")]
-] = b"\x00"
+_KIND_DIR: Final[str] = "d"
+_KIND_OTHER: Final[str] = "o"
+_ENTRY_SEPARATOR: Final[Annotated[bytes, doc("null bytes cannot appear in names, so entries never collide")]] = b"\x00"
 
 type _DirectoryIdentity = tuple[int, int]
+type _FileStat = tuple[int, int, int]
+# an entry is its sort key (relative path bytes) and the bytes it hashes as
+type _Entry = tuple[bytes, bytes]
+type _FileSnapshot = tuple[Path, Path, _FileStat]
+type _DirFrame = tuple[Path, Path, frozenset[_DirectoryIdentity]]
+type _ScannedFiles = dict[str, CachedFile]
 
 
 class PortDirectoryMissingError(OsparcErrorMixin, RuntimeError):
     code: str = "dynamic_sidecar.outputs_signature.port_directory_missing"  # type: ignore[assignment]
-    msg_template: str = "Port directory {directory} does not exist or is not a directory"
+    msg_template: str = "Port directory '{directory}' does not exist or is not a directory"
 
     directory: Path
 
 
 class ScanMode(StrEnum):
-    NORMAL = "normal"
-    FULL = "full"
-
-
-@dataclass(frozen=True, slots=True)
-class PortSignature:
-    """Digest of the port content; an unstable scan carries no digest to compare"""
-
-    digest: str | None
-    is_stable: bool
+    USE_CACHE = "use_cache"
+    NO_CACHE = "no_cache"
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,186 +63,123 @@ class PortSignatureCache:
     files: dict[str, CachedFile] = field(default_factory=dict)
 
 
-def _file_content_digest(path: Path) -> str:
+def _entry(kind: str, rel_path: Path, digest: str) -> _Entry:
+    payload = _ENTRY_SEPARATOR.join((kind.encode(), bytes(rel_path), digest.encode(), b""))
+    return bytes(rel_path), payload
+
+
+def _file_entry(snapshot: _FileSnapshot, cache: PortSignatureCache, mode: ScanMode, scanned: _ScannedFiles) -> _Entry:
+    rel_path, path, file_stat = snapshot
+    key = str(rel_path)
+    cached = None if mode is ScanMode.NO_CACHE else cache.files.get(key)
+    if cached is not None and (cached.size, cached.mtime_ns, cached.ctime_ns) == file_stat:
+        scanned[key] = cached
+        return _entry(_KIND_FILE, rel_path, cached.digest)
     hasher = xxhash.xxh3_128()
-    with path.open("rb") as file:
-        while chunk := file.read(_HASH_CHUNK_SIZE):
-            hasher.update(chunk)
+    try:
+        # a file swapped for a FIFO between stat() and open() blocks this read; O_NONBLOCK is deliberately not used
+        with path.open("rb") as file:
+            while chunk := file.read(_HASH_CHUNK_SIZE):
+                hasher.update(chunk)
+    except OSError:
+        # a fresh digest each scan makes the port upload its data again
+        _logger.warning("Failed hashing file: %s", path, exc_info=True)
+        return _entry(_KIND_FILE, rel_path, secrets.token_hex(16))
+    digest = hasher.hexdigest()
+    scanned[key] = CachedFile(*file_stat, digest=digest)
+    return _entry(_KIND_FILE, rel_path, digest)
+
+
+def _snapshot_child(
+    child: Path,
+    rel_path: Path,
+    ancestor_ids: frozenset[_DirectoryIdentity],
+    stack: list[_DirFrame],
+    snapshots: list[_FileSnapshot],
+) -> _Entry | None:
+    try:
+        # one stat follows links, classifies and supplies the cache validity stat
+        stat_result = child.stat()
+    except FileNotFoundError:
+        # FileNotFoundError means a dangling link or an entry removed after listing
+        return _entry(_KIND_OTHER, rel_path, xxhash.xxh3_128(bytes(rel_path)).hexdigest())
+    except OSError:
+        # Path.is_dir() and Path.is_file() would return False here
+        _logger.warning("Failed stating entry: %s", child, exc_info=True)
+        return _entry(_KIND_OTHER, rel_path, secrets.token_hex(16))
+    if stat.S_ISDIR(stat_result.st_mode):
+        identity = (stat_result.st_dev, stat_result.st_ino)
+        # a link onto an ancestor directory only counts as a child
+        if identity not in ancestor_ids:
+            stack.append((child, rel_path, ancestor_ids | {identity}))
+        return None
+    if stat.S_ISREG(stat_result.st_mode):
+        file_stat = (stat_result.st_size, stat_result.st_mtime_ns, stat_result.st_ctime_ns)
+        snapshots.append((rel_path, child, file_stat))
+        return None
+    # a FIFO, socket or device is never opened
+    return _entry(_KIND_OTHER, rel_path, xxhash.xxh3_128(bytes(rel_path)).hexdigest())
+
+
+def _snapshot(root: Path) -> tuple[list[_Entry], list[_FileSnapshot]]:
+    entries: list[_Entry] = []
+    snapshots: list[_FileSnapshot] = []
+    try:
+        root_stat = root.stat()
+        ancestor_ids: frozenset[_DirectoryIdentity] = frozenset({(root_stat.st_dev, root_stat.st_ino)})
+    except (FileNotFoundError, NotADirectoryError) as error:
+        raise PortDirectoryMissingError(directory=root) from error
+    except OSError:
+        _logger.warning("Failed stating port directory: %s", root, exc_info=True)
+        ancestor_ids = frozenset()
+    stack: list[_DirFrame] = [(root, Path(), ancestor_ids)]
+    while stack:
+        path, rel_dir, frame_ancestors = stack.pop()
+        is_root = rel_dir == Path()
+        try:
+            # bytes order keeps non-UTF-8 names byte-exact and locale-independent
+            children = sorted(path.iterdir(), key=bytes)
+        except OSError as error:
+            if is_root and isinstance(error, FileNotFoundError | NotADirectoryError):
+                raise PortDirectoryMissingError(directory=root) from error
+            _logger.warning("Failed listing directory: %s", path, exc_info=True)
+            entries.append(_entry(_KIND_DIR, rel_dir, secrets.token_hex(16)))
+            continue
+        for child in children:
+            entry = _snapshot_child(child, rel_dir / child.name, frame_ancestors, stack, snapshots)
+            if entry is not None:
+                entries.append(entry)
+        if not is_root and not children:
+            entries.append(_entry(_KIND_DIR, rel_dir, ""))
+    return entries, snapshots
+
+
+def _scan_directory(port_directory: Path, cache: PortSignatureCache, mode: ScanMode) -> str:
+    entries, snapshots = _snapshot(port_directory)
+    scanned: _ScannedFiles = {}
+    entries.extend(_file_entry(snapshot, cache, mode, scanned) for snapshot in snapshots)
+    cache.files = scanned
+    hasher = xxhash.xxh3_128()
+    # entries hash in byte order of their relative paths
+    for _, payload in sorted(entries):
+        hasher.update(payload)
     return hasher.hexdigest()
-
-
-def _directory_identity(stat_result: os.stat_result) -> _DirectoryIdentity:
-    return (stat_result.st_dev, stat_result.st_ino)
-
-
-def _same_stat(first: os.stat_result, second: os.stat_result) -> bool:
-    return (first.st_ino, first.st_size, first.st_mtime_ns, first.st_ctime_ns) == (
-        second.st_ino,
-        second.st_size,
-        second.st_mtime_ns,
-        second.st_ctime_ns,
-    )
-
-
-def _matches_cache(before: os.stat_result, cached: CachedFile) -> bool:
-    return (before.st_size, before.st_mtime_ns, before.st_ctime_ns) == (
-        cached.size,
-        cached.mtime_ns,
-        cached.ctime_ns,
-    )
-
-
-@dataclass(slots=True)
-class _DirFrame:
-    dir_path: str
-    rel_prefix: str
-    marker_rel_path: str | None
-    ancestor_ids: frozenset[_DirectoryIdentity]
-    has_entries: bool = False
-
-
-@dataclass(slots=True)
-class _ScanState:
-    cache: PortSignatureCache
-    mode: ScanMode
-    entries: list[tuple[str, str, str]] = field(default_factory=list)
-    scanned_files: dict[str, CachedFile] = field(default_factory=dict)
-    stable: bool = True
-
-    def process_file(self, entry: os.DirEntry[str], rel_path: str) -> None:
-        try:
-            # entry.stat follows links, so the cache validity checks the target's stat
-            before = entry.stat()
-            cached = None if self.mode is ScanMode.FULL else self.cache.files.get(rel_path)
-            if cached is not None and _matches_cache(before, cached):
-                digest = cached.digest
-            else:
-                file_path = Path(entry.path)
-                digest = _file_content_digest(file_path)
-                # DirEntry.stat caches, so the after stat needs a fresh Path.stat
-                if not _same_stat(before, file_path.stat()):
-                    _logger.warning("File changed while hashing: %s", entry.path)
-                    self.stable = False
-                    return
-        except OSError:
-            _logger.warning("Failed hashing file: %s", entry.path, exc_info=True)
-            self.stable = False
-            return
-        self.scanned_files[rel_path] = CachedFile(
-            size=before.st_size,
-            mtime_ns=before.st_mtime_ns,
-            ctime_ns=before.st_ctime_ns,
-            digest=digest,
-        )
-        self.entries.append((_KIND_FILE, rel_path, digest))
-
-    @staticmethod
-    def push_directory(
-        entry: os.DirEntry[str],
-        rel_path: str,
-        frame: _DirFrame,
-        stack: list[_DirFrame],
-    ) -> None:
-        identity = _directory_identity(entry.stat())
-        if identity in frame.ancestor_ids:
-            # a link back onto the ancestor chain would make the walk loop
-            return
-        stack.append(
-            _DirFrame(
-                dir_path=os.path.realpath(entry.path),
-                rel_prefix=f"{rel_path}/",
-                marker_rel_path=rel_path,
-                ancestor_ids=frame.ancestor_ids | {identity},
-            ),
-        )
-
-    def process_entry(
-        self,
-        entry: os.DirEntry[str],
-        rel_path: str,
-        frame: _DirFrame,
-        stack: list[_DirFrame],
-    ) -> None:
-        try:
-            if entry.is_dir():
-                frame.has_entries = True
-                self.push_directory(entry, rel_path, frame, stack)
-            elif entry.is_file():
-                frame.has_entries = True
-                self.process_file(entry, rel_path)
-            elif entry.is_symlink():
-                # is_dir and is_file follow links, so this link reaches no hashable content
-                _logger.warning("Link does not reach a file or directory: %s", entry.path)
-                self.stable = False
-            else:
-                # the platform archiver blocks forever on a FIFO, so this port cannot be archived
-                _logger.warning("Special file in port directory: %s", entry.path)
-                self.stable = False
-        except OSError:
-            _logger.warning("Failed reading entry: %s", entry.path, exc_info=True)
-            self.stable = False
-
-    def walk(self, root_path: str) -> None:
-        """Scan the tree with an explicit stack, so depth is not bounded by the recursion limit"""
-        stack: list[_DirFrame] = [
-            _DirFrame(
-                dir_path=root_path,
-                rel_prefix="",
-                marker_rel_path=None,
-                ancestor_ids=frozenset({_directory_identity(Path(root_path).stat())}),
-            )
-        ]
-        while stack:
-            frame = stack.pop()
-            try:
-                with os.scandir(frame.dir_path) as scan:
-                    # sorted: the path that hashes a shared directory must not depend on scan order
-                    for entry in sorted(scan, key=lambda entry: entry.name):
-                        self.process_entry(entry, f"{frame.rel_prefix}{entry.name}", frame, stack)
-            except OSError:
-                _logger.warning("Failed scanning directory: %s", frame.dir_path, exc_info=True)
-                self.stable = False
-            if frame.marker_rel_path is not None and not frame.has_entries:
-                self.entries.append((_KIND_EMPTY_DIR, frame.marker_rel_path, ""))
-
-
-def _scan_directory(port_directory: Path, cache: PortSignatureCache, mode: ScanMode) -> PortSignature:
-    if not port_directory.is_dir():
-        raise PortDirectoryMissingError(directory=port_directory)
-
-    scan = _ScanState(cache=cache, mode=mode)
-    scan.walk(str(port_directory))
-
-    hasher = xxhash.xxh3_128()
-    for kind, rel_path, value in sorted(scan.entries, key=lambda e: (e[1], e[0], e[2])):
-        # os.fsencode keeps non-UTF-8 names byte-exact
-        hasher.update(kind.encode())
-        hasher.update(_ENTRY_SEPARATOR)
-        hasher.update(os.fsencode(rel_path))
-        hasher.update(_ENTRY_SEPARATOR)
-        hasher.update(os.fsencode(value))
-        hasher.update(_ENTRY_SEPARATOR)
-
-    signature = PortSignature(
-        digest=hasher.hexdigest() if scan.stable else None,
-        is_stable=scan.stable,
-    )
-    if scan.stable:
-        cache.files = scan.scanned_files
-    return signature
 
 
 async def scan_port_directory(
     port_directory: Path,
     cache: PortSignatureCache,
     *,
-    mode: ScanMode = ScanMode.NORMAL,
-) -> PortSignature:
-    """Scan a port directory off the event loop
+    mode: ScanMode = ScanMode.USE_CACHE,
+) -> str:
+    """Return the digest of the port content, off the event loop
 
-    NORMAL mode reuses a cached file hash when size, mtime and ctime are
-    unchanged; FULL mode re-hashes every file. A stable scan replaces the
-    cache and an unstable one carries no digest. A missing port directory
-    raises PortDirectoryMissingError.
+    USE_CACHE mode reuses a cached file hash when size, mtime and ctime are
+    unchanged; NO_CACHE mode re-hashes every file. The scan replaces the cache
+    with the file hashes it used. An entry that cannot be read contributes a
+    fresh random digest, so its port is uploaded again.
+
+    Raises:
+        PortDirectoryMissingError: if the port directory does not exist or is not a directory
     """
     return await asyncio.to_thread(_scan_directory, port_directory, cache, mode)
