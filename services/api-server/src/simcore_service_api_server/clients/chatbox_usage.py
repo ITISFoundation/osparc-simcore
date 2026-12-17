@@ -108,6 +108,8 @@ class UsageStats(NamedTuple):
 
     The field names ARE the Redis hash field names (asserted below), USD for the money
     fields and a request count for ``requests``.
+
+    See GLOSSARY.md § Chatbox Usage Limits.
     """
 
     spend: float = 0.0  # settled Spend
@@ -137,7 +139,10 @@ def _budget_hard_stop_hit(global_stats: UsageStats, settings: ChatboxUsageLimits
 
 @dataclass(frozen=True, kw_only=True)
 class UsageRecord:
-    """OpenAI-style token usage of one completion (see GLOSSARY.md § Spend)."""
+    """OpenAI-style token usage of one completion.
+
+    See GLOSSARY.md § Chatbox Usage Limits for Spend, its normalized USD cost.
+    """
 
     total_tokens: int
     prompt_tokens: int | None = None
@@ -153,7 +158,10 @@ class UsageRecord:
 
 @dataclass(frozen=True, kw_only=True)
 class Reservation:
-    """A provisional Spend placed against the Window Quota."""
+    """A provisional Spend placed against the Window Quota.
+
+    See GLOSSARY.md § Chatbox Usage Limits.
+    """
 
     user_id: UserID
     product_name: ProductName
@@ -195,6 +203,8 @@ class ChatboxUsageLedger:
 
     Both request paths (direct streaming and Celery-worker completions) enforce against
     the same Redis instance.
+
+    See GLOSSARY.md § Chatbox Usage Limits.
     """
 
     _client: RedisClientSDK

@@ -47,6 +47,11 @@ class Participant(BaseModel):
 
 
 class Message(Participant):
+    """One entry in a conversation: what was said, by whom.
+
+    See GLOSSARY.md § Chatbot Support Conversation.
+    """
+
     content: Annotated[str, Field(description="Content of the message")]
 
 

@@ -60,6 +60,10 @@ that file type or service over a general rule.
 
 ### Documentation
 
+- `GLOSSARY.md` (repo root) is the domain glossary: terms, their definitions,
+  and the synonyms to avoid, grouped by area. Name things with its vocabulary,
+  and add a term there when you resolve one. Definitions only, no
+  implementation details.
 - Prefer clear code over comments that repeat it. Write comments in plain,
   specific language about intent, constraints, or non-obvious behavior. Omit
   boilerplate, decorative headings, and step-by-step narration.
