@@ -7,14 +7,18 @@ group the terms by the area they belong to.
 ## Language
 
 **Chatbox**:
-The external vendor AI service that produces model completions. The api-server
-and the web-server's support chatbot each consume it through an
-OpenAI-compatible endpoint.
-_Avoid_: Chatbot — that names the web-server module, not the service
+The external vendor AI service that produces model completions. Callers reach
+it through an OpenAI-compatible endpoint.
+_Avoid_: Chatbot — that names a caller, not Chatbox
+
+**Chatbot**:
+The support-facing software that talks to the **Chatbox** on behalf of a
+**Customer**.
+_Avoid_: Chatbox — that names the vendor service, not this software
 
 ## Chatbot Support Conversation
 
-The support conversation the web-server runs with the Chatbox: which
+The support conversation a **Chatbot** runs with the **Chatbox**: which
 **Participant** said what, and how that reaches the model.
 
 **Conversation**:
@@ -66,7 +70,7 @@ _Avoid_: Round, exchange
 
 ## Chatbox Usage Limits
 
-The limits the api-server puts on Chatbox completions: requests per minute,
+The limits the platform puts on **Chatbox** completions: requests per minute,
 Spend per window, cumulative Spend per holder, and the organization's total
 budget with the vendor.
 
