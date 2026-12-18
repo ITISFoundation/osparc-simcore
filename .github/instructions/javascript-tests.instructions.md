@@ -1,5 +1,5 @@
 ---
-description: "Use when writing or reviewing Node.js tests for the Qooxdoo client. Covers test titles, assertions, and regression cases."
+description: "Use when writing or reviewing JavaScript tests for the Qooxdoo client. Covers test titles, assertions, and regression cases."
 applyTo: "services/static-webserver/client/tests/**/*.test.cjs"
 ---
 
