@@ -16,11 +16,8 @@ that file type or service over a general rule.
 - Change generated, vendored, or lock files only when the task requires it.
   Use the generation command documented in the file's header or the owning
   package or service's `README.md`.
-- Do not add real secrets or credentials, including tokens and private keys,
-  production endpoints, or environment-specific configuration to tracked files,
-  fixtures, logs, or user-visible errors. Test fixtures may contain clearly
-  synthetic credentials or credentials generated only for disposable local
-  test resources. Never copy credentials from real environments into tests.
+- Do not add real secrets or credentials to tracked files; see
+  [Code Conventions](.github/instructions/coding-conventions.instructions.md#secrets-in-code).
 
 ### Configuration
 
@@ -73,12 +70,6 @@ that file type or service over a general rule.
 - [`GLOSSARY.md`](GLOSSARY.md) (repo root) is the domain glossary: terms, their
   definitions, and the synonyms to avoid, grouped by area. Definitions only, no
   implementation details.
-- Prefer clear code over comments that repeat it. Write comments in plain,
-  specific language about intent, constraints, or non-obvious behavior. Omit
-  boilerplate, decorative headings, and step-by-step narration.
-- Unslop every comment you add or touch before committing, per
-  [`unslop`](.github/skills/unslop/SKILL.md): facts only, no evaluative adjectives,
-  no narration, and no fact repeated between a header and an inline comment.
 - Update docs when a change affects public APIs, configuration, developer
   workflows, deployment, or user-visible behavior.
 - Keep docs concise. Link to existing explanations rather than copying them.
@@ -113,10 +104,12 @@ that file type or service over a general rule.
 Detailed rules live in `.github/instructions/`, matched to files by `applyTo`
 globs. Read every file whose `applyTo` pattern matches what you are editing:
 
+- [Code conventions](.github/instructions/coding-conventions.instructions.md)
+  (any language)
 - [Python instructions](.github/instructions/python.instructions.md)
 - [Python test instructions](.github/instructions/python-tests.instructions.md)
-- [aiohttp instructions](.github/instructions/aiohttp.instructions.md)
-- [Frontend Node tests](.github/instructions/frontend-tests.instructions.md)
+- [aiohttp instructions](.github/instructions/python-aiohttp.instructions.md)
+- [Frontend Node tests](.github/instructions/node-tests.instructions.md)
 - [Web-server instructions](.github/instructions/services-webserver.instructions.md)
 - [Web-server OpenAPI spec stubs](.github/instructions/web-server-openapi.instructions.md)
 - [Requirements file conventions](.github/instructions/requirements.instructions.md)
