@@ -175,7 +175,7 @@ def _configure_plugins(
     from ..modules.long_running_tasks import configure_long_running_tasks
     from ..modules.mounted_fs import configure_mounted_fs
     from ..modules.notifications import configure_notifications
-    from ..modules.outputs import configure_outputs
+    from ..modules.outputs import configure_outputs_mirror
     from ..modules.prometheus_metrics import configure_prometheus_metrics
     from ..modules.r_clone_mount_manager import configure_r_clone_mount_manager
     from ..modules.resource_tracking import configure_resource_tracking
@@ -209,7 +209,7 @@ def _configure_plugins(
     configure_system_monitor(app, app_lifespan)
     configure_inputs_pulling(app_lifespan)
     configure_input_permissions(app_lifespan)
-    configure_outputs(app_lifespan)
+    configure_outputs_mirror(app_lifespan)
     configure_long_running_tasks(app, app_lifespan)
     configure_attribute_monitor(app_lifespan)
     configure_user_services_preferences(app_lifespan)
