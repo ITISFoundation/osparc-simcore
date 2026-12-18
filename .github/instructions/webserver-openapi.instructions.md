@@ -1,4 +1,5 @@
 ---
+description: "Use when editing api/specs/web-server: FastAPI route stubs that generate openapi.json and are not the runtime implementation."
 applyTo: 'api/specs/web-server/**'
 ---
 

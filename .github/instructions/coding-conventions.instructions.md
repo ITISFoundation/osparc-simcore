@@ -1,8 +1,9 @@
 ---
+description: "Use when editing any code file, for language-independent rules on naming, comments and documentation, and secrets. Complements the per-language instructions."
 applyTo: "**/*.py,**/*.pyi,**/*.js,**/*.cjs,**/*.mjs,**/*.jsx,**/*.ts,**/*.tsx,**/*.json5,**/*.sql,**/*.html,**/*.css,**/*.sh,**/*.bash,**/*.go,**/*.rs,**/Dockerfile,**/Makefile,**/*.mk"
 ---
 
-# Code Conventions
+# Coding conventions
 
 Language-independent rules for code files. Follow them together with the
 per-language instructions; where those add language-specific detail, follow both:

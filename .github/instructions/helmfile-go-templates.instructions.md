@@ -1,4 +1,5 @@
 ---
+description: "Use when editing *.yaml.gotmpl or *.yml.gotmpl: reusing values with Go template variables instead of YAML anchors, referring to the environment, and formatting."
 applyTo: '**/*.yaml.gotmpl,**/*.yml.gotmpl'
 ---
 

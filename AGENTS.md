@@ -17,7 +17,7 @@ that file type or service over a general rule.
   Use the generation command documented in the file's header or the owning
   package or service's `README.md`.
 - Do not add real secrets or credentials to tracked files; see
-  [Code Conventions](.github/instructions/coding-conventions.instructions.md#secrets-in-code).
+  [Coding conventions](.github/instructions/coding-conventions.instructions.md#secrets-in-code).
 
 ### Configuration
 
@@ -104,14 +104,14 @@ that file type or service over a general rule.
 Detailed rules live in `.github/instructions/`, matched to files by `applyTo`
 globs. Read every file whose `applyTo` pattern matches what you are editing:
 
-- [Code conventions](.github/instructions/coding-conventions.instructions.md)
+- [Coding conventions](.github/instructions/coding-conventions.instructions.md)
   (any language)
 - [Python instructions](.github/instructions/python.instructions.md)
 - [Python test instructions](.github/instructions/python-tests.instructions.md)
 - [aiohttp instructions](.github/instructions/python-aiohttp.instructions.md)
 - [Frontend JavaScript tests](.github/instructions/javascript-tests.instructions.md)
-- [Web-server instructions](.github/instructions/services-webserver.instructions.md)
-- [Web-server OpenAPI spec stubs](.github/instructions/services-webserver-openapi.instructions.md)
+- [Web-server instructions](.github/instructions/webserver.instructions.md)
+- [Web-server OpenAPI spec stubs](.github/instructions/webserver-openapi.instructions.md)
 - [Requirements file conventions](.github/instructions/python-requirements.instructions.md)
 - [Makefile authoring conventions](.github/instructions/makefiles.instructions.md)
 - [GitHub workflow instructions](.github/instructions/github-workflows.instructions.md)

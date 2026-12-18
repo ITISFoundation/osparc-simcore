@@ -1,4 +1,5 @@
 ---
+description: "Use when changing aiohttp code in the web server or in packages/service-library: typed web.AppKey storage and the related aiohttp patterns."
 applyTo: '**/packages/service-library/**/*.py,**/services/web/server/**/*.py'
 ---
 

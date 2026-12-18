@@ -1,4 +1,5 @@
 ---
+description: "Use when editing Python: tooling, typing, documentation, imports and logging, retries, and Pydantic conventions for the version in .python-version."
 applyTo: "**/*.py"
 ---
 

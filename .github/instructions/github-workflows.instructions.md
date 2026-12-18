@@ -1,4 +1,5 @@
 ---
+description: "Use when adding or changing files under .github/workflows: workflow naming, the trigger and event-policy coupling, and related CI requirements."
 applyTo: '.github/workflows/**'
 ---
 
