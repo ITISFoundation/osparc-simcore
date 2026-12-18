@@ -1,6 +1,6 @@
 ---
 description: "Use when editing charts/simcore-service: keep templates, values.yaml and values.schema.json in step, and run the helm unittest and lint targets."
-applyTo: 'charts/simcore-service/**'
+applyTo: "charts/simcore-service/**"
 ---
 
 # Simcore chart instructions

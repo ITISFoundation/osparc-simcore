@@ -1,6 +1,6 @@
 ---
 description: "Use when editing the web server service in services/web/server: database access layering and validated identifiers."
-applyTo: '**/services/web/server/**/*.py'
+applyTo: "**/services/web/server/**/*.py"
 ---
 
 # Web-server instructions

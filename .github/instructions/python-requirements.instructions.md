@@ -1,6 +1,6 @@
 ---
 description: "Use when editing *.in or *.txt files under a requirements/ directory: entry ordering, pinning, and the dependency-update workflow."
-applyTo: '**/requirements/**'
+applyTo: "**/requirements/**"
 ---
 
 # Requirements file conventions

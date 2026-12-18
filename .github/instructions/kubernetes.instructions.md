@@ -1,6 +1,6 @@
 ---
 description: "Use when editing k8s/, services/helmfile*, or service helm-values templates: cluster layout, release values, environment variables, and validation commands."
-applyTo: 'k8s/**,services/helmfile*,services/**/helm-values*.yaml.gotmpl,services/**/helm-values*.yml.gotmpl'
+applyTo: "k8s/**,services/helmfile*,services/**/helm-values*.yaml.gotmpl,services/**/helm-values*.yml.gotmpl"
 ---
 
 # Kubernetes instructions
