@@ -104,6 +104,11 @@ that file type or service over a general rule.
 Detailed rules live in `.github/instructions/`, matched to files by `applyTo`
 globs. Read every file whose `applyTo` pattern matches what you are editing:
 
+Name a new file `<family>[-<narrowing>].instructions.md`. The family is one
+language or one subsystem, never both stacked. Each extra level must narrow the
+level to its left. Keep a family with one member unprefixed. Give every file a
+frontmatter `description` that says when to read it.
+
 - [Coding conventions](.github/instructions/coding-conventions.instructions.md)
   (any language)
 - [Python instructions](.github/instructions/python.instructions.md)
