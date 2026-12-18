@@ -50,19 +50,15 @@ def test_dynamic_proxy_spec_does_not_forward_session_cookie_to_user_service(
 
     labels = spec["labels"]
     forward_auth = f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-auth.forwardauth."
+    # an added authResponseHeaders label would re-inject the auth response onto the forwarded request
     assert {k for k in labels if k.startswith(forward_auth)} == {
-        # Traefik must only authenticate against the web-server, never copy its
-        # auth response (which may carry the session cookie) onto the request
-        # forwarded to the user service
         f"{forward_auth}address",
         f"{forward_auth}trustForwardHeader",
     }
     assert labels[f"{forward_auth}address"] == f"{settings.WEBSERVER_AUTH_SETTINGS.api_base_url}/auth:check"
 
-    # the auth middleware must remain attached to the router, else authentication is off
+    # without the -auth middleware on the router, authentication is silently off
     router_middlewares = labels[f"traefik.http.routers.{scheduler_data.proxy_service_name}.middlewares"].split(",")
     assert f"{scheduler_data.proxy_service_name}-auth" in router_middlewares
 
-    # the session cookie identifies the user on the platform and must not reach
-    # any label consumed by Traefik when proxying to the user service
     assert not any(DEFAULT_SESSION_COOKIE_NAME in value for value in labels.values())

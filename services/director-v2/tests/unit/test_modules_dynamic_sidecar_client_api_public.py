@@ -402,7 +402,6 @@ _SESSION_COOKIE: Final[str] = f'{DEFAULT_SESSION_COOKIE_NAME}="gAAAAABn-fake_ses
         pytest.param(f"_xsrf=2|abc; {_SESSION_COOKIE}; theme=dark", "_xsrf=2|abc; theme=dark", id="in-between"),
         pytest.param(f"_xsrf=2|abc; theme=dark; {_SESSION_COOKIE}", "_xsrf=2|abc; theme=dark", id="last"),
         pytest.param(f"{_SESSION_COOKIE}; {_SESSION_COOKIE};{_SESSION_COOKIE}; a=1", "a=1", id="repeated"),
-        # a `,` separates pairs when a client sends duplicate Cookie headers over HTTP/2 and Go joins them
         pytest.param(f"theme=a, {_SESSION_COOKIE}", "theme=a", id="comma-last"),
         pytest.param(f"{_SESSION_COOKIE}, theme=a", "theme=a", id="comma-first"),
         pytest.param(f"theme=a, {_SESSION_COOKIE}; c=1", "theme=a; c=1", id="comma-then-semicolon"),

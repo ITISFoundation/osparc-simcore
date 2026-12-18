@@ -56,12 +56,9 @@ _REMOVE_SESSION_COOKIE_REPLACEMENTS: Final[
         doc("applied by Caddy to the Cookie request header in order; patterns are Go RE2"),
     ]
 ] = [
-    # drops every session cookie pair, at any position, together with the `;` or `,` that precedes it;
-    # `,` shows up when a client sends duplicate `Cookie` headers over HTTP/2, which Go joins with ", "
+    # `,` separates cookie pairs when Go joins duplicate `Cookie` headers over HTTP/2
     {"search_regexp": rf"(^|[;,])\s*{re.escape(DEFAULT_SESSION_COOKIE_NAME)}=[^;,]*", "replace": ""},
-    # drops the separator that stays at the start of the header when the session cookie was the first one
     {"search_regexp": r"^[\s]*[;,]\s*", "replace": ""},
-    # drops the separator that stays at the end of the header when the session cookie was the last one
     {"search_regexp": r"[,;]\s*$", "replace": ""},
 ]
 
@@ -485,9 +482,9 @@ def _get_proxy_configuration(entrypoint_container_name: str, service_port: PortI
                                 "handle": [
                                     {
                                         "handler": "reverse_proxy",
-                                        # NOTE: the session cookie is valid for all subdomains, because the
-                                        # auth middleware in front of this proxy has to read it. It authenticates
-                                        # the user on the platform and MUST NOT be passed on to the user service.
+                                        # the session cookie is scoped to all subdomains, so it arrives here for the
+                                        # auth middleware in front of this proxy to authenticate the user; the user
+                                        # service must not receive it
                                         "headers": {
                                             "request": {"replace": {"Cookie": _REMOVE_SESSION_COOKIE_REPLACEMENTS}}
                                         },
