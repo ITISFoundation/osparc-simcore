@@ -54,12 +54,11 @@ Content-Type: text/x-shellscript-per-boot; charset="us-ascii"
 
 
 async def ec2_instance_data_from_aws_instance(
-    ec2_client: "SimcoreEC2API",
+    ec2_client: SimcoreEC2API,
     instance: InstanceTypeDef,
 ) -> EC2InstanceData:
     assert "LaunchTime" in instance  # nosec
     assert "InstanceId" in instance  # nosec
-    assert "PrivateDnsName" in instance  # nosec
     assert "InstanceType" in instance  # nosec
     assert "State" in instance  # nosec
     assert "Name" in instance["State"]  # nosec
@@ -69,17 +68,23 @@ async def ec2_instance_data_from_aws_instance(
     return EC2InstanceData(
         launch_time=instance["LaunchTime"],
         id=instance["InstanceId"],
-        aws_private_dns=instance["PrivateDnsName"],
+        aws_private_dns=instance.get("PrivateDnsName", None),
         aws_public_ip=instance.get("PublicIpAddress", None),
         type=instance["InstanceType"],
         state=instance["State"]["Name"],
         resources=ec2_instance_types[0].resources,
-        tags=cast(EC2Tags, {tag["Key"]: tag["Value"] for tag in instance["Tags"]}),
+        tags=cast(
+            EC2Tags,
+            {
+                tag["Key"]: tag["Value"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
+                for tag in instance["Tags"]
+            },
+        ),
     )
 
 
 async def check_max_number_of_instances_not_exceeded(
-    ec2_client: "SimcoreEC2API",
+    ec2_client: SimcoreEC2API,
     instance_config: EC2InstanceConfig,
     *,
     required_number_instances: int,

@@ -371,7 +371,7 @@ def node_host_name_from_ec2_private_dns(
     Raises:
         Ec2InvalidDnsNameError: if the dns name does not follow the expected pattern
     """
-    if match := re.match(_EC2_INTERNAL_DNS_RE, ec2_instance_data.aws_private_dns):
+    if match := re.match(_EC2_INTERNAL_DNS_RE, ec2_instance_data.aws_private_dns or ""):
         host_name: str = match.group("host_name")
         return host_name
     raise Ec2InvalidDnsNameError(aws_private_dns_name=ec2_instance_data.aws_private_dns)

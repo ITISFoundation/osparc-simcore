@@ -1,4 +1,6 @@
 import datetime
+import logging
+from typing import Final
 
 from aws_library.ec2 import EC2InstanceData
 from aws_library.ec2._errors import EC2InstanceNotFoundError
@@ -7,6 +9,7 @@ from models_library.api_schemas_clusters_keeper.clusters import OnDemandCluster
 from models_library.products import ProductName
 from models_library.users import UserID
 from models_library.wallets import WalletID
+from pydantic import AnyUrl
 from servicelib.rabbitmq import RPCRouter
 from servicelib.redis import RedisClientSDK, exclusive
 
@@ -16,6 +19,8 @@ from ..modules.dask import ping_scheduler
 from ..modules.redis import get_redis_client
 from ..utils.clusters import create_cluster_from_ec2_instance
 from ..utils.dask import get_scheduler_auth, get_scheduler_url
+
+_logger: Final[logging.Logger] = logging.getLogger(__name__)
 
 router = RPCRouter()
 
@@ -74,8 +79,12 @@ async def get_or_create_cluster(
         assert len(new_ec2_instances) == 1  # nosec
         ec2_instance = new_ec2_instances[0]
 
+    cluster_endpoint: AnyUrl | None = get_scheduler_url(ec2_instance) if ec2_instance.is_reachable else None
+
     dask_scheduler_ready = bool(
-        ec2_instance.state == "running" and await ping_scheduler(get_scheduler_url(ec2_instance), cluster_auth)
+        ec2_instance.state == "running"
+        and cluster_endpoint is not None
+        and await ping_scheduler(cluster_endpoint, cluster_auth)
     )
     if dask_scheduler_ready:
         await clusters.cluster_heartbeat(app, user_id=user_id, wallet_id=wallet_id)
@@ -87,6 +96,7 @@ async def get_or_create_cluster(
         ec2_instance,
         user_id,
         wallet_id,
+        endpoint=cluster_endpoint,
         dask_scheduler_ready=dask_scheduler_ready,
         cluster_auth=cluster_auth,
         max_cluster_start_time=app_settings.CLUSTERS_KEEPER_PRIMARY_EC2_INSTANCES.PRIMARY_EC2_INSTANCES_MAX_START_TIME,

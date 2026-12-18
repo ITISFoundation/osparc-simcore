@@ -24,7 +24,9 @@ from models_library.clusters import (
     NoAuthentication,
     TLSAuthentication,
 )
-from pydantic import ByteSize, TypeAdapter
+from models_library.users import UserID
+from models_library.wallets import WalletID
+from pydantic import AnyUrl, ByteSize, TypeAdapter
 from pytest_simcore.helpers.monkeypatch_envs import EnvVarsDict, setenvs_from_dict
 from settings_library.rabbit import RabbitSettings
 from simcore_service_clusters_keeper.core.settings import ApplicationSettings
@@ -347,10 +349,12 @@ def test_create_cluster_from_ec2_instance(
     authentication: ClusterAuthentication,
 ):
     instance_data = fake_ec2_instance_data(state=ec2_state)
+    endpoint = AnyUrl(f"tls://{instance_data.aws_private_dns}:8786")
     cluster_instance = create_cluster_from_ec2_instance(
         instance_data,
-        faker.pyint(),
-        faker.pyint(),
+        UserID(faker.pyint()),
+        WalletID(faker.pyint()),
+        endpoint=endpoint,
         dask_scheduler_ready=faker.pybool(),
         cluster_auth=authentication,
         max_cluster_start_time=faker.time_delta(),
@@ -358,3 +362,34 @@ def test_create_cluster_from_ec2_instance(
     assert cluster_instance
     assert cluster_instance.state is expected_cluster_state
     assert cluster_instance.authentication == authentication
+    assert cluster_instance.endpoint == endpoint
+
+
+@pytest.mark.parametrize(
+    "ec2_state, expected_cluster_state",
+    [
+        ("pending", ClusterState.STARTED),
+        # transient state: AWS can keep an instance without a private DNS name even after it booted
+        ("running", ClusterState.RUNNING),
+    ],
+)
+def test_create_cluster_from_ec2_instance_without_endpoint(
+    fake_ec2_instance_data: Callable[..., EC2InstanceData],
+    faker: Faker,
+    ec2_state: InstanceStateNameType,
+    expected_cluster_state: ClusterState,
+):
+    # without a private DNS name the instance's dask scheduler cannot be reached
+    instance_data = fake_ec2_instance_data(state=ec2_state, aws_private_dns=None)
+    cluster_instance = create_cluster_from_ec2_instance(
+        instance_data,
+        UserID(faker.pyint()),
+        WalletID(faker.pyint()),
+        endpoint=None,
+        dask_scheduler_ready=False,
+        cluster_auth=NoAuthentication(),
+        max_cluster_start_time=faker.time_delta(),
+    )
+    assert cluster_instance.endpoint is None
+    assert cluster_instance.state is expected_cluster_state
+    assert cluster_instance.dask_scheduler_ready is False
