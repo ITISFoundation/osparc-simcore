@@ -1,7 +1,7 @@
 # pylint: disable=redefined-outer-name
 # pylint: disable=unused-argument
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import pytest
@@ -38,6 +38,37 @@ async def pre_registration_details_db_cleanup(
                 )
             )
             await conn.commit()
+
+
+@pytest.fixture
+def create_pending_pre_registration(
+    app: web.Application,
+    product_name: ProductName,
+    product_owner_user: dict[str, Any],
+    pre_registration_details_db_cleanup: list[int],
+) -> Callable[[str], Awaitable[int]]:
+    """Creates a PENDING pre-registration for `email` in the `product_name` product,
+    owned by `product_owner_user`, and registers its id for cleanup.
+
+    Raises:
+        AlreadyPreRegisteredError: the email already has a request in that product
+    """
+    sqlalchemy_async_engine = get_asyncpg_engine(app)
+
+    async def _create(email: str) -> int:
+        pre_registration_id = await _accounts_repository.create_user_pre_registration(
+            sqlalchemy_async_engine,
+            email=email,
+            created_by=product_owner_user["id"],
+            product_name=product_name,
+            pre_first_name="Test",
+            pre_last_name="Applicant",
+            institution="Test University",
+        )
+        pre_registration_details_db_cleanup.append(pre_registration_id)
+        return pre_registration_id
+
+    return _create
 
 
 @pytest.fixture
