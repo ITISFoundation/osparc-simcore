@@ -4,7 +4,7 @@
 import re
 from collections.abc import AsyncIterable, Callable, Generator
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, Final
 from unittest.mock import AsyncMock
 
 import pytest
@@ -391,7 +391,7 @@ async def test_remove_sidecars_client_missing_client_is_a_noop(sidecars_client: 
     assert set(app.state.sidecars_api_clients) == existing_node_ids
 
 
-_SESSION_COOKIE: str = f'{DEFAULT_SESSION_COOKIE_NAME}="gAAAAABn-fake_session=="'
+_SESSION_COOKIE: Final[str] = f'{DEFAULT_SESSION_COOKIE_NAME}="gAAAAABn-fake_session=="'
 
 
 @pytest.mark.parametrize(
@@ -402,6 +402,10 @@ _SESSION_COOKIE: str = f'{DEFAULT_SESSION_COOKIE_NAME}="gAAAAABn-fake_session=="
         pytest.param(f"_xsrf=2|abc; {_SESSION_COOKIE}; theme=dark", "_xsrf=2|abc; theme=dark", id="in-between"),
         pytest.param(f"_xsrf=2|abc; theme=dark; {_SESSION_COOKIE}", "_xsrf=2|abc; theme=dark", id="last"),
         pytest.param(f"{_SESSION_COOKIE}; {_SESSION_COOKIE};{_SESSION_COOKIE}; a=1", "a=1", id="repeated"),
+        # a `,` separates pairs when a client sends duplicate Cookie headers over HTTP/2 and Go joins them
+        pytest.param(f"theme=a, {_SESSION_COOKIE}", "theme=a", id="comma-last"),
+        pytest.param(f"{_SESSION_COOKIE}, theme=a", "theme=a", id="comma-first"),
+        pytest.param(f"theme=a, {_SESSION_COOKIE}; c=1", "theme=a; c=1", id="comma-then-semicolon"),
         pytest.param(
             f"my-{DEFAULT_SESSION_COOKIE_NAME}=1; {DEFAULT_SESSION_COOKIE_NAME}-mine=2",
             f"my-{DEFAULT_SESSION_COOKIE_NAME}=1; {DEFAULT_SESSION_COOKIE_NAME}-mine=2",

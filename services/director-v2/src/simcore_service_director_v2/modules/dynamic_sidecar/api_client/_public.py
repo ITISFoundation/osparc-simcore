@@ -56,10 +56,13 @@ _REMOVE_SESSION_COOKIE_REPLACEMENTS: Final[
         doc("applied by Caddy to the Cookie request header in order; patterns are Go RE2"),
     ]
 ] = [
-    # drops every session cookie pair, at any position, together with the `;` that precedes it
-    {"search_regexp": rf"(^|;)\s*{re.escape(DEFAULT_SESSION_COOKIE_NAME)}=[^;]*", "replace": ""},
-    # drops the `;` that stays at the start of the header when the session cookie was the first one
-    {"search_regexp": r"^\s*;\s*", "replace": ""},
+    # drops every session cookie pair, at any position, together with the `;` or `,` that precedes it;
+    # `,` shows up when a client sends duplicate `Cookie` headers over HTTP/2, which Go joins with ", "
+    {"search_regexp": rf"(^|[;,])\s*{re.escape(DEFAULT_SESSION_COOKIE_NAME)}=[^;,]*", "replace": ""},
+    # drops the separator that stays at the start of the header when the session cookie was the first one
+    {"search_regexp": r"^[\s]*[;,]\s*", "replace": ""},
+    # drops the separator that stays at the end of the header when the session cookie was the last one
+    {"search_regexp": r"[,;]\s*$", "replace": ""},
 ]
 
 
