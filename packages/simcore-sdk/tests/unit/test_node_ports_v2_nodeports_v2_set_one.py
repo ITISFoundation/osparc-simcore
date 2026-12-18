@@ -286,6 +286,99 @@ async def test_set_one_cancel_during_commit_with_failed_save_reports_error(
     outputs_callbacks.aborted.assert_not_awaited()
 
 
+async def test_set_one_self_cancelled_commit_with_cancelled_caller_reports_error(
+    create_row_db_manager: Callable[..., _RowDb],
+    user_id: int,
+    project_id: str,
+    node_uuid: str,
+    tmp_path: Path,
+    mocker: MockFixture,
+):
+    """a commit that ends cancelled while the caller is cancelled still reports finished_with_error"""
+    key = "output_file_selfcancel_and_cancel"
+    initial_row = _create_row([key], {})
+    write_started = asyncio.Event()
+    release_write = asyncio.Event()
+
+    async def _before_write(cfg: dict[str, Any]) -> None:
+        write_started.set()
+        await release_write.wait()
+        raise asyncio.CancelledError
+
+    row_db = create_row_db_manager(initial_row, before_write=_before_write)
+    _mock_upload(mocker)
+    node_ports = await _load_node_ports(row_db, user_id, project_id, node_uuid)
+    outputs_callbacks = create_autospec(OutputsCallbacks, spec_set=True, instance=True)
+
+    file = tmp_path / "selfcancel.txt"
+    file.write_text("data")
+    task = asyncio.create_task(
+        node_ports.set_one(
+            key,
+            file,
+            commit_lock=asyncio.Lock(),
+            progress_bar=ProgressBarData(num_steps=1, description=key),
+            outputs_callbacks=outputs_callbacks,
+        )
+    )
+    await write_started.wait()
+
+    task.cancel()
+    release_write.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    outputs_callbacks.finished_with_error.assert_awaited_once_with(key)
+    outputs_callbacks.finished_successfully.assert_not_awaited()
+    outputs_callbacks.aborted.assert_not_awaited()
+    assert row_db.operations == []
+    assert row_db.row == initial_row
+
+
+async def test_set_one_each_commit_deletes_the_value_it_replaced_in_the_db(
+    create_row_db_manager: Callable[..., _RowDb],
+    user_id: int,
+    project_id: str,
+    node_uuid: str,
+    tmp_path: Path,
+    mocker: MockFixture,
+):
+    """a commit deletes the value the reloaded port holds, not the value its instance loaded with"""
+    key = "output_file_chain"
+    old_path = f"{project_id}/{node_uuid}/{key}/old.txt"
+    b_path = f"{project_id}/{node_uuid}/{key}/b.txt"
+    c_path = f"{project_id}/{node_uuid}/{key}/c.txt"
+    row_db = create_row_db_manager(_create_row([key], {key: _create_file_link(old_path)}))
+    _mock_upload(mocker)
+
+    deleted_objects: list[str] = []
+
+    async def _delete(*args, **kwargs) -> None:
+        deleted_objects.append(kwargs["s3_object"])
+
+    mocker.patch("simcore_sdk.node_ports_common.filemanager.delete_file", autospec=True, side_effect=_delete)
+
+    node_ports_a = await _load_node_ports(row_db, user_id, project_id, node_uuid)
+    node_ports_b = await _load_node_ports(row_db, user_id, project_id, node_uuid)
+
+    file_b = tmp_path / "b.txt"
+    file_b.write_text("b")
+    file_c = tmp_path / "c.txt"
+    file_c.write_text("c")
+
+    commit_lock = asyncio.Lock()
+
+    async def _set_one(node_ports: Nodeports, file: Path) -> None:
+        async with ProgressBarData(num_steps=1, description=key) as progress_bar:
+            await node_ports.set_one(key, file, commit_lock=commit_lock, progress_bar=progress_bar)
+
+    await _set_one(node_ports_a, file_b)
+    await _set_one(node_ports_b, file_c)
+
+    assert deleted_objects == [old_path, b_path]
+    assert row_db.row["outputs"][key]["path"] == c_path
+
+
 async def test_set_one_deletes_replaced_object_after_save(
     create_row_db_manager: Callable[..., _RowDb],
     user_id: int,
