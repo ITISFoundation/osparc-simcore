@@ -92,6 +92,54 @@ default log levels are INFO or DEBUG.
   old logging restored and confirm it fails. See
   `services/dask-sidecar/tests/unit/test_worker_logs.py`.
 
+### Logging when handling exceptions
+
+These rules apply to `logging.WARNING` and above.
+
+- Log once, at the boundary where the stack stops unwinding: the last
+  handler before a value is returned, a message-consumer callback, a
+  background task, or best-effort cleanup. Do not log and re-raise
+  elsewhere: each nested handler that logs the event adds a record for
+  the same failure, so its count in the aggregator stops meaning
+  anything and the useful line gets buried.
+- To add context while propagating, pack it into a new exception and
+  re-raise with `raise ... from err`. `OsparcErrorMixin` stores the
+  constructor keywords as fields, `error_context()` returns them, and
+  `create_troubleshooting_log_kwargs(...)` serializes them, so the
+  context survives until the boundary logs it.
+
+  ```python
+  # wrong: logs here and again at every handler above
+  except ConversationErrorNotFoundError as err:
+      _logger.warning("conversation gone: %s", err)
+      raise ChatbotAnswerError(conversation_id=conversation_id) from err
+
+  # right
+  except ConversationErrorNotFoundError as err:
+      raise ChatbotAnswerError(
+          conversation_id=conversation_id,
+          last_message_id=message_id,
+      ) from err
+  ```
+
+- Where the `WARNING`+ record *is* the boundary, it must be enough to
+  follow up on without opening the code. Ask what is known here that
+  will matter later: the identifiers locating the row, message or user,
+  the values the decision depended on, and what to check first. Put
+  those in `error_context` and `tip`, and use
+  `create_troubleshooting_log_kwargs(...)` by default: it adds the
+  exception type, string and cause chain, plus the `log_uid` and
+  `log_oec` fields to search on. A bare
+  `_logger.warning(f"failed: {err}")` gives nothing to follow up on.
+- `_logger.exception(...)` adds the traceback, so use it at a boundary
+  handling an unexpected error. Use `_logger.warning(...)` when the case
+  is expected and handled and the cause chain is enough.
+- A guard that returns early because there is nothing to do is not a
+  warning: log it at `DEBUG` or `INFO`. Reserve `WARNING`+ for states an
+  operator would act on. `log_catch(logger, reraise=True)` logs and
+  re-raises: use it where the exception is meant to end there, not in
+  place of a plain `raise`.
+
 ## Retries and async file access
 
 - Use the `tenacity` library wherever retries are needed. Do not hand-write
