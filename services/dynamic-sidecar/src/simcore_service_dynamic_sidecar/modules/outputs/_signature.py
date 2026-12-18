@@ -104,6 +104,7 @@ def _collect_candidates(port_directory: Path) -> tuple[list[_Candidate], list[_R
     try:
         root_stat = port_directory.stat()
     except (FileNotFoundError, NotADirectoryError) as error:
+        # a root that exists but cannot be listed is not missing: reading it as empty would clear the remote copy
         raise PortDirectoryMissingError(directory=port_directory) from error
     except OSError:
         _logger.warning("Failed stating port directory: %s", port_directory, exc_info=True)
@@ -121,6 +122,7 @@ def _collect_candidates(port_directory: Path) -> tuple[list[_Candidate], list[_R
             if not rel_directory.parts and isinstance(error, FileNotFoundError | NotADirectoryError):
                 raise PortDirectoryMissingError(directory=port_directory) from error
             _logger.warning("Failed listing directory: %s", directory, exc_info=True)
+            # the root or a sub-directory that cannot be listed gets a random digest so the port uploads again
             candidates.append(_Candidate(rel_path=rel_directory, path=directory, file_stat=None))
             continue
         for child in children:
