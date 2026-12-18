@@ -5,9 +5,8 @@
 # pylint:disable=unused-variable
 
 import asyncio
-import contextlib
-from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 import aiodocker
 import pytest
@@ -19,32 +18,25 @@ async def async_docker_client() -> AsyncIterator[aiodocker.Docker]:
         yield docker_client
 
 
-@contextlib.asynccontextmanager
-async def _pause_docker_container(async_docker_client: aiodocker.Docker, container_name: str) -> AsyncIterator[None]:
-    containers = await async_docker_client.containers.list(filters={"name": [f"{container_name}."]})
-    assert containers, f"Failed to pause container {container_name=}, because it was not found"
-
-    await asyncio.gather(*(c.pause() for c in containers))
-    # refresh
-    container_attrs = await asyncio.gather(*(c.show() for c in containers))
-    for container_status in container_attrs:
-        assert container_status["State"]["Status"] == "paused"
-
-    yield
-
-    await asyncio.gather(*(c.unpause() for c in containers))
-    # refresh
-    container_attrs = await asyncio.gather(*(c.show() for c in containers))
-    for container_status in container_attrs:
-        assert container_status["State"]["Status"] == "running"
-    # NOTE: container takes some time to start
-
-
 @pytest.fixture
-async def paused_container() -> Callable[[str], AbstractAsyncContextManager[None]]:
-    @contextlib.asynccontextmanager
-    async def _(container_name: str) -> AsyncIterator[None]:
-        async with aiodocker.Docker() as docker_client, _pause_docker_container(docker_client, container_name):
-            yield None
+def create_paused_docker_container(
+    async_docker_client: aiodocker.Docker,
+) -> Callable[[str], AbstractAsyncContextManager[None]]:
+    @asynccontextmanager
+    async def _pause_container(container_name: str) -> AsyncGenerator[None]:
+        containers = await async_docker_client.containers.list(filters={"name": [f"{container_name}."]})
+        assert containers, f"Failed to pause container {container_name=}, because it was not found"
 
-    return _
+        await asyncio.gather(*(container.pause() for container in containers))
+        container_attrs = await asyncio.gather(*(container.show() for container in containers))
+        for container_status in container_attrs:
+            assert container_status["State"]["Status"] == "paused"
+
+        yield
+
+        await asyncio.gather(*(container.unpause() for container in containers))
+        container_attrs = await asyncio.gather(*(container.show() for container in containers))
+        for container_status in container_attrs:
+            assert container_status["State"]["Status"] == "running"
+
+    return _pause_container

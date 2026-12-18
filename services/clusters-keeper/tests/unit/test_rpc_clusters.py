@@ -10,7 +10,6 @@ from unittest.mock import MagicMock
 
 import arrow
 import pytest
-from faker import Faker
 from fastapi import FastAPI
 from models_library.api_schemas_clusters_keeper.clusters import OnDemandCluster
 from models_library.products import ProductName
@@ -33,13 +32,7 @@ pytest_simcore_ops_services_selection = []
 
 
 @pytest.fixture
-def wallet_id(faker: Faker) -> WalletID:
-    return faker.pyint(min_value=1)
-
-
-@pytest.fixture
 def _base_configuration(
-    docker_swarm: None,
     enabled_rabbitmq: None,
     mocked_redis_server: None,
     mocked_ec2_server_envs: EnvVarsDict,

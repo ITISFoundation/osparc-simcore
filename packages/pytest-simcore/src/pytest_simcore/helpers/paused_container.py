@@ -38,7 +38,7 @@ async def _paused_container(
 @asynccontextmanager
 async def pause_rabbit(
     paused_container: Callable[[str], AbstractAsyncContextManager[None]],
-    rabbit_client: "RabbitMQClient",
+    rabbit_client: RabbitMQClient,
 ) -> AsyncIterator[None]:
     """
     Pause RabbitMQ container during the context block,
@@ -51,7 +51,7 @@ async def pause_rabbit(
 @asynccontextmanager
 async def pause_redis(
     paused_container: Callable[[str], AbstractAsyncContextManager[None]],
-    redis_client: "RedisClientSDK",
+    redis_client: RedisClientSDK,
 ) -> AsyncIterator[None]:
     """
     Pause Redis container during the context block,
