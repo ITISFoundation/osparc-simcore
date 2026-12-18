@@ -22,7 +22,10 @@ requested on its own:
   commit so that Renovate can push its own fix first;
 - 🙋-needs-takeover and its assignee removed from a ready pull request whose checks are
   green again;
-- a draft whose reviewers were already requested, or which has reviews, is left alone;
+- a draft is left alone while reviewers still owe it one, or when a person put
+  🤖-do-not-merge on it. A review already cast is not a reason: GitHub requests reviewers only
+  when a pull request stops being a draft, so a review left on a draft leaves nothing pending
+  and the pull request would stay a draft however long its checks fail;
 - every draft gets the pins its diff moved besides the dependency of its title
   commented, each with what carried the new version, edited in place on later runs.
 
@@ -71,6 +74,16 @@ DRIFT_MARKER: Final[
         ),
     ]
 ] = "<!-- renovate-drift-summary -->"
+
+DO_NOT_MERGE_LABEL: Final[
+    Annotated[
+        str,
+        doc(
+            "A person holds a pull request back with it. Mergify stops queueing it and the gate stops"
+            " touching its ready state, so a draft carrying it stays a draft"
+        ),
+    ]
+] = "🤖-do-not-merge"
 
 FAST_LANE_LABEL: Final[
     Annotated[str, doc("Label of the pull requests the renovate-fast Mergify queue merges without reviews")]
@@ -207,14 +220,17 @@ class PullRequest:
     def api(self, path: str) -> object:
         return gh_json("api", f"repos/{self.repo}/{path}")
 
-    def has_reviewers(self) -> bool:
-        """Whether reviewers were requested or already reviewed: the gate reported this
-        pull request before, or a person is handling it"""
+    def held_by_a_person(self) -> bool:
+        """Whether someone is already handling this draft: reviewers still owe it a review,
+        or a person holds it back with 🤖-do-not-merge. A review already cast asks nothing of
+        anyone — GitHub requests reviewers on the ready transition, so a review left on a
+        draft leaves nothing pending, and the pull request would sit unrequested no matter how
+        long its checks fail"""
+        if DO_NOT_MERGE_LABEL in self.labels:
+            return True
         requested = self.api(f"pulls/{self.number}/requested_reviewers")
-        reviews = self.api(f"pulls/{self.number}/reviews")
         assert isinstance(requested, dict)
-        assert isinstance(reviews, list)
-        return len(requested.get("users", [])) + len(requested.get("teams", [])) + len(reviews) > 0
+        return len(requested.get("users", [])) + len(requested.get("teams", [])) > 0
 
     def read(self) -> None:
         """Fills in title, head branch, labels, assignees and checks. A pull request with no
@@ -710,10 +726,10 @@ def run(
         print(f"no draft {bot} pull requests open")
     for number in drafts:
         pr = PullRequest(number=number, repo=repo)
-        if pr.has_reviewers():
-            print(f"PR #{pr.number}: draft with reviewers, left to them")
-            continue
         pr.read()
+        if pr.held_by_a_person():
+            print(f"PR #{pr.number}: reviewers owe it, or a person holds it back")
+            continue
         verdict = decide(pr.checks)
         if verdict == "no-checks":
             print(f"PR #{pr.number}: no checks reported yet")

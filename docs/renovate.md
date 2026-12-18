@@ -69,8 +69,16 @@ pull request.
   `renovate/stability-days` is pending, so it waits on the Dashboard under
   *Pending Status Checks* without taking one of the four open slots. Once the
   release has aged, the next run creates the branch and opens the pull request;
-  ticking the entry on the Dashboard does it early. An update whose branch
-  already exists keeps its pull request.
+  ticking the entry on the Dashboard does it early.
+  That hold ends after `prNotPendingHours` (400 h, more than 14 days) since the
+  last commit on the branch, because it is the only guard on a branch that
+  already exists: the branch worker refuses to *create* a branch on a cool-down,
+  and a branch retargeted at a newer release that is too young is held by nothing
+  else. At the 25 h default such a pull request opened well inside its cool-down.
+  What the longer hold costs is that a branch stuck behind an unrelated pending
+  check waits about 17 days for its pull request instead of 25 h. A failing
+  `renovate/artifacts` check forces one open regardless, cool-down included (see
+  [From pull request to merge](#from-pull-request-to-merge)).
 - **pre-commit hooks.** Renovate ships its `pre-commit` manager disabled; the
   repository enables it, so the `rev:` of every hook of
   [.pre-commit-config.yaml](../.pre-commit-config.yaml) moves under the same
@@ -169,8 +177,11 @@ only after the checks have finished:
      on it goes through the reviewed path. See
      [When a pull request needs a person](#when-a-pull-request-needs-a-person).
 
-   The gate leaves a draft alone once it has requested reviewers or reviews, so
-   a pull request turned back into a draft stays a draft.
+   The gate leaves a draft alone while reviewers still owe it one, or when a person
+   put `🤖-do-not-merge` on it. A review already cast is not a reason to hold back:
+   GitHub requests reviewers on the ready transition, so a review left on a draft
+   leaves nothing pending and the pull request would stay an unrequested draft however
+   long its checks fail.
 
    The gate also comments the lockfile pins a pull request moved besides the
    dependency of its title, each with the file or package that carried the new
