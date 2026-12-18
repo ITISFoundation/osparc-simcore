@@ -280,9 +280,10 @@ async def upload_file_port(
         # a missing directory must never be read as an empty one clearing the remote
         raise OutputPortDirectoryMissingError(port_key=port_key, directory=src_folder)
 
+    # a failed scan must never leave the port announced as uploading
+    entries: list[Path] = await to_thread(_list_port_directory, src_folder)
     await port_notifier.send_output_port_upload_started(port_key)
 
-    entries: list[Path] = await to_thread(_list_port_directory, src_folder)
     needs_archive = bool(entries) and not (len(entries) == 1 and (entries[0].is_file() or entries[0].is_symlink()))
 
     async with AsyncExitStack() as stack:
@@ -316,6 +317,9 @@ async def upload_file_port(
             value = entries[0]
             set_kwargs = SetKWargs(file_base_path=(src_folder.parent.relative_to(outputs_path.parent)))
 
+        # stat inside the stack before the commit: a rename during the DB write must not fail a committed upload
+        uploaded_bytes: int = await to_thread(_get_size_of_value, value)
+
         await ports.set_one(
             port_key,
             value,
@@ -324,8 +328,6 @@ async def upload_file_port(
             set_kwargs=set_kwargs,
             outputs_callbacks=OutputCallbacksWrapper(port_notifier),
         )
-        # the archive exists only while this exit stack is open
-        uploaded_bytes = _get_size_of_value(value)
 
     elapsed_time = time.perf_counter() - start_time
     _logger.info(_UPLOADED_MESSAGE, uploaded_bytes, elapsed_time)
@@ -342,8 +344,8 @@ async def upload_non_file_ports(
 ) -> None:
     """Upload non-file output ports from the key-values file
 
-    Only keys present with a non-None value are set; a missing value never
-    erases the port.
+    Only keys present with a non-None value are announced and set; a missing
+    value never erases the port.
     """
     _logger.debug("uploading non-file data to simcore...")
     start_time = time.perf_counter()
@@ -356,11 +358,7 @@ async def upload_non_file_ports(
         if ((not port_keys) or (port.key in port_keys)) and not is_file_type(port.property_type)
     ]
 
-    await limited_gather(
-        *(port_notifier.send_output_port_upload_started(p.key) for p in ports_to_set),
-        limit=4,
-    )
-
+    # parse before announcing: a malformed file must raise with no port announced
     ports_values: dict[ServicePortKey, tuple[ItemConcreteValue | None, SetKWargs | None]] = {}
     data_file = outputs_path / _KEY_VALUE_FILE_NAME
     if data_file.exists():
@@ -373,6 +371,13 @@ async def upload_non_file_ports(
     else:
         _logger.debug("No file %s to fetch port values from", data_file)
 
+    await limited_gather(
+        *(port_notifier.send_output_port_upload_started(key) for key in ports_values),
+        limit=4,
+    )
+
+    total_bytes = sum(_get_size_of_value(value) for value, _ in ports_values.values())
+
     async with progress_bar.sub_progress(
         steps=max(len(ports_to_set), 1),
         description="uploading outputs",
@@ -384,7 +389,6 @@ async def upload_non_file_ports(
         )
 
     elapsed_time = time.perf_counter() - start_time
-    total_bytes = sum(_get_size_of_value(value) for value, _ in ports_values.values())
     _logger.info(_UPLOADED_MESSAGE, total_bytes, elapsed_time)
     _logger.debug(_CONTROL_TESTMARK_DY_SIDECAR_NODEPORT_UPLOADED_MESSAGE)
 

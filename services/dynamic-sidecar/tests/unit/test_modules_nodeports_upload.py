@@ -9,7 +9,7 @@ import time
 from asyncio import Future, Lock, get_running_loop
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, cast
 from unittest import mock
 from unittest.mock import AsyncMock
 
@@ -105,6 +105,11 @@ def _logged_upload_sizes(caplog: pytest.LogCaptureFixture) -> list[int]:
     return sizes
 
 
+def _upload_started_mock(port_notifier: PortNotifier) -> AsyncMock:
+    """autospec serves an AsyncMock for the notifier's async methods at runtime"""
+    return cast(AsyncMock, port_notifier.send_output_port_upload_started)
+
+
 async def test_empty_port_directory_clears_the_remote_copy(
     outputs_path: Path,
     commit_lock: Lock,
@@ -161,6 +166,7 @@ async def test_single_file_is_uploaded_directly_with_its_base_path(
     args, kwargs = mock_ports.set_one.call_args
     assert args == (port_key, port_file)
     assert kwargs["set_kwargs"].file_base_path == Path(outputs_path.name)
+    _upload_started_mock(port_notifier).assert_awaited_once_with(port_key)
 
 
 async def test_directory_is_uploaded_as_an_archive_removed_afterwards(
@@ -201,6 +207,44 @@ async def test_directory_is_uploaded_as_an_archive_removed_afterwards(
     assert not archive.is_file()
 
 
+async def test_failed_directory_scan_announces_no_upload(
+    outputs_path: Path,
+    commit_lock: Lock,
+    port_notifier: PortNotifier,
+    progress_bar: ProgressBarData,
+    create_port: Callable[..., Port],
+    create_mock_nodeports: Callable[..., AsyncMock],
+    mocker: MockerFixture,
+):
+    """a scan failure must never leave the port announced as uploading
+
+    The scan is patched to raise PermissionError so the test runs for root too.
+    """
+    port_key = "out_1"
+    (outputs_path / port_key).mkdir()
+    create_mock_nodeports(create_port(port_key))
+
+    def _scan_denied(directory: Path) -> list[Path]:
+        message = f"Permission denied: {directory}"
+        raise PermissionError(message)
+
+    mocker.patch.object(nodeports_module, "_list_port_directory", _scan_denied)
+
+    with pytest.raises(PermissionError):
+        await upload_file_port(
+            outputs_path,
+            port_key,
+            commit_lock=commit_lock,
+            io_log_redirect_cb=None,
+            progress_bar=progress_bar,
+            port_notifier=port_notifier,
+        )
+
+    _upload_started_mock(port_notifier).assert_not_awaited()
+    cast(AsyncMock, port_notifier.send_output_port_upload_was_aborted).assert_not_awaited()
+    cast(AsyncMock, port_notifier.send_output_port_upload_finished_with_error).assert_not_awaited()
+
+
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="root reads any directory")
 async def test_unreadable_port_directory_raises_and_never_clears(
     outputs_path: Path,
@@ -231,6 +275,7 @@ async def test_unreadable_port_directory_raises_and_never_clears(
         port_directory.chmod(0o755)
 
     mock_ports.set_one.assert_not_awaited()
+    _upload_started_mock(port_notifier).assert_not_awaited()
 
 
 async def test_the_port_directory_is_scanned_off_the_event_loop(
@@ -334,6 +379,42 @@ async def test_the_logged_upload_size_is_the_size_of_the_uploaded_value(
     content = b"x" * 1234
     (port_directory / "single.txt").write_bytes(content)
     create_mock_nodeports(create_port(port_key))
+
+    with caplog.at_level(logging.INFO, logger=nodeports_module.__name__):
+        await upload_file_port(
+            outputs_path,
+            port_key,
+            commit_lock=commit_lock,
+            io_log_redirect_cb=None,
+            progress_bar=progress_bar,
+            port_notifier=port_notifier,
+        )
+
+    assert _logged_upload_sizes(caplog) == [len(content)]
+
+
+async def test_file_renamed_during_the_commit_still_logs_a_successful_upload(
+    outputs_path: Path,
+    commit_lock: Lock,
+    port_notifier: PortNotifier,
+    progress_bar: ProgressBarData,
+    create_port: Callable[..., Port],
+    create_mock_nodeports: Callable[..., AsyncMock],
+    caplog: pytest.LogCaptureFixture,
+):
+    """a rename landing while the DB write is in flight must not fail the committed upload"""
+    port_key = "out_1"
+    port_directory = outputs_path / port_key
+    port_directory.mkdir()
+    port_file = port_directory / "single.txt"
+    content = b"x" * 1234
+    port_file.write_bytes(content)
+    mock_ports = create_mock_nodeports(create_port(port_key))
+
+    async def _rename_away(key: str, value: Any, **kwargs) -> None:
+        port_file.rename(port_directory / "renamed.txt")
+
+    mock_ports.set_one = AsyncMock(side_effect=_rename_away)
 
     with caplog.at_level(logging.INFO, logger=nodeports_module.__name__):
         await upload_file_port(
@@ -503,6 +584,35 @@ async def test_non_file_ports_only_set_values_present_in_the_key_value_file(
     assert kwargs["outputs_callbacks"].port_notifier is port_notifier
 
 
+async def test_non_file_ports_announce_only_ports_with_a_value(
+    outputs_path: Path,
+    port_notifier: PortNotifier,
+    progress_bar: ProgressBarData,
+    create_port: Callable[..., Port],
+    create_mock_nodeports: Callable[..., AsyncMock],
+):
+    """keys absent from the key-value file or null in it are not announced"""
+    (outputs_path / _KEY_VALUE_FILE_NAME).write_text(json.dumps({"num_1": 1, "num_2": None}))
+    mock_ports = create_mock_nodeports(
+        create_port("num_1", _NON_FILE_PORT_TYPE),
+        create_port("num_2", _NON_FILE_PORT_TYPE),
+        create_port("num_3", _NON_FILE_PORT_TYPE),
+    )
+
+    await upload_non_file_ports(
+        outputs_path,
+        [],
+        io_log_redirect_cb=None,
+        progress_bar=progress_bar,
+        port_notifier=port_notifier,
+    )
+
+    announced = {call.args[0] for call in _upload_started_mock(port_notifier).await_args_list}
+    assert announced == {"num_1"}
+    mock_ports.set_multiple.assert_awaited_once()
+    assert set(mock_ports.set_multiple.call_args.args[0]) == {"num_1"}
+
+
 async def test_non_file_ports_with_empty_key_list_set_every_port_with_a_value(
     outputs_path: Path,
     port_notifier: PortNotifier,
@@ -537,6 +647,7 @@ async def test_non_file_ports_malformed_key_value_file_raises(
     create_port: Callable[..., Port],
     create_mock_nodeports: Callable[..., AsyncMock],
 ):
+    """a malformed key-value file raises before any port is announced"""
     (outputs_path / _KEY_VALUE_FILE_NAME).write_text("{not json}")
     mock_ports = create_mock_nodeports(create_port("num_1", _NON_FILE_PORT_TYPE))
 
@@ -550,6 +661,7 @@ async def test_non_file_ports_malformed_key_value_file_raises(
         )
 
     mock_ports.set_multiple.assert_not_awaited()
+    _upload_started_mock(port_notifier).assert_not_awaited()
 
 
 async def test_non_file_ports_without_key_value_file_set_nothing(
