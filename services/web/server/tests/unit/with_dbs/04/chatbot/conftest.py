@@ -52,8 +52,7 @@ def app_environment(
     )
 
 
-@pytest.fixture
-def mocked_chatbot_api(faker: Faker) -> Iterator[respx.MockRouter]:
+def _mock_chatbot_api(faker: Faker, *, assert_all_called: bool) -> Iterator[respx.MockRouter]:
     _BASE_URL = "http://chatbot:8000"
     # Define responses in the order they will be called during the test
     chatbot_response = ChatResponse(
@@ -70,10 +69,22 @@ def mocked_chatbot_api(faker: Faker) -> Iterator[respx.MockRouter]:
         TypeAdapter(_CHATBOT_ARCHITECTURE).validate_python(metadata.get("graph_name"))
         return httpx.Response(200, json=chatbot_response.model_dump(mode="json"))
 
-    with respx.mock(base_url=_BASE_URL) as mock:
+    with respx.mock(base_url=_BASE_URL, assert_all_called=assert_all_called) as mock:
         # Create a side_effect that returns responses in sequence
         mock.post(path="/v1/chat/completions").mock(side_effect=_side_effect)
         yield mock
+
+
+@pytest.fixture
+def mocked_chatbot_api(faker: Faker) -> Iterator[respx.MockRouter]:
+    """Chatbot REST API that must be asked at least once before the test ends"""
+    yield from _mock_chatbot_api(faker, assert_all_called=True)
+
+
+@pytest.fixture
+def mocked_chatbot_api_may_stay_unused(faker: Faker) -> Iterator[respx.MockRouter]:
+    """Same as mocked_chatbot_api for the tests where staying silent is the expected outcome"""
+    yield from _mock_chatbot_api(faker, assert_all_called=False)
 
 
 @pytest.fixture

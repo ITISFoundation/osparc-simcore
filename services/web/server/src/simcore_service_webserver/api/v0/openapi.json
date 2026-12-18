@@ -1372,6 +1372,7 @@
           "conversations"
         ],
         "summary": "Trigger Chatbot Processing",
+        "description": "Hands the conversation to the chatbot. The message text of a 409 is a control signal, not display text: the chatbot stays quiet while a support team member is handling the conversation.",
         "operationId": "trigger_chatbot_processing",
         "parameters": [
           {
@@ -1398,6 +1399,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopedError"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         }
       }

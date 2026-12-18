@@ -75,6 +75,9 @@ class ConversationGetDB(BaseModel):
     created: datetime
     modified: datetime
     last_message_created_at: datetime
+    # Defaulted because this model travels inside WebserverChatbotRabbitMessage: a
+    # message published by a peer running the previous schema must still validate.
+    last_support_team_member_message_at: datetime | None = None
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -96,6 +99,7 @@ class ConversationGetDB(BaseModel):
                     "created": "2024-01-01T12:00:00",
                     "modified": "2024-01-01T12:00:00",
                     "last_message_created_at": "2024-01-01T12:00:00",
+                    "last_support_team_member_message_at": None,
                 }
             ]
         },
@@ -123,6 +127,7 @@ class ConversationPatchDB(BaseModel):
     is_read_by_user: bool | None = None
     is_read_by_support: bool | None = None
     last_message_created_at: datetime | None = None
+    last_support_team_member_message_at: datetime | None = None
     status: ConversationStatus | None = None
 
 

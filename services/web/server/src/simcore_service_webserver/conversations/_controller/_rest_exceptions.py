@@ -13,6 +13,7 @@ from ...exception_handling import (
 )
 from ..errors import (
     ConversationErrorNotFoundError,
+    ConversationHandledBySupportTeamError,
     ConversationMessageErrorNotFoundError,
     ConversationUnsupportedTypeError,
 )
@@ -41,6 +42,13 @@ _TO_HTTP_ERROR_MAP: ExceptionToHttpErrorMap = {
             "Unsupported conversation type.",
             _version=1,
         ),
+    ),
+    ConversationHandledBySupportTeamError: HttpErrorInfo(
+        status.HTTP_409_CONFLICT,
+        # Deliberately not user_message(): this is a control signal for the client, which
+        # must drop its "chatbot is thinking" state silently. An unregistered template is
+        # left untranslated by the gettext lookup.
+        "Chatbot will not answer while a support team member is handling this conversation.",
     ),
 }
 

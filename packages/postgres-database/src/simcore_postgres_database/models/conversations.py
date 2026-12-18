@@ -119,6 +119,14 @@ conversations = sa.Table(
         server_default=sa.sql.func.now(),
         doc="Timestamp of the last message created in this conversation",
     ),
+    sa.Column(
+        "last_support_team_member_message_at",
+        sa.DateTime(timezone=True),
+        nullable=True,
+        doc="Timestamp of the newest message written by a support team member. The "
+        "chatbot keeps quiet while this is recent; NULL means no support team member "
+        "has written in this conversation",
+    ),
     column_created_datetime(timezone=True),
     column_modified_datetime(timezone=True),
 )

@@ -2,10 +2,12 @@
 
 import json
 import logging
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Annotated, Any
 from urllib.parse import urljoin
 
 from aiohttp import web
+from annotated_types import doc
 from models_library.basic_types import IDStr
 from models_library.conversations import (
     ConversationGetDB,
@@ -16,6 +18,7 @@ from models_library.conversations import (
     ConversationType,
     ConversationUserType,
 )
+from models_library.groups import GroupID
 from models_library.products import ProductName
 from models_library.projects import ProjectID
 from models_library.rest_ordering import OrderBy, OrderDirection
@@ -52,6 +55,44 @@ async def get_recipients_from_product_support_group(app: web.Application, produc
         users = await list_group_members(app, group_id=_support_standard_group_id)
         return {user.id for user in users}
     return set()
+
+
+async def get_support_team_member_primary_gids(app: web.Application, *, product_name: ProductName) -> set[GroupID]:
+    """Primary gids of a product's support team members.
+
+    The chatbot account can legitimately be a member of the support group, so its primary
+    gid is removed here: a message from the chatbot must never read as a support team
+    member taking a conversation over.
+    """
+    product = products_service.get_product(app, product_name=product_name)
+    if product.support_standard_group_id is None:
+        return set()
+
+    member_gids = {
+        member.primary_gid for member in await list_group_members(app, group_id=product.support_standard_group_id)
+    }
+    if product.support_chatbot_user_id is not None:
+        chatbot_primary_gid = await users_service.get_user_primary_group_id(
+            app, user_id=product.support_chatbot_user_id
+        )
+        member_gids.discard(chatbot_primary_gid)
+    return member_gids
+
+
+def is_support_team_member_present(
+    conversation: ConversationGetDB,
+    *,
+    now: Annotated[datetime, doc("reference instant; timezone-aware, like the stored timestamp")],
+    quiet_time: Annotated[timedelta, doc("how long a support team member's message stays current")],
+) -> bool:
+    """True while a support team member's newest message is newer than ``quiet_time``.
+
+    A conversation nobody from the support team ever wrote in is never taken over, so
+    ``last_support_team_member_message_at`` being None means the chatbot may answer.
+    """
+    if conversation.last_support_team_member_message_at is None:
+        return False
+    return now - conversation.last_support_team_member_message_at < quiet_time
 
 
 async def create_conversation(

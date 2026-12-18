@@ -369,8 +369,9 @@ qx.Class.define("osparc.store.ConversationsSupport", {
       if (osparc.store.StaticInfo.isLocalEnv()) {
         return osparc.store.Faker.getInstance().triggerChatbot(conversationId, messageId);
       }
-      return osparc.data.Resources.fetch("conversationsSupport", "triggerChatbot", params)
-        .catch(err => osparc.FlashMessenger.logError(err));
+      // Rejections travel to the caller, which knows what to do with them: a 409 means a
+      // support team member took the conversation over and must stay unreported
+      return osparc.data.Resources.fetch("conversationsSupport", "triggerChatbot", params);
     },
 
     __addToCache: function(conversationData) {

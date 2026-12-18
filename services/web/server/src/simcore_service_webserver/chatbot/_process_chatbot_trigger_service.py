@@ -1,9 +1,11 @@
 import functools
 import logging
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Final, Literal, NamedTuple
 
 from aiohttp import web
+from common_library.logging.logging_errors import create_troubleshooting_log_kwargs
 from models_library.basic_types import IDStr
 from models_library.conversations import ConversationMessageType, ConversationUserType
 from models_library.groups import GroupID
@@ -15,12 +17,12 @@ from servicelib.rabbitmq import RabbitMQClient
 
 from ..conversations import conversations_service
 from ..conversations.errors import ConversationErrorNotFoundError
-from ..groups.groups_service import list_group_members
 from ..products import products_service
 from ..rabbitmq import get_rabbitmq_client
 from ..users import users_service
 from ._client import Message
 from .chatbot_service import get_chatbot_rest_client
+from .settings import get_plugin_settings
 
 _logger = logging.getLogger(__name__)
 
@@ -79,11 +81,47 @@ async def _process_chatbot_trigger_message(app: web.Application, data: bytes) ->
             )
             _logger.error(error_msg)
             return True  # return true to avoid re-processing
-        support_group_primary_gids = set()
-        if product.support_standard_group_id is not None:
-            support_group_primary_gids = {
-                elm.primary_gid for elm in await list_group_members(app, product.support_standard_group_id)
-            }
+
+        # The trigger carries a conversation snapshot taken when it was published and can sit
+        # in the queue for a long time, so re-read it before deciding
+        conversation_id = rabbit_message.conversation.conversation_id
+        try:
+            conversation = await conversations_service.get_conversation(
+                app, conversation_id=conversation_id, project_uuid_or_none=None
+            )
+        except ConversationErrorNotFoundError as err:
+            _logger.warning(
+                **create_troubleshooting_log_kwargs(
+                    f"Conversation {conversation_id} gone before the chatbot could answer, dropping trigger",
+                    error=err,
+                    error_context={
+                        "conversation_id": f"{conversation_id}",
+                        "product_name": product_name,
+                        "last_message_id": f"{rabbit_message.last_message_id}",
+                    },
+                    tip=(
+                        "Expected when the conversation is deleted while the trigger sits in the"
+                        " queue. If it repeats with no deletions around, check that the publisher"
+                        " and the consumer agree on the conversation's product."
+                    ),
+                )
+            )
+            return True  # return true to avoid re-processing
+
+        if conversations_service.is_support_team_member_present(
+            conversation,
+            now=datetime.now(UTC),
+            quiet_time=get_plugin_settings(app).quiet_time_after_support_team_message,
+        ):
+            _logger.debug(
+                "Chatbot stays quiet, conversation %s is being handled by a support team member",
+                conversation_id,
+            )
+            return True  # return true: answering would talk over the support team member
+
+        support_group_primary_gids = await conversations_service.get_support_team_member_primary_gids(
+            app, product_name=product_name
+        )
 
         chatbot_primary_gid = await users_service.get_user_primary_group_id(
             app=app, user_id=product.support_chatbot_user_id
@@ -93,11 +131,11 @@ async def _process_chatbot_trigger_message(app: web.Application, data: bytes) ->
         with log_context(
             _logger,
             logging.DEBUG,
-            msg=f"Listed messages for conversation ID {rabbit_message.conversation.conversation_id}",
+            msg=f"Listed messages for conversation ID {conversation_id}",
         ):
             _, messages_in_db = await conversations_service.list_messages_for_conversation(
                 app=app,
-                conversation_id=rabbit_message.conversation.conversation_id,
+                conversation_id=conversation_id,
                 offset=0,
                 limit=20,
                 order_by=OrderBy(field=IDStr("created"), direction=OrderDirection.DESC),
@@ -126,7 +164,7 @@ async def _process_chatbot_trigger_message(app: web.Application, data: bytes) ->
         with log_context(
             _logger,
             logging.DEBUG,
-            msg=f"Asking question from chatbot conversation ID {rabbit_message.conversation.conversation_id}",
+            msg=f"Asking question from chatbot conversation ID {conversation_id}",
         ):
             chatbot_client = get_chatbot_rest_client(app)
             response_message = await chatbot_client.send(messages)
@@ -135,26 +173,39 @@ async def _process_chatbot_trigger_message(app: web.Application, data: bytes) ->
             with log_context(
                 _logger,
                 logging.DEBUG,
-                msg=f"Creating support message in conversation ID {rabbit_message.conversation.conversation_id}",
+                msg=f"Creating support message in conversation ID {conversation_id}",
             ):
                 await conversations_service.create_support_message(
                     app=app,
-                    product_name=rabbit_message.conversation.product_name,
+                    product_name=product_name,
                     user_id=product.support_chatbot_user_id,
                     conversation_user_type=ConversationUserType.CHATBOT_USER,
-                    conversation=rabbit_message.conversation,
+                    conversation=conversation,
                     content=response_message.content,
                     type_=ConversationMessageType.MESSAGE,
                 )
-        except ConversationErrorNotFoundError:
+        except ConversationErrorNotFoundError as err:
             _logger.warning(
-                "Can not create a support message as conversation %s was not found",
-                rabbit_message.conversation.conversation_id,
+                **create_troubleshooting_log_kwargs(
+                    f"Chatbot answer lost: conversation {conversation_id} gone before it could be stored",
+                    error=err,
+                    error_context={
+                        "conversation_id": f"{conversation_id}",
+                        "product_name": product_name,
+                        "support_chatbot_user_id": product.support_chatbot_user_id,
+                        "last_message_id": f"{rabbit_message.last_message_id}",
+                    },
+                    tip=(
+                        "The LLM already answered and the reply was dropped because the"
+                        " conversation disappeared. Expected on deletion races; otherwise check"
+                        " for a conversation deleted by another worker mid-round-trip."
+                    ),
+                )
             )
 
         _logger.debug(
             "Process_chatbot_trigger_message all good, returning True for conversation ID %s",
-            rabbit_message.conversation.conversation_id,
+            conversation_id,
         )
         return True
 

@@ -1,7 +1,7 @@
 # pylint: disable=unused-argument
 
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 
 from aiohttp import web
 from common_library.logging.logging_errors import create_troubleshooting_log_kwargs
@@ -26,6 +26,7 @@ from models_library.rest_pagination import PageTotalCount
 from models_library.users import UserID
 
 from ..application_keys import APP_SETTINGS_APPKEY
+from ..chatbot.settings import get_quiet_time_after_support_team_message
 from ..locale import get_user_locale
 from ..notifications import notifications_service
 from ..notifications._models import EmailContact
@@ -43,7 +44,7 @@ from ._socketio import (
     notify_via_socket_conversation_message_deleted,
     notify_via_socket_conversation_message_updated,
 )
-from .errors import ConversationError
+from .errors import ConversationError, ConversationHandledBySupportTeamError
 
 _logger = logging.getLogger(__name__)
 
@@ -245,6 +246,13 @@ async def create_support_message(
             msg = f"Unknown conversation user type: {conversation_user_type}"
             raise ConversationError(msg)
 
+    product = products_service.get_product(app, product_name=product_name)
+    # A chatbot account enrolled in the support group is still not a support team member:
+    # its own reply must not take the conversation away from itself
+    is_support_team_member = (
+        conversation_user_type == ConversationUserType.SUPPORT_USER and user_id != product.support_chatbot_user_id
+    )
+
     message = await _create_message(
         app,
         user_id=user_id,
@@ -253,16 +261,22 @@ async def create_support_message(
         type_=type_,
     )
     # NOTE: Update conversation last modified (for frontend listing), read states, and auto-unarchive
+    updates = ConversationPatchDB(
+        is_read_by_user=_is_read_by_user,
+        is_read_by_support=_is_read_by_support,
+        last_message_created_at=message.created,
+        status=ConversationStatus.ACTIVE,
+    )
+    if is_support_team_member:
+        # Set only here: the repository update writes the fields that were set, so leaving
+        # this out keeps a customer or chatbot reply from clearing the quiet timestamp
+        updates.last_support_team_member_message_at = message.created
+
     await _conversation_repository.update(
         app,
         conversation_id=conversation.conversation_id,
         project_uuid_or_none=None,
-        updates=ConversationPatchDB(
-            is_read_by_user=_is_read_by_user,
-            is_read_by_support=_is_read_by_support,
-            last_message_created_at=message.created,
-            status=ConversationStatus.ACTIVE,
-        ),
+        updates=updates,
     )
 
     await _notify_conversation_message_created(
@@ -300,7 +314,6 @@ async def create_support_message(
 
     # 3. Create or reopen FogBugz case if applicable
 
-    product = products_service.get_product(app, product_name=product_name)
     fogbugz_settings_or_none = app[APP_SETTINGS_APPKEY].WEBSERVER_FOGBUGZ
     _conversation_url = f"{product.base_url}#/conversation/{conversation.conversation_id}"
 
@@ -390,17 +403,32 @@ async def trigger_chatbot_processing(
     conversation: ConversationGetDB,
     message_id: ConversationMessageID,
 ) -> None:
+    """Hands a conversation to the chatbot so it can answer the customer.
+
+    Two guards make this a no-op, and the caller gets its 204 back: the actor is not a
+    customer, or the message is no longer the latest one (the customer wrote again, and a
+    newer trigger is on its way). Both mean there is nothing to answer, so there is
+    nothing to tell the client.
+
+    A support team member handling the conversation is a different case: the request is
+    meaningful but refused, and the client has to react by dropping its "chatbot is
+    thinking" state, so this one raises.
+
+    Raises:
+        ConversationHandledBySupportTeamError: a support team member answered recently,
+            so the chatbot must stay out of a conversation a human is handling.
+    """
     assert product_name  # nosec
 
     if conversation_user_type != ConversationUserType.REGULAR_USER:
-        _logger.warning(
+        _logger.info(
             "Chatbot processing can only be triggered by regular users. "
             "Conversation ID: %s, User ID: %s, Conversation User Type: %s",
             conversation.conversation_id,
             user_id,
             conversation_user_type,
         )
-        return
+        return  # no-op
 
     # Check if message is the last one in the conversation
     _, messages = await _conversation_message_repository.list_(
@@ -411,14 +439,26 @@ async def trigger_chatbot_processing(
         order_by=OrderBy(field=IDStr("created"), direction=OrderDirection.DESC),  # Latest message first
     )
     if not messages or messages[0].message_id != message_id:
-        _logger.warning(
+        _logger.info(
             "Chatbot processing can only be triggered for the last message in the conversation. "
             "Conversation ID: %s, Message ID: %s, Last Message ID: %s",
             conversation.conversation_id,
             message_id,
             messages[0].message_id if messages else "N/A",
         )
-        return
+        return  # no-op
+
+    quiet_time = get_quiet_time_after_support_team_message(app)
+    if _conversation_service.is_support_team_member_present(
+        conversation,
+        now=datetime.now(UTC),
+        quiet_time=quiet_time,
+    ):
+        raise ConversationHandledBySupportTeamError(
+            conversation_id=conversation.conversation_id,
+            user_id=user_id,
+            quiet_time_in_minutes=int(quiet_time.total_seconds() // 60),
+        )
 
     await _trigger_chatbot_processing(
         app,

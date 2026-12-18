@@ -6,6 +6,7 @@
 
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 import respx
@@ -16,13 +17,12 @@ from models_library.conversations import (
     ConversationMessageGetDB,
     ConversationMessageType,
 )
-from models_library.groups import GroupMember
+from models_library.groups import GroupID
 from models_library.rabbitmq_messages import WebserverChatbotRabbitMessage
 from pydantic import TypeAdapter
 from pytest_mock import MockerFixture, MockType
 from pytest_simcore.helpers.typing_env import EnvVarsDict
 from pytest_simcore.helpers.webserver_users import UserInfoDict
-from simcore_service_webserver.chatbot import _process_chatbot_trigger_service
 from simcore_service_webserver.chatbot._client import Message
 from simcore_service_webserver.chatbot._process_chatbot_trigger_service import (
     _process_chatbot_trigger_message,
@@ -45,10 +45,10 @@ def mocked_conversations_service(
     faker: Faker,
 ) -> dict:
     # Mock message objects with content attribute
-    conversation_id = faker.uuid4()
+    conversation_id = faker.uuid4(cast_to=None)
     mock_message_1 = ConversationMessageGetDB(
-        message_id=faker.uuid4(),
-        user_group_id=int(user["primary_gid"]),
+        message_id=faker.uuid4(cast_to=None),
+        user_group_id=GroupID(int(user["primary_gid"])),
         conversation_id=conversation_id,
         content="Hello, I need help with my simulation",
         type=ConversationMessageType.MESSAGE,
@@ -57,8 +57,8 @@ def mocked_conversations_service(
     )
 
     mock_message_2 = ConversationMessageGetDB(
-        message_id=faker.uuid4(),
-        user_group_id=int(support_team_user["primary_gid"]),
+        message_id=faker.uuid4(cast_to=None),
+        user_group_id=GroupID(int(support_team_user["primary_gid"])),
         conversation_id=conversation_id,
         content="Great, I will let the bot help you.",
         type=ConversationMessageType.MESSAGE,
@@ -67,8 +67,8 @@ def mocked_conversations_service(
     )
 
     mock_message_3 = ConversationMessageGetDB(
-        message_id=faker.uuid4(),
-        user_group_id=int(chatbot_user["primary_gid"]),
+        message_id=faker.uuid4(cast_to=None),
+        user_group_id=GroupID(int(chatbot_user["primary_gid"])),
         conversation_id=conversation_id,
         content="Sure, I'd be happy to help you with that.",
         type=ConversationMessageType.MESSAGE,
@@ -77,8 +77,8 @@ def mocked_conversations_service(
     )
 
     mock_message_4 = ConversationMessageGetDB(
-        message_id=faker.uuid4(),
-        user_group_id=int(user["primary_gid"]),
+        message_id=faker.uuid4(cast_to=None),
+        user_group_id=GroupID(int(user["primary_gid"])),
         conversation_id=conversation_id,
         content="It's not working properly",
         type=ConversationMessageType.MESSAGE,
@@ -109,27 +109,38 @@ def mocked_conversations_service(
     # Mock create_support_message
     create_message_mock = mocker.patch.object(conversations_service, "create_support_message")
 
+    # The consumer re-reads the conversation because the trigger carries a snapshot, and the
+    # conversation of these tests does not exist in the database
+    conversation = ConversationGetDB.model_validate(
+        {**ConversationGetDB.model_json_schema()["examples"][0], "conversation_id": conversation_id}
+    )
+    get_conversation_mock = mocker.patch.object(conversations_service, "get_conversation", return_value=conversation)
+
     return {
         "list_messages": list_messages_mock,
         "create_message": create_message_mock,
+        "get_conversation": get_conversation_mock,
+        "conversation": conversation,
         "mock_messages": mock_messages,
     }
 
 
 @pytest.fixture
-async def mocked_list_groups_members(mocker: MockerFixture, support_team_user: UserInfoDict) -> MockType:
-    mocked_list_group_members = mocker.patch.object(_process_chatbot_trigger_service, "list_group_members")
-    mocked_list_group_members.return_value = [
-        GroupMember(
-            id=support_team_user["id"],
-            primary_gid=int(support_team_user["primary_gid"]),
-            name=support_team_user["name"],
-            first_name=support_team_user.get("first_name"),
-            last_name=support_team_user.get("last_name"),
-            email=support_team_user["email"],
-        )
-    ]
-    return mocked_list_group_members
+def trigger_message_bytes(faker: Faker, user: UserInfoDict) -> bytes:
+    conversation = ConversationGetDB.model_json_schema()["examples"][0]
+    conversation["user_group_id"] = user["primary_gid"]
+    message = WebserverChatbotRabbitMessage(
+        conversation=conversation,
+        last_message_id=faker.uuid4(cast_to=None),
+    )
+    return message.model_dump_json().encode()
+
+
+@pytest.fixture
+async def mocked_support_team_member_gids(mocker: MockerFixture, support_team_user: UserInfoDict) -> MockType:
+    mock = mocker.patch.object(conversations_service, "get_support_team_member_primary_gids")
+    mock.return_value = {int(support_team_user["primary_gid"])}
+    return mock
 
 
 async def test_process_chatbot_trigger_message(
@@ -137,25 +148,16 @@ async def test_process_chatbot_trigger_message(
     client: TestClient,
     user: UserInfoDict,
     mocked_get_current_product: MockType,
-    mocked_list_groups_members: MockType,
+    mocked_support_team_member_gids: MockType,
     mocked_chatbot_api: respx.MockRouter,
     mocked_conversations_service: dict,
+    trigger_message_bytes: bytes,
 ):
     assert client.app
 
-    # Prepare message to bytes for processing
-    _conversation = ConversationGetDB.model_json_schema()["examples"][0]
-    _conversation["user_group_id"] = user["primary_gid"]
-    _message = WebserverChatbotRabbitMessage(
-        conversation=_conversation,
-        last_message_id="42838344-03de-4ce2-8d93-589a5dcdfd05",
-    )
-    assert _message
-
-    message_bytes = _message.model_dump_json().encode()
-
     # This is the function under test
-    await _process_chatbot_trigger_message(app=client.app, data=message_bytes)
+    processed = await _process_chatbot_trigger_message(app=client.app, data=trigger_message_bytes)
+    assert processed is True
 
     # Assert that the necessary service calls were made
     # NOTE: list_messages is called twice - once with limit=1 and once with limit=20
@@ -183,4 +185,38 @@ async def test_process_chatbot_trigger_message(
         assert conversation_msg.content == chatbot_msg.content
 
     mocked_conversations_service["create_message"].assert_called_once()
-    mocked_list_groups_members.assert_called_once()
+    mocked_support_team_member_gids.assert_called_once()
+
+
+async def test_process_chatbot_trigger_message_skipped_while_support_team_member_is_handling(
+    app_environment: EnvVarsDict,
+    client: TestClient,
+    user: UserInfoDict,
+    mocked_get_current_product: MockType,
+    mocked_support_team_member_gids: MockType,
+    mocked_chatbot_api_may_stay_unused: respx.MockRouter,
+    mocked_conversations_service: dict,
+    trigger_message_bytes: bytes,
+):
+    """A trigger can sit in the queue while a support team member joins the conversation.
+
+    Answering then would talk over the human, so the message is skipped and acknowledged:
+    re-delivering it would produce the same answer later on.
+    """
+    assert client.app
+
+    mocked_conversations_service["get_conversation"].return_value = mocked_conversations_service[
+        "conversation"
+    ].model_copy(
+        update={
+            "conversation_id": mocked_conversations_service["conversation"].conversation_id,
+            "last_support_team_member_message_at": datetime.now(UTC),
+        }
+    )
+
+    processed = await _process_chatbot_trigger_message(app=client.app, data=trigger_message_bytes)
+
+    assert processed is True
+    assert mocked_chatbot_api_may_stay_unused.calls.call_count == 0
+    mocked_conversations_service["create_message"].assert_not_called()
+    mocked_support_team_member_gids.assert_not_called()

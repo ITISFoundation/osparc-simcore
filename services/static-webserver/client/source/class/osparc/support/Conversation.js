@@ -36,6 +36,9 @@ qx.Class.define("osparc.support.Conversation", {
       FOLLOW_UP: "followUp",
     },
     TRIGGER_CHATBOT_DELAY: 2000,
+    // A trigger accepted by the backend can still produce no reply, so stop claiming the
+    // chatbot is thinking after this long
+    CHATBOT_ANSWER_TIMEOUT: 30000,
   },
 
   properties: {
@@ -50,6 +53,7 @@ qx.Class.define("osparc.support.Conversation", {
   members: {
     __bookACallInfo: null,
     __triggerChatbotTimer: null,
+    __chatbotAnswerTimer: null,
 
     _createChildControlImpl: function(id) {
       let control;
@@ -198,13 +202,12 @@ qx.Class.define("osparc.support.Conversation", {
         conversation.setReadBy(true);
       }
 
-      // hide thinking response if the message is from the chatbot
-      if (
-        osparc.store.Groups.getInstance().isChatbotEnabled() &&
-        osparc.store.Groups.getInstance().getChatbot().getGroupId() === message.getUserGroupId()
-      ) {
+      // Stop waiting as soon as anybody but myself replies: the chatbot answered, or a
+      // support team member took the conversation over and no answer is coming
+      if (message.getUserGroupId() !== osparc.store.Groups.getInstance().getMyGroupId()) {
         this.setChatbotTriggerState("idle");
         this.__clearTriggerChatbotTimer();
+        this.__clearChatbotAnswerTimer();
       }
     },
 
@@ -235,6 +238,7 @@ qx.Class.define("osparc.support.Conversation", {
 
       // clear any previous timer
       this.__clearTriggerChatbotTimer();
+      this.__clearChatbotAnswerTimer();
 
       // show thinking response
       this.setChatbotTriggerState("waiting");
@@ -245,9 +249,39 @@ qx.Class.define("osparc.support.Conversation", {
       this.__triggerChatbotTimer = setTimeout(() => {
         this.__triggerChatbotTimer = null;
         osparc.store.ConversationsSupport.getInstance().triggerChatbot(conversationId, messageId)
-          .then(() => this.setChatbotTriggerState("triggered"))
-          .catch(() => this.setChatbotTriggerState("idle"));
+          .then(() => {
+            this.setChatbotTriggerState("triggered");
+            this.__startChatbotAnswerTimer();
+          })
+          // A 409 says a support team member handles this conversation: nothing is coming
+          // and the user must not be told, they are already being attended to. Any other
+          // error is unexpected and still reported.
+          .catch(err => {
+            this.setChatbotTriggerState("idle");
+            if ("status" in err && err.status === 409) {
+              return;
+            }
+            osparc.FlashMessenger.logError(err);
+          });
       }, this.self().TRIGGER_CHATBOT_DELAY);
+    },
+
+    __startChatbotAnswerTimer: function() {
+      this.__clearChatbotAnswerTimer();
+      this.__chatbotAnswerTimer = setTimeout(() => {
+        this.__chatbotAnswerTimer = null;
+        if (this.isDisposed()) {
+          return;
+        }
+        this.setChatbotTriggerState("idle");
+      }, this.self().CHATBOT_ANSWER_TIMEOUT);
+    },
+
+    __clearChatbotAnswerTimer: function() {
+      if (this.__chatbotAnswerTimer) {
+        clearTimeout(this.__chatbotAnswerTimer);
+        this.__chatbotAnswerTimer = null;
+      }
     },
 
     __clearTriggerChatbotTimer: function() {
