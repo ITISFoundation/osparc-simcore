@@ -1,5 +1,5 @@
 import logging
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Any, Final, Literal, Self
 
 import httpx2
 from aiohttp import web
@@ -28,17 +28,31 @@ class ChatResponse(BaseModel):
     choices: Annotated[list[ResponseItem], Field(description="Answer from the chatbot")]
 
 
-class Message(BaseModel):
+class Participant(BaseModel):
+    """Whoever or whatever produces a message: a person, a model, an application.
+
+    A role says how the model treats a message, not who wrote it; the name does.
+    See GLOSSARY.md § Chatbot Support Conversation.
+    """
+
     role: Literal["user", "assistant", "developer"]
-    content: Annotated[str, Field(description="Content of the message")]
-    name: Annotated[str | None, Field(description="Optional name of the message sender")] = None
+    name: Annotated[str | None, Field(description="Optional name of the participant")] = None
 
     @model_validator(mode="after")
-    def check_name_requires_user_role(self) -> Message:
+    def check_name_requires_user_role(self) -> Self:
         if self.name is not None and self.role != "user":
             msg = "Currently the chatbot only supports name for the user role"
             raise ValueError(msg)
         return self
+
+
+class Message(Participant):
+    """One entry in a conversation: what was said, by whom.
+
+    See GLOSSARY.md § Chatbot Support Conversation.
+    """
+
+    content: Annotated[str, Field(description="Content of the message")]
 
 
 class ChatbotRestClient:
