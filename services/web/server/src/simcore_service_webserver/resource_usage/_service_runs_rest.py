@@ -72,6 +72,10 @@ _ResourceUsagesListOrderQueryParams: type[RequestParameters] = create_ordering_q
         "service_run_status",
         "credit_cost",
         "transaction_status",
+        "project_tags",
+        "job_name",
+        "group_name",
+        "project_display_name",
     },
     default=OrderBy(field=IDStr("started_at"), direction=OrderDirection.DESC),
     ordering_fields_api_to_column_map={

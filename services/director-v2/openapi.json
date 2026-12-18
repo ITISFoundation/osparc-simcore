@@ -1503,6 +1503,30 @@
             "title": "Collection Run Id",
             "description": "In case start_pipeline is True, this is the collection run id to which the comp run belongs."
           },
+          "job_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Name",
+            "description": "Display name of the job, taken from the project's custom metadata"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name",
+            "description": "Display name of the group of runs this job belongs to"
+          },
           "encryption": {
             "anyOf": [
               {
