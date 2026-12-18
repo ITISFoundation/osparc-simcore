@@ -149,6 +149,7 @@ def _random_digest(path: Path, *, exc_info: bool = False) -> str:
 def _hash_candidate(candidate: _Candidate, cache: PortSignatureCache, mode: ScanMode) -> _Hashed:
     rel_path, path, file_stat = candidate
     if file_stat is None:
+        # a candidate without a stat cannot be compared: it must never look unchanged
         return _Hashed(rel_path=rel_path, digest=_random_digest(path), cached=None)
     if mode is ScanMode.USE_CACHE:
         cached = cache.files.get(rel_path)
@@ -157,6 +158,7 @@ def _hash_candidate(candidate: _Candidate, cache: PortSignatureCache, mode: Scan
     try:
         digest = _hash_file(path)
     except OSError:
+        # content that cannot be read may differ from the cached digest
         return _Hashed(rel_path=rel_path, digest=_random_digest(path, exc_info=True), cached=None)
     return _Hashed(rel_path=rel_path, digest=digest, cached=CachedFile(*file_stat, digest=digest))
 
