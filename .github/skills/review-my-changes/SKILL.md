@@ -181,14 +181,15 @@ After completing the full analysis, produce a **summary report** structured as f
 Coverage, Snippet Verification
 
 ### Overview
+
 <1-3 sentence summary of the overall quality of the changes>
 
 ### Findings
 
-| # | Severity | Category | File | Description |
-|---|----------|----------|------|-------------|
-| 1 | ... | ... | ... | ... |
-| 2 | ... | ... | ... | ... |
+| #   | Severity | Category | File | Description |
+| --- | -------- | -------- | ---- | ----------- |
+| 1   | ...      | ...      | ...  | ...         |
+| 2   | ...      | ...      | ...  | ...         |
 ```
 
 **Severity levels**:
