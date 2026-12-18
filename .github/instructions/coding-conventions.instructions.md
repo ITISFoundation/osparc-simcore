@@ -8,7 +8,7 @@ Language-independent rules for code files. Follow them together with the
 per-language instructions; where those add language-specific detail, follow both:
 
 - [Python](python.instructions.md)
-- [JavaScript](node.instructions.md)
+- [JavaScript](javascript.instructions.md)
 - [Shell scripts](shell.instructions.md)
 - [Makefiles](makefiles.instructions.md)
 

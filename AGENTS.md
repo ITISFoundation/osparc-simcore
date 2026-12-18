@@ -118,7 +118,7 @@ globs. Read every file whose `applyTo` pattern matches what you are editing:
 - [Helmfile Go templates](.github/instructions/helmfile-go-templates.instructions.md)
 - [Simcore service chart](.github/instructions/simcore-service-chart.instructions.md)
 - [Kubernetes (helmfile, values, kind)](.github/instructions/kubernetes.instructions.md)
-- [JavaScript](.github/instructions/node.instructions.md)
+- [JavaScript](.github/instructions/javascript.instructions.md)
 - [Shell scripts](.github/instructions/shell.instructions.md)
 
 ## graphify
