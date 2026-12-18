@@ -10,7 +10,6 @@ from models_library.services_resources import (
 from pydantic import ByteSize
 from servicelib.common_headers import X_SIMCORE_USER_AGENT
 from settings_library import webserver
-from settings_library.utils_session import DEFAULT_SESSION_COOKIE_NAME
 
 from ....core.dynamic_services_settings import DynamicServicesSettings
 from ....core.dynamic_services_settings.proxy import DynamicSidecarProxySettings
@@ -69,6 +68,10 @@ def get_dynamic_proxy_spec(
     if proxy_settings.PROXY_EXPOSE_PORT:
         ports.append({"Protocol": "tcp", "TargetPort": 80})
 
+    sec_headers = f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-security-headers.headers."
+    forward_auth = f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-auth.forwardauth."
+    router = f"traefik.http.routers.{scheduler_data.proxy_service_name}."
+
     return {
         "endpoint_spec": {"Ports": ports} if ports else {},
         "labels": {
@@ -76,28 +79,30 @@ def get_dynamic_proxy_spec(
             "traefik.swarm.network": swarm_network_name,
             "traefik.enable": "true",
             # security
-            f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-security-headers.headers.accesscontrolallowcredentials": "true",
-            f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-security-headers.headers.customresponseheaders.Content-Security-Policy": f"frame-ancestors {scheduler_data.request_dns} {scheduler_data.node_uuid}.services.{scheduler_data.request_dns}",
-            f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-security-headers.headers.accesscontrolallowmethods": "GET,OPTIONS,PUT,POST,DELETE,PATCH,HEAD",
-            f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-security-headers.headers.accesscontrolallowheaders": f"{X_SIMCORE_USER_AGENT},Set-Cookie",
-            f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-security-headers.headers.accessControlAllowOriginList": ",".join(
+            f"{sec_headers}accesscontrolallowcredentials": "true",
+            f"{sec_headers}customresponseheaders.Content-Security-Policy": (
+                f"frame-ancestors {scheduler_data.request_dns} "
+                f"{scheduler_data.node_uuid}.services.{scheduler_data.request_dns}"
+            ),
+            f"{sec_headers}accesscontrolallowmethods": "GET,OPTIONS,PUT,POST,DELETE,PATCH,HEAD",
+            f"{sec_headers}accesscontrolallowheaders": f"{X_SIMCORE_USER_AGENT},Set-Cookie",
+            f"{sec_headers}accessControlAllowOriginList": ",".join(
                 [
                     f"{scheduler_data.request_scheme}://{scheduler_data.request_dns}",
                     f"{scheduler_data.request_scheme}://{scheduler_data.node_uuid}.services.{scheduler_data.request_dns}",
                 ]
             ),
-            f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-security-headers.headers.accesscontrolmaxage": "100",
-            f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-security-headers.headers.addvaryheader": "true",
+            f"{sec_headers}accesscontrolmaxage": "100",
+            f"{sec_headers}addvaryheader": "true",
             # auth
-            f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-auth.forwardauth.address": f"{wb_auth_settings.api_base_url}/auth:check",
-            f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-auth.forwardauth.trustForwardHeader": "true",
-            f"traefik.http.middlewares.{scheduler_data.proxy_service_name}-auth.forwardauth.authResponseHeaders": f"Set-Cookie,{DEFAULT_SESSION_COOKIE_NAME}",
+            f"{forward_auth}address": f"{wb_auth_settings.api_base_url}/auth:check",
+            f"{forward_auth}trustForwardHeader": "true",
             # routing
             f"traefik.http.services.{scheduler_data.proxy_service_name}.loadbalancer.server.port": "80",
-            f"traefik.http.routers.{scheduler_data.proxy_service_name}.entrypoints": "http",
-            f"traefik.http.routers.{scheduler_data.proxy_service_name}.priority": "10",
-            f"traefik.http.routers.{scheduler_data.proxy_service_name}.rule": rf"HostRegexp(`{scheduler_data.node_uuid}\.services\.(?P<host>.+)`)",
-            f"traefik.http.routers.{scheduler_data.proxy_service_name}.middlewares": ",".join(
+            f"{router}entrypoints": "http",
+            f"{router}priority": "10",
+            f"{router}rule": rf"HostRegexp(`{scheduler_data.node_uuid}\.services\.(?P<host>.+)`)",
+            f"{router}middlewares": ",".join(
                 [
                     f"{dynamic_services_scheduler_settings.SWARM_STACK_NAME}_gzip@swarm",
                     f"{scheduler_data.proxy_service_name}-security-headers",
@@ -140,9 +145,11 @@ def get_dynamic_proxy_spec(
                 "Command": [
                     "sh",
                     "-c",
-                    f"echo -e '{caddy_file}' > /etc/caddy/Caddyfile && "
-                    "cat /etc/caddy/Caddyfile && "
-                    "caddy run --adapter caddyfile --config /etc/caddy/Caddyfile",
+                    (
+                        f"echo -e '{caddy_file}' > /etc/caddy/Caddyfile && "
+                        "cat /etc/caddy/Caddyfile && "
+                        "caddy run --adapter caddyfile --config /etc/caddy/Caddyfile"
+                    ),
                 ],
                 "Mounts": mounts,
             },
