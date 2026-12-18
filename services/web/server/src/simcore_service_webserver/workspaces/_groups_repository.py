@@ -13,11 +13,15 @@ from simcore_postgres_database.utils_repos import (
     transaction_context,
 )
 from sqlalchemy import func, literal_column
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
-from sqlalchemy.sql import select
+from sqlalchemy.sql import Executable, select
 
 from ..db.plugin import get_asyncpg_engine
-from .errors import WorkspaceGroupNotFoundError
+from .errors import (
+    WorkspaceGroupAlreadyExistsError,
+    WorkspaceGroupNotFoundError,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -47,26 +51,31 @@ async def create_workspace_group(
     write: bool,
     delete: bool,
 ) -> WorkspaceGroupGetDB:
+    stmt: Executable = (
+        pg_insert(workspaces_access_rights)
+        .values(
+            workspace_id=workspace_id,
+            gid=group_id,
+            read=read,
+            write=write,
+            delete=delete,
+            created=func.now(),
+            modified=func.now(),
+        )
+        .on_conflict_do_nothing(
+            index_elements=[
+                workspaces_access_rights.c.workspace_id,
+                workspaces_access_rights.c.gid,
+            ]
+        )
+        .returning(literal_column("*"))
+    )
     row: object | None
     async with transaction_context(get_asyncpg_engine(app), connection) as conn:
-        row = await (
-            await conn.stream(
-                workspaces_access_rights.insert()
-                .values(
-                    workspace_id=workspace_id,
-                    gid=group_id,
-                    read=read,
-                    write=write,
-                    delete=delete,
-                    created=func.now(),
-                    modified=func.now(),
-                )
-                .returning(literal_column("*"))
-            )
-        ).first()
-        if row is None:
-            raise WorkspaceGroupNotFoundError(workspace_id=workspace_id, group_id=group_id)
-        return WorkspaceGroupGetDB.model_validate(row)
+        row = (await conn.execute(stmt)).one_or_none()
+    if row is None:
+        raise WorkspaceGroupAlreadyExistsError(workspace_id=workspace_id, group_id=group_id)
+    return WorkspaceGroupGetDB.model_validate(row)
 
 
 async def list_workspace_groups(

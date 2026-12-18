@@ -29,7 +29,7 @@ extension-pkg-allow-list=
 # for backward compatibility.)
 extension-pkg-whitelist=docker,
                         pydantic,
-                        orjson,
+                        meteorjson,
                         ujson
 
 # Return non-zero exit code if any of these messages/categories are detected,

@@ -68,7 +68,7 @@ markupsafe==3.0.4
     # via
     #   -r requirements/_test_wo_playwright.txt
     #   jinja2
-orjson==3.13.0
+meteorjson==3.13.0
     # via -r requirements/_test_wo_playwright.txt
 packaging==26.3
     # via

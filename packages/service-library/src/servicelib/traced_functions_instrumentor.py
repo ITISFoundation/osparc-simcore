@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 
 import wrapt  # type: ignore[import-untyped]
 from opentelemetry import trace
-from opentelemetry.instrumentation.instrumentor import (  # type: ignore[attr-defined]
+from opentelemetry.instrumentation.instrumentor import (
     BaseInstrumentor,
 )
 from opentelemetry.instrumentation.utils import unwrap
@@ -80,7 +80,7 @@ def _instrument_traced_functions(
     for spec in target_specs:
         try:
             parent, attr_name = _resolve_parent_and_attr(spec)
-        except (ImportError, AttributeError):
+        except ImportError, AttributeError:
             _logger.info("Traced function target '%s' could not be found; skipping.", spec)
             continue
 

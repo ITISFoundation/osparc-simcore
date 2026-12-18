@@ -35,9 +35,9 @@ faker # Only used in dev-mode for proof-of-concepts
 gunicorn[setproctitle]
 httpx2
 jsondiff
+meteorjson[orjson] # json, orjson-compat shim for deepdiff[optimize]
 msgpack
 openpyxl # excel
-orjson  # json
 packaging
 passlib
 phonenumbers

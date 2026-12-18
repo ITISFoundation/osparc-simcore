@@ -1,9 +1,12 @@
 from common_library.errors_classes import OsparcErrorMixin
 
 
-class BaseChatbotException(OsparcErrorMixin, Exception):
-    """Base exception for chatbot errors"""
+class BaseChatbotError(OsparcErrorMixin, Exception): ...
 
 
-class NoResponseFromChatbotError(BaseChatbotException):
+class NoResponseFromChatbotError(BaseChatbotError):
     msg_template = "No response received from chatbot for chat completion {chat_completion_id}"
+
+
+class ChatbotNotSetupError(BaseChatbotError):
+    msg_template = "Chatbot is not usable since it is still not initialized"

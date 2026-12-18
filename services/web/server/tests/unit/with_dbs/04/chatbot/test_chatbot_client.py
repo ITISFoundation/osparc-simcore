@@ -7,7 +7,9 @@
 
 import json
 
+import pytest
 import respx
+from aiohttp import web
 from aiohttp.test_utils import TestClient
 from faker import Faker
 from pytest_simcore.helpers.typing_env import EnvVarsDict
@@ -16,6 +18,7 @@ from simcore_service_webserver.chatbot._client import (
     ResponseMessage,
     get_chatbot_rest_client,
 )
+from simcore_service_webserver.chatbot.exceptions import ChatbotNotSetupError
 from simcore_service_webserver.chatbot.settings import ChatbotSettings
 
 pytest_simcore_core_services_selection = [
@@ -46,3 +49,14 @@ async def test_chatbot_client(
     assert isinstance(output, ResponseMessage)
     assert output.content == "42"
     _ = json.loads(mocked_chatbot_api.calls[0].request.content.decode())
+
+
+def test_get_chatbot_rest_client_requires_setup():
+    """An application that never ran setup_chatbot_rest_client has no client to hand
+    out. It must raise the chatbot error, not a bare KeyError on the application key.
+    """
+    unsetup_app = web.Application()
+    with pytest.raises(ChatbotNotSetupError) as exc_info:
+        get_chatbot_rest_client(unsetup_app)
+
+    assert "not initialized" in str(exc_info.value)
