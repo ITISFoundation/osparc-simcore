@@ -22,10 +22,10 @@ requested on its own:
   commit so that Renovate can push its own fix first;
 - 🙋-needs-takeover and its assignee removed from a ready pull request whose checks are
   green again;
-- a draft is left alone while reviewers still owe it one, or when a person put
-  🤖-do-not-merge on it. A review already cast is not a reason: GitHub requests reviewers only
-  when a pull request stops being a draft, so a review left on a draft leaves nothing pending
-  and the pull request would stay a draft however long its checks fail;
+- a draft is left alone while a requested review is still missing, while the latest review
+  of a reviewer requests changes, or while it carries 🤖-do-not-merge. An approval or a
+  comment on a draft does not hold it: GitHub requests reviewers only when a pull request
+  leaves draft, so otherwise it would stay a draft with nobody asked to review it;
 - every draft gets the pins its diff moved besides the dependency of its title
   commented, each with what carried the new version, edited in place on later runs.
 
@@ -221,16 +221,27 @@ class PullRequest:
         return gh_json("api", f"repos/{self.repo}/{path}")
 
     def held_by_a_person(self) -> bool:
-        """Whether someone is already handling this draft: reviewers still owe it a review,
-        or a person holds it back with 🤖-do-not-merge. A review already cast asks nothing of
-        anyone — GitHub requests reviewers on the ready transition, so a review left on a
-        draft leaves nothing pending, and the pull request would sit unrequested no matter how
-        long its checks fail"""
+        """Whether a person is handling this draft: a requested review is still missing, the
+        latest review of a reviewer requests changes, or it carries 🤖-do-not-merge.
+
+        Requested changes hold it because the renovate-fast Mergify queue does not check for
+        them, and submitting them removes the reviewer from the requested ones. An approval
+        or a comment does not hold it: GitHub requests reviewers only when a pull request
+        leaves draft, so otherwise it would stay a draft with nobody asked to review it"""
         if DO_NOT_MERGE_LABEL in self.labels:
             return True
         requested = self.api(f"pulls/{self.number}/requested_reviewers")
         assert isinstance(requested, dict)
-        return len(requested.get("users", [])) + len(requested.get("teams", [])) > 0
+        if len(requested.get("users", [])) + len(requested.get("teams", [])) > 0:
+            return True
+        reviews = self.api(f"pulls/{self.number}/reviews?per_page=100")
+        assert isinstance(reviews, list)
+        latest_verdicts: dict[str, str] = {}
+        for review in reviews:
+            # a COMMENTED review leaves the earlier verdict standing; a dismissed one reads DISMISSED
+            if review["state"] in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
+                latest_verdicts[str((review.get("user") or {}).get("login", ""))] = review["state"]
+        return "CHANGES_REQUESTED" in latest_verdicts.values()
 
     def read(self) -> None:
         """Fills in title, head branch, labels, assignees and checks. A pull request with no
@@ -728,7 +739,7 @@ def run(
         pr = PullRequest(number=number, repo=repo)
         pr.read()
         if pr.held_by_a_person():
-            print(f"PR #{pr.number}: reviewers owe it, or a person holds it back")
+            print(f"PR #{pr.number}: a review is missing or requests changes, or 🤖-do-not-merge holds it")
             continue
         verdict = decide(pr.checks)
         if verdict == "no-checks":

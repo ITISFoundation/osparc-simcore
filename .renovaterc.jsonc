@@ -10,7 +10,7 @@
     "enabled": true,
     // The titles of the sections below are fixed, so the cool-down is explained in the
     // header instead. It replaces Renovate's own first line, so the link to the docs stays
-    "header": "This issue lists the updates Renovate detected and what it is holding back. Read the [Dependency Dashboard](https://docs.renovatebot.com/key-concepts/dashboard/) docs to learn more.\n\nUpdates under **Pending Status Checks** are waiting out their release-age cool-down: the release is younger than the `minimumReleaseAge` of its manager (14 days for most of them), so the update has no branch and no pull request yet, and it opens one by itself once it has aged. Ticking a box there creates the pull request now, cool-down included."
+    "header": "This issue lists the updates Renovate detected and what it is holding back. Read the [Dependency Dashboard](https://docs.renovatebot.com/key-concepts/dashboard/) docs to learn more.\n\nUpdates under **Pending Status Checks** are waiting out their release-age cool-down: the release is younger than the `minimumReleaseAge` of its manager (14 days for most of them), so the update usually has no branch and no pull request yet, and it opens one by itself once it has aged. Ticking a box there creates the pull request now, cool-down included."
   },
   // Renovate never merges: Mergify queues its pull requests (see .github/mergify.yml)
   "automerge": false,
@@ -84,14 +84,14 @@
   "prCreation": "not-pending",
   // That hold is not open ended: once the last commit on a branch is older than
   // prNotPendingHours, Renovate opens the pull request with the check still pending. The
-  // 25 h default is shorter than the 14 days of the cool-down below. The branch worker
-  // refuses to *create* a branch for a cooled-down update, so the hold is what keeps the
-  // pull request back too — on a branch that already exists it is the only guard, and such
-  // a draft opened well inside its cool-down. 400 h is more than 14 days, which leaves the
-  // cool-down as the thing deciding when a draft opens. What it costs: a branch held pending
-  // by an unrelated check now waits ~17 days for its draft instead of 25 h. null would drop
-  // the hold, not extend it, and a ticked box on the Dependency Dashboard ignores it anyway
-  "prNotPendingHours": 400,
+  // 25 h default is shorter than the 14 days of the cool-downs below. The branch worker
+  // refuses to *create* a branch for a cooled-down update, so on a branch that already
+  // exists this hold is the only guard. Every package rule that sets a minimumReleaseAge
+  // therefore sets prNotPendingHours to 400 h, which is longer than 14 days.
+  // The top level keeps the 25 h default: a renovate/ branch has no CI check before its
+  // pull request exists (ci-build-test.yml does not run on a push to renovate/...), so an
+  // update without a cool-down is pending until this hold ends. null would drop the hold,
+  // not extend it, and a ticked box on the Dependency Dashboard ignores it anyway
   // Once the release has aged, renovate/stability-days turns green and is the only check of
   // the new branch. Counting it as success opens the pull request in that run; without it
   // a branch whose only checks are Renovate's stays pending and never gets one
@@ -418,7 +418,8 @@
       "matchManagers": [
         "pip-compile"
       ],
-      "minimumReleaseAge": "14 days"
+      "minimumReleaseAge": "14 days",
+      "prNotPendingHours": 400
     },
     {
       "description": "These requirements.txt are pip-compile outputs; let pip-compile own them (avoid double updates)",
@@ -444,14 +445,16 @@
       "matchManagers": [
         "github-actions"
       ],
-      "minimumReleaseAge": "14 days"
+      "minimumReleaseAge": "14 days",
+      "prNotPendingHours": 400
     },
     {
       "description": "pre-commit hooks: the same cool-down as the GitHub Actions, since a rev points at a Git tag of third-party code the same way",
       "matchManagers": [
         "pre-commit"
       ],
-      "minimumReleaseAge": "14 days"
+      "minimumReleaseAge": "14 days",
+      "prNotPendingHours": 400
     },
     {
       "description": "lychee tags the CLI as lychee-v*, next to lychee-lib-v*, old plain v* tags and nightly: only the lychee-v* tags count as versions of the hook rev",
@@ -472,21 +475,24 @@
         "lycheeverse/lychee"
       ],
       "groupName": "lychee",
-      "minimumReleaseAge": "14 days"
+      "minimumReleaseAge": "14 days",
+      "prNotPendingHours": 400
     },
     {
       "description": "Helm charts: the same cool down as the other ecosystems",
       "matchDatasources": [
         "helm"
       ],
-      "minimumReleaseAge": "14 days"
+      "minimumReleaseAge": "14 days",
+      "prNotPendingHours": 400
     },
     {
       "description": "Tools installed with mise: same cool-down as the other ecosystems",
       "matchManagers": [
         "mise"
       ],
-      "minimumReleaseAge": "14 days"
+      "minimumReleaseAge": "14 days",
+      "prNotPendingHours": 400
     },
     {
       "description": "Docker images: one PR per image (no grouping, so an update of one image does not block the others) and majors step only one major at a time (e.g. postgres 14 -> 15, never 14 -> 18). Majors still need approval on the Dependency Dashboard (see the major rule below)",
@@ -522,7 +528,8 @@
       ],
       "groupName": "uv",
       "groupSlug": "uv",
-      "minimumReleaseAge": "14 days"
+      "minimumReleaseAge": "14 days",
+      "prNotPendingHours": 400
     },
     {
       "description": "Python minor/major upgrades are done by hand across the whole repository (see requirements/how-to-upgrade-python.md): base images, .python-version, requires-python, actions/setup-python inputs and the constraints above are never touched by Renovate",
