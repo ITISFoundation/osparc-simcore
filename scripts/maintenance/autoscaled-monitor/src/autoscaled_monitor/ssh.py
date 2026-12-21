@@ -8,7 +8,7 @@ from typing import Any, Final
 
 import arrow
 import asyncssh
-import orjson
+import meteorjson
 import rich
 import typer
 from mypy_boto3_ec2.service_resource import Instance
@@ -297,8 +297,8 @@ async def list_running_dyn_services(
                             tzinfo=datetime.UTC,
                         ).datetime,
                         container,
-                        (orjson.loads(match["service_name"])["name"] if match["service_name"] else ""),
-                        (orjson.loads(match["service_version"])["version"] if match["service_version"] else ""),
+                        (meteorjson.loads(match["service_name"])["name"] if match["service_name"] else ""),
+                        (meteorjson.loads(match["service_version"])["version"] if match["service_version"] else ""),
                         match["product_name"],
                         match["simcore_user_agent"],
                     )
@@ -350,7 +350,7 @@ async def _bastion_connection(
                     private_key_path=state.ssh_key_path,
                 )
             )
-        except (AssertionError, asyncssh.Error, OSError):
+        except AssertionError, asyncssh.Error, OSError:
             rich.print(f"[yellow]No {label} bastion available, SSH operations will use per-instance fallback[/yellow]")
         yield bastion_conn
 

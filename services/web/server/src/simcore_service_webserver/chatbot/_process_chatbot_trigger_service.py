@@ -22,7 +22,7 @@ from ..users import users_service
 from ._client import Message
 from .chatbot_service import get_chatbot_rest_client
 
-_logger = logging.getLogger(__name__)
+_logger: Final[logging.Logger] = logging.getLogger(__name__)
 
 
 _RABBITMQ_WEBSERVER_CHATBOT_CONSUMER_APPKEY: Final = web.AppKey("RABBITMQ_WEBSERVER_CHATBOT_CONSUMER", str)
@@ -30,7 +30,8 @@ _RABBITMQ_WEBSERVER_CHATBOT_CONSUMER_APPKEY: Final = web.AppKey("RABBITMQ_WEBSER
 _CHATBOT_PROCESS_MESSAGE_TTL_IN_MS = 2 * 60 * 60 * 1000  # 2 hours
 
 
-class _Role(NamedTuple):
+class _Participant(NamedTuple):
+    # Participant: Whoever or whatever produces messages: a person, a model, an application.
     role: Literal["user", "assistant", "developer"]
     name: str | None = None
 
@@ -40,27 +41,42 @@ _SUPPORT_ROLE_NAME: Final[str] = "support-team-member"
 _CHATBOT_INSTRUCTION_MESSAGE: Final[str] = """
     This conversation takes place in the context of the {product} product.
     Only answer questions related to this product.
-    The user '{support_role_name}' is a support team member and is
-    assisting users of the {product} product with their inquiries. Help the user by
-    providing answers to their questions. Make your answers concise and to the point.
-    Address users by their name. Be friendly and accommodating.
+    {support_team_note}The user you are answering is a customer of the {product} product.
+    Help them by providing answers to their questions. Make your answers concise and to
+    the point. Be friendly and accommodating.
     """
 
+_SUPPORT_TEAM_NOTE: Final[str] = (
+    f"Some previous messages were written by a support team member ('{_SUPPORT_ROLE_NAME}') "
+    "assisting the customer. Never address the user you are answering by that name. "
+)
 
-async def _get_role(
+
+def _get_instruction_message(*, product: str, is_support_team_member_posted: bool) -> str:
+    # NOTE: the model is not guaranteed to receive the sender of each message, so naming a
+    # support team member that never took part leaves it as the only name available
+    return _CHATBOT_INSTRUCTION_MESSAGE.format(
+        product=product,
+        support_team_note=_SUPPORT_TEAM_NOTE if is_support_team_member_posted else "",
+    )
+
+
+async def _get_participant(
     *,
     app: web.Application,
     message_gid: GroupID,
     chatbot_primary_gid: GroupID,
     support_group_primary_gids: set[GroupID],
-) -> _Role:
+) -> _Participant:
     if message_gid == chatbot_primary_gid:
-        return _Role(role="assistant")
+        return _Participant(role="assistant")
+
     if message_gid in support_group_primary_gids:
-        return _Role(role="user", name=_SUPPORT_ROLE_NAME)
+        return _Participant(role="user", name=_SUPPORT_ROLE_NAME)
+
     user_id = await users_service.get_user_id_from_gid(app=app, primary_gid=message_gid)
     user_full_name = await users_service.get_user_fullname(app=app, user_id=user_id)
-    return _Role(role="user", name=user_full_name["first_name"])
+    return _Participant(role="user", name=user_full_name["first_name"])
 
 
 @log_decorator(_logger, logging.DEBUG)
@@ -79,6 +95,8 @@ async def _process_chatbot_trigger_message(app: web.Application, data: bytes) ->
             )
             _logger.error(error_msg)
             return True  # return true to avoid re-processing
+
+        # Group IDs of actors involved in the conversation
         support_group_primary_gids = set()
         if product.support_standard_group_id is not None:
             support_group_primary_gids = {
@@ -104,23 +122,33 @@ async def _process_chatbot_trigger_message(app: web.Application, data: bytes) ->
             )
             messages_in_db.reverse()  # to have them in ascending order
 
-        messages = [
-            Message(
-                role="developer",
-                content=_CHATBOT_INSTRUCTION_MESSAGE.format(
-                    product=product_name,
-                    support_role_name=_SUPPORT_ROLE_NAME,
-                ),
-            )
-        ]
-        for msg in messages_in_db:
-            role = await _get_role(
+        participants = [
+            await _get_participant(
                 app=app,
                 message_gid=msg.user_group_id,
                 chatbot_primary_gid=chatbot_primary_gid,
                 support_group_primary_gids=support_group_primary_gids,
             )
-            messages.append(Message(role=role.role, name=role.name, content=msg.content))
+            for msg in messages_in_db
+        ]
+
+        # A participant's name cannot decide this: a customer may carry the same first
+        # name, and only the support group says who is on staff
+        is_support_team_member_posted = any(msg.user_group_id in support_group_primary_gids for msg in messages_in_db)
+
+        messages = [
+            Message(
+                role="developer",
+                content=_get_instruction_message(
+                    product=product_name,
+                    is_support_team_member_posted=is_support_team_member_posted,
+                ),
+            )
+        ]
+        messages.extend(
+            Message(role=participant.role, name=participant.name, content=msg.content)
+            for participant, msg in zip(participants, messages_in_db, strict=True)
+        )
 
         # Talk to the chatbot service
         with log_context(

@@ -1,0 +1,4 @@
+# orjson has unpatched vulnerabilities (see requirements/constraints.txt).
+# Third-party code importing orjson (nicegui) gets meteorjson's compatibility
+# module instead, via meteorjson[orjson].
+exclude-dependencies = ["orjson"]

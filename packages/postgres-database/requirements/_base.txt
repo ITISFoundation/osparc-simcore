@@ -16,12 +16,12 @@ mako==1.4.3
     #   alembic
 markupsafe==3.0.3
     # via mako
-multidict==7.0.0
-    # via yarl
-orjson==3.13.0
+meteorjson==3.13.0
     # via
     #   -c requirements/../../../requirements/constraints.txt
     #   -r requirements/../../../packages/common-library/requirements/_base.in
+multidict==7.0.0
+    # via yarl
 propcache==0.4.1
     # via yarl
 pydantic==2.14.4

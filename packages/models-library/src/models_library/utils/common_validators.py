@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from typing import Any, Final
 
 from common_library.json_serialization import json_loads
-from orjson import JSONDecodeError
+from meteorjson import JSONDecodeError
 from pydantic import BaseModel, BeforeValidator
 from pydantic.alias_generators import to_camel
 
