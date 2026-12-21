@@ -6,10 +6,11 @@ import subprocess
 import sys
 from collections.abc import AsyncIterable, Iterator
 from contextlib import suppress
-from typing import Final
+from typing import Annotated, Final
 
 import pytest
 import sqlalchemy as sa
+from annotated_types import doc
 from fastapi import FastAPI, status
 from fastapi.routing import APIRouter, _IncludedRouter
 from helpers import SCREENSHOT_SUFFIX, SCREENSHOTS_PATH
@@ -39,7 +40,6 @@ def _iter_declaring_routers(router: APIRouter) -> Iterator[APIRouter]:
     """Yields router and every router it includes, at any depth."""
     yield router
     for route in router.routes:
-        # an included router is kept behind a mount that points back to it
         included = getattr(route, "original_router", None)
         if isinstance(included, APIRouter):
             yield from _iter_declaring_routers(included)
@@ -53,13 +53,15 @@ def _snapshot_routers(*roots: APIRouter) -> list[tuple[APIRouter, list[BaseRoute
     return [(declaring, list(declaring.routes)) for declaring in routers.values()]
 
 
-# NiceGUI >= 4 removes a page also from the APIRouter that declared it, which would leave the
-# service's module-level routers without their routes for every app created afterwards. Their
-# pristine routes are captured here, before any test can remove them, and restored by
-# reset_nicegui_app.
-_MODULE_PAGE_ROUTERS: Final[list[tuple[APIRouter, list[BaseRoute]]]] = _snapshot_routers(
-    routes_external_scheduler.router, routes_internal_scheduler.router
-)
+_MODULE_PAGE_ROUTERS: Final[
+    Annotated[
+        list[tuple[APIRouter, list[BaseRoute]]],
+        doc(
+            "the service's module-level router routes as they were at import: NiceGUI >= 4 removes"
+            " a page from the router that declared it, and reset_nicegui_app restores these"
+        ),
+    ]
+] = _snapshot_routers(routes_external_scheduler.router, routes_internal_scheduler.router)
 
 
 @pytest.fixture
@@ -128,7 +130,6 @@ def reset_nicegui_app() -> None:
 
     for declaring, routes in _MODULE_PAGE_ROUTERS:
         declaring.routes[:] = routes
-        # included routers serve a snapshot of their routes, so it must be invalidated
         declaring._mark_routes_changed()  # pylint: disable=protected-access # noqa: SLF001
 
 
