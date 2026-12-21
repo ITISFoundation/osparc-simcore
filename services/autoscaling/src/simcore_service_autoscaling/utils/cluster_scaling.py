@@ -36,6 +36,11 @@ def associate_ec2_instances_with_nodes(
         return bool(node.description.hostname == docker_node_name)
 
     for instance_data in ec2_instances:
+        if not instance_data.is_reachable:
+            # AWS assigns the private DNS name some time after launching the instance
+            _logger.info("EC2 instance %s has no private DNS name yet", instance_data.id)
+            non_associated_instances.append(instance_data)
+            continue
         try:
             docker_node_name = utils_ec2.node_host_name_from_ec2_private_dns(instance_data)
         except Ec2InvalidDnsNameError:
