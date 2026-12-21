@@ -270,6 +270,70 @@ async def test_cluster_management_core_removes_long_starting_clusters_after_some
     mocked_dask_ping_scheduler.is_scheduler_busy.assert_not_called()
 
 
+async def test_cluster_management_core_handles_other_clusters_while_an_instance_has_no_dns_name(
+    disable_clusters_management_background_task: None,
+    _base_configuration: None,
+    ec2_client: EC2Client,
+    product_name: ProductName,
+    user_id: UserID,
+    wallet_id: WalletID | None,
+    initialized_app: FastAPI,
+    mocked_dask_ping_scheduler: MockedDaskModule,
+    app_settings: ApplicationSettings,
+    mocker: MockerFixture,
+):
+    """AWS assigns a private DNS name some time after launching an instance
+
+    Such an instance shall not stop the management of the other clusters and shall be
+    terminated as any other cluster that never gets deployed.
+    """
+    created_clusters = await create_cluster(
+        initialized_app,
+        product_name=product_name,
+        user_id=user_id,
+        wallet_id=wallet_id,
+    )
+    stalled_clusters = await create_cluster(
+        initialized_app,
+        product_name=product_name,
+        user_id=UserID(user_id + 1),
+        wallet_id=wallet_id,
+    )
+    assert len(created_clusters) == 1
+    assert len(stalled_clusters) == 1
+
+    without_dns = dataclasses.replace(stalled_clusters[0], aws_private_dns=None)
+    assert not without_dns.is_reachable
+
+    def _with_stalled_launch_time(launch_time: datetime.datetime) -> set[EC2InstanceData]:
+        return {created_clusters[0], dataclasses.replace(without_dns, launch_time=launch_time)}
+
+    # the instance without a private DNS name cannot be pinged, it counts as starting
+    mocked_get_all_clusters = mocker.patch(
+        "simcore_service_clusters_keeper.modules.clusters_management_core.get_all_clusters",
+        autospec=True,
+        return_value=_with_stalled_launch_time(arrow.utcnow().datetime),
+    )
+    await check_clusters(initialized_app)
+    mocked_get_all_clusters.assert_called_once()
+    # only the reachable cluster is pinged and the management cycle ran to completion
+    mocked_dask_ping_scheduler.ping_scheduler.assert_called_once()
+    mocked_dask_ping_scheduler.is_scheduler_busy.assert_called_once()
+    await _assert_instances_state(
+        ec2_client, instance_ids=[created_clusters[0].id, stalled_clusters[0].id], state="running"
+    )
+
+    # once it stalled for longer than allowed, it is terminated as any other starting cluster
+    assert app_settings.CLUSTERS_KEEPER_PRIMARY_EC2_INSTANCES
+    mocked_get_all_clusters.return_value = _with_stalled_launch_time(
+        arrow.utcnow().datetime
+        - app_settings.CLUSTERS_KEEPER_PRIMARY_EC2_INSTANCES.PRIMARY_EC2_INSTANCES_MAX_START_TIME
+    )
+    await check_clusters(initialized_app)
+    await _assert_instances_state(ec2_client, instance_ids=[stalled_clusters[0].id], state="terminated")
+    await _assert_instances_state(ec2_client, instance_ids=[created_clusters[0].id], state="running")
+
+
 def _gauge_value(
     gauge, *, instance_type: str, user_id: UserID, wallet_id: WalletID | None, product_name: ProductName
 ) -> float:

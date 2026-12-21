@@ -13,7 +13,7 @@ def get_scheduler_url(ec2_instance: EC2InstanceData) -> AnyUrl:
     Raises:
         EC2InvalidDnsNameError: AWS has not assigned a private DNS name to the instance yet
     """
-    if ec2_instance.aws_private_dns is None:
+    if not ec2_instance.is_reachable:
         raise EC2InvalidDnsNameError(instance_id=ec2_instance.id)
     return TypeAdapter(AnyUrl).validate_python(f"tls://{ec2_instance.aws_private_dns}:8786")
 
