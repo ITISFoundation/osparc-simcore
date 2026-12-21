@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import logging
 from typing import Final
 
@@ -51,7 +51,7 @@ def _get_redis_lock_key(*_args, product_name: ProductName, user_id: UserID, wall
     _get_redis_client_from_app,
     lock_key=_get_redis_lock_key,
     blocking=True,
-    blocking_timeout=datetime.timedelta(seconds=10),
+    blocking_timeout=dt.timedelta(seconds=10),
 )
 async def get_or_create_cluster(
     app: FastAPI,

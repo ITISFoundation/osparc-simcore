@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import logging
 from collections.abc import Iterable
 from typing import Final
@@ -55,11 +55,11 @@ def _log_instance(instance: EC2InstanceData) -> str:
     )
 
 
-def _get_instance_last_heartbeat(instance: EC2InstanceData) -> datetime.datetime | None:
+def _get_instance_last_heartbeat(instance: EC2InstanceData) -> dt.datetime | None:
     if last_heartbeat := instance.tags.get(
         HEARTBEAT_TAG_KEY,
     ):
-        last_heartbeat_time: datetime.datetime = arrow.get(last_heartbeat).datetime
+        last_heartbeat_time: dt.datetime = arrow.get(last_heartbeat).datetime
         return last_heartbeat_time
 
     return None

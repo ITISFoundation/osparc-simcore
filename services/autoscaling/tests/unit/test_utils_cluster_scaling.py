@@ -4,7 +4,7 @@
 # pylint: disable=unused-variable
 # pylint: disable=too-many-arguments
 
-import datetime
+import datetime as dt
 import json
 import logging
 import secrets
@@ -471,19 +471,19 @@ def test_sort_drained_nodes_inactivity_timeout(
         selected_ec2_instance_type_with_inactivity_timeout
     ]
     ec2_config.hot_buffer_count = 2
-    ec2_config.hot_buffer_max_inactivity_time = datetime.timedelta(seconds=5)
+    ec2_config.hot_buffer_max_inactivity_time = dt.timedelta(seconds=5)
 
     old_node = create_fake_node()
     assert old_node.spec
     assert old_node.spec.labels is not None
     old_node.spec.labels[_OSPARC_SERVICES_READY_DATETIME_LABEL_KEY] = (
-        datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=10)
+        dt.datetime.now(dt.UTC) - dt.timedelta(seconds=10)
     ).isoformat()
 
     fresh_node = create_fake_node()
     assert fresh_node.spec
     assert fresh_node.spec.labels is not None
-    fresh_node.spec.labels[_OSPARC_SERVICES_READY_DATETIME_LABEL_KEY] = datetime.datetime.now(datetime.UTC).isoformat()
+    fresh_node.spec.labels[_OSPARC_SERVICES_READY_DATETIME_LABEL_KEY] = dt.datetime.now(dt.UTC).isoformat()
 
     drained_nodes = [
         create_associated_instance(

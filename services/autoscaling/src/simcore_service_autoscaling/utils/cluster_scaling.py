@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import functools
 import logging
 import typing
@@ -137,7 +137,7 @@ def sort_drained_nodes(
     all_drained_nodes: list[AssociatedInstance],
 ) -> tuple[DrainedNodes, HotBufferDrainedNodes, TerminatingNodes]:
     assert app_settings.AUTOSCALING_EC2_INSTANCES  # nosec
-    hot_buffer_requirements: dict[InstanceTypeType, tuple[int, datetime.timedelta | None]] = {
+    hot_buffer_requirements: dict[InstanceTypeType, tuple[int, dt.timedelta | None]] = {
         typing.cast(InstanceTypeType, type_name): (config.hot_buffer_count, config.hot_buffer_max_inactivity_time)
         for type_name, config in app_settings.AUTOSCALING_EC2_INSTANCES.EC2_INSTANCES_ALLOWED_TYPES.items()
         if config.hot_buffer_count > 0
@@ -149,7 +149,7 @@ def sort_drained_nodes(
 
     remaining_drained_nodes = [n for n in all_drained_nodes if n not in terminating_nodes]
     candidates_by_type: dict[InstanceTypeType, list[AssociatedInstance]] = {}
-    now = datetime.datetime.now(datetime.UTC)
+    now = dt.datetime.now(dt.UTC)
     for node in remaining_drained_nodes:
         requirement = hot_buffer_requirements.get(node.ec2_instance.type)
         if not requirement:

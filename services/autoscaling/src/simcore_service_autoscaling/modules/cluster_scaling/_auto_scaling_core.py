@@ -1,7 +1,7 @@
 import asyncio
 import collections
 import dataclasses
-import datetime
+import datetime as dt
 import functools
 import itertools
 import logging
@@ -148,7 +148,10 @@ async def _analyze_current_cluster(
 
     # Build adjusted resource map from the already-adjusted allowed_instance_types
     # this accounts for OPS services, sidecar overhead, etc
-    adjusted_resources_by_type = {t.name: t.resources for t in allowed_instance_types}
+    # the explicit type keeps the instance type names from widening to str
+    adjusted_resources_by_type: dict[InstanceTypeType, Resources] = {
+        t.name: t.resources for t in allowed_instance_types
+    }
 
     # get the EC2 instances we have
     existing_ec2_instances = _adjust_instances_resources(
@@ -1052,7 +1055,7 @@ def _find_terminateable_instances(app: FastAPI, cluster: Cluster) -> list[Associ
 
     for instance in cluster.drained_nodes:
         node_last_updated = utils_docker.get_node_last_readiness_update(instance.node)
-        elapsed_time_since_drained = datetime.datetime.now(datetime.UTC) - node_last_updated
+        elapsed_time_since_drained = dt.datetime.now(dt.UTC) - node_last_updated
         _logger.debug("%s", f"{node_last_updated=}, {elapsed_time_since_drained=}")
         if elapsed_time_since_drained > app_settings.AUTOSCALING_EC2_INSTANCES.EC2_INSTANCES_TIME_BEFORE_TERMINATION:
             # let's terminate that one
@@ -1145,8 +1148,8 @@ async def _notify_based_on_machine_type(
     app_settings = get_application_settings(app)
     assert app_settings.AUTOSCALING_EC2_INSTANCES  # nosec
     instance_max_time_to_start = app_settings.AUTOSCALING_EC2_INSTANCES.EC2_INSTANCES_MAX_START_TIME
-    launch_time_to_tasks: dict[datetime.datetime, list] = collections.defaultdict(list)
-    now = datetime.datetime.now(datetime.UTC)
+    launch_time_to_tasks: dict[dt.datetime, list] = collections.defaultdict(list)
+    now = dt.datetime.now(dt.UTC)
     for instance in instances:
         launch_time_to_tasks[instance.ec2_instance.launch_time] += instance.assigned_tasks
 

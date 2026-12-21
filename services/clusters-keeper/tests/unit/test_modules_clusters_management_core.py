@@ -5,7 +5,7 @@
 
 import asyncio
 import dataclasses
-import datetime
+import datetime as dt
 from collections.abc import Awaitable, Callable
 from typing import Final
 from unittest.mock import MagicMock
@@ -40,10 +40,10 @@ from types_aiobotocore_ec2.literals import InstanceStateNameType
 
 @pytest.fixture(params=("with_wallet", "without_wallet"))
 def wallet_id(faker: Faker, request: pytest.FixtureRequest) -> WalletID | None:
-    return faker.pyint(min_value=1) if request.param == "with_wallet" else None
+    return WalletID(faker.pyint(min_value=1)) if request.param == "with_wallet" else None
 
 
-_FAST_TIME_BEFORE_TERMINATION_SECONDS: Final[datetime.timedelta] = datetime.timedelta(seconds=5)
+_FAST_TIME_BEFORE_TERMINATION_SECONDS: Final[dt.timedelta] = dt.timedelta(seconds=5)
 
 
 @pytest.fixture
@@ -305,7 +305,7 @@ async def test_cluster_management_core_handles_other_clusters_while_an_instance_
     without_dns = dataclasses.replace(stalled_clusters[0], aws_private_dns=None)
     assert not without_dns.is_reachable
 
-    def _with_stalled_launch_time(launch_time: datetime.datetime) -> set[EC2InstanceData]:
+    def _with_stalled_launch_time(launch_time: dt.datetime) -> set[EC2InstanceData]:
         return {created_clusters[0], dataclasses.replace(without_dns, launch_time=launch_time)}
 
     # the instance without a private DNS name cannot be pinged, it counts as starting
