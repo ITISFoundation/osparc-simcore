@@ -88,6 +88,9 @@
   // Other updates keep the 25 h default. CI does not run on a push to renovate/...
   // (see ci-build-test.yml), so their branch has no check and stays pending until the
   // hold ends. null removes the hold. Ticking the update on the Dashboard skips it.
+  // Once renovate/stability-days has passed, this timeout no longer applies: a branch
+  // held by another pending check waits until that check finishes or the update is
+  // ticked on the Dashboard.
   //
   // Once the release is old enough, renovate/stability-days turns green. It is then the
   // only check of the new branch. Counting it as success opens the PR in that run.

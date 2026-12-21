@@ -220,6 +220,12 @@ class PullRequest:
     def api(self, path: str) -> object:
         return gh_json("api", f"repos/{self.repo}/{path}")
 
+    def api_list(self, path: str) -> list:
+        """Every item of a list endpoint: `gh api` alone returns only the first page"""
+        pages = gh_json("api", "--paginate", "--slurp", f"repos/{self.repo}/{path}")
+        assert isinstance(pages, list)
+        return [item for page in pages for item in page]
+
     def held_by_a_person(self) -> bool:
         """Whether a person is handling this draft: a requested review is still missing, any
         reviewer has requested changes, or it carries 🤖-do-not-merge. A change request
@@ -236,8 +242,7 @@ class PullRequest:
         assert isinstance(requested, dict)
         if len(requested.get("users", [])) + len(requested.get("teams", [])) > 0:
             return True
-        reviews = self.api(f"pulls/{self.number}/reviews?per_page=100")
-        assert isinstance(reviews, list)
+        reviews = self.api_list(f"pulls/{self.number}/reviews?per_page=100")
         latest_verdicts: dict[str, str] = {}
         for review in reviews:
             # a COMMENTED review leaves the earlier verdict standing; a dismissed one reads DISMISSED

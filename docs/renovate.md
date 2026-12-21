@@ -78,8 +78,9 @@ pull request.
   such a pull request opened well inside its cool-down. Updates without a
   cool-down keep the 25 h default: CI does not run on a push to a `renovate/`
   branch, so such a branch has no check and stays pending until the hold ends.
-  A branch with a cool-down stuck behind an unrelated pending check waits about
-  17 days for its pull request instead of 25 h. A failing
+  Once `renovate/stability-days` has passed, the timeout no longer applies: a
+  branch held by another pending check waits until that check finishes or the
+  update is ticked on the Dashboard. A failing
   `renovate/artifacts` check forces one open regardless, cool-down included (see
   [From pull request to merge](#from-pull-request-to-merge)).
 - **pre-commit hooks.** Renovate ships its `pre-commit` manager disabled; the

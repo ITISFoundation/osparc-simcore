@@ -273,14 +273,21 @@ def _stub_api(
     requested: dict[str, object],
     reviews: list[dict],
     paths: list[str],
+    *,
+    page_size: int = 100,
 ) -> None:
-    """Answers the pull request endpoints of the gate and records the ones it was asked for"""
+    """Answers the `gh api` calls of the gate, the reviews split into pages the way
+    `--paginate --slurp` returns them, and records the paths it was asked for"""
 
-    def api(unused_self, path: str) -> object:
+    def gh_json(*args: str) -> object:
+        path = args[-1]
         paths.append(path)
-        return reviews if "/reviews" in path else requested
+        if "/reviews" not in path:
+            return requested
+        assert "--paginate" in args, "reviews past the first page would be missed"
+        return [reviews[start : start + page_size] for start in range(0, len(reviews), page_size)] or [[]]
 
-    monkeypatch.setattr(review_gate.PullRequest, "api", api)
+    monkeypatch.setattr(review_gate, "gh_json", gh_json)
 
 
 def _review(login: str, state: str) -> dict:
@@ -322,6 +329,15 @@ def test_a_draft_without_pending_request_is_held_only_by_requested_changes(
     _stub_api(monkeypatch, review_gate, {"users": [], "teams": []}, reviews, paths)
     pr = review_gate.PullRequest(number=10339, repo="ITISFoundation/osparc-simcore")
     assert pr.held_by_a_person() is held
+
+
+def test_a_change_request_on_a_later_page_holds_the_draft(review_gate, monkeypatch: pytest.MonkeyPatch):
+    paths: list[str] = []
+    comments = [_review("pcrespov", "COMMENTED")] * 100
+    _stub_api(
+        monkeypatch, review_gate, {"users": [], "teams": []}, [*comments, _review("GitHK", "CHANGES_REQUESTED")], paths
+    )
+    assert review_gate.PullRequest(number=4, repo="ITISFoundation/osparc-simcore").held_by_a_person()
 
 
 def test_a_review_still_owed_leaves_the_draft_alone(review_gate, monkeypatch):
