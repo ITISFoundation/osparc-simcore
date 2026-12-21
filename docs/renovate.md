@@ -181,9 +181,11 @@ only after the checks have finished:
      [When a pull request needs a person](#when-a-pull-request-needs-a-person).
 
    The gate leaves a draft alone while a requested review is still missing, while
-   the latest review of a reviewer requests changes, or while it carries
-   `🤖-do-not-merge`. Requested changes hold it because the `renovate-fast` queue
-   does not check for them. An approval or a comment on a draft does not hold it:
+   any reviewer has requested changes, or while it carries `🤖-do-not-merge`. A
+   change request stops holding it only once the same reviewer approves or the
+   request is dismissed, as for Mergify's `#changes-requested-reviews-by`.
+   Requested changes hold it because the `renovate-fast` queue does not check for
+   them. An approval or a comment on a draft does not hold it:
    GitHub requests reviewers only when a pull request leaves draft, so otherwise
    it would stay a draft with nobody asked to review it.
 
