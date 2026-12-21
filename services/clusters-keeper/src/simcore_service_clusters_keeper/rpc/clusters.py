@@ -80,6 +80,8 @@ async def get_or_create_cluster(
         ec2_instance = new_ec2_instances[0]
 
     cluster_endpoint: AnyUrl | None = get_scheduler_url(ec2_instance) if ec2_instance.is_reachable else None
+    if cluster_endpoint is None:
+        _logger.debug("no cluster endpoint: EC2 instance %s has no private DNS name assigned yet", ec2_instance.id)
 
     dask_scheduler_ready = bool(
         ec2_instance.state == "running"
