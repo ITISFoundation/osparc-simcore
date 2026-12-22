@@ -1,8 +1,8 @@
 import datetime as dt
 from enum import auto
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import AnyUrl, BaseModel, Field
+from pydantic import AnyUrl, BaseModel, Field, model_validator
 
 from ..clusters import ClusterAuthentication
 from ..users import UserID
@@ -24,3 +24,10 @@ class OnDemandCluster(BaseModel):
     wallet_id: WalletID | None
     dask_scheduler_ready: bool
     eta: dt.timedelta
+
+    @model_validator(mode="after")
+    def _endpoint_when_ready(self) -> Self:
+        if self.dask_scheduler_ready and self.endpoint is None:
+            err_msg = "a ready on-demand cluster must have an endpoint"
+            raise ValueError(err_msg)
+        return self

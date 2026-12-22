@@ -45,8 +45,7 @@ async def get_or_create_on_demand_cluster(
                 wallet_id=wallet_id,
                 cluster=returned_cluster,
             )
-        # an endpoint is required to use the cluster, so a not-ready or endpoint-less report
-        # (e.g. from an older clusters-keeper) must keep the caller retrying
+        # an older clusters-keeper may report a ready cluster without an endpoint
         if not returned_cluster.dask_scheduler_ready or returned_cluster.endpoint is None:
             raise ComputationalBackendOnDemandNotReadyError(
                 eta=timedelta_as_minute_second(returned_cluster.eta),

@@ -27,7 +27,7 @@ def mocked_rpc_get_or_create_cluster(mocker: MockerFixture) -> mock.AsyncMock:
     return mocker.patch("simcore_service_director_v2.modules.clusters_keeper.get_or_create_cluster", autospec=True)
 
 
-def _create_on_demand_cluster(faker: Faker, **overrides: Any) -> OnDemandCluster:
+def _create_on_demand_cluster(faker: Faker, *, validate: bool = True, **overrides: Any) -> OnDemandCluster:
     params: dict[str, Any] = {
         "endpoint": _SCHEDULER_ENDPOINT,
         "authentication": NoAuthentication(),
@@ -38,7 +38,11 @@ def _create_on_demand_cluster(faker: Faker, **overrides: Any) -> OnDemandCluster
         "eta": faker.time_delta(),
     }
     params.update(overrides)
-    return OnDemandCluster(**params)
+    if validate:
+        return OnDemandCluster(**params)
+    # the RPC transport pickles the model, so an invalid report from an older
+    # clusters-keeper arrives without running the validators
+    return OnDemandCluster.model_construct(**params)
 
 
 async def test_get_or_create_on_demand_cluster(mocked_rpc_get_or_create_cluster: mock.AsyncMock, faker: Faker):
@@ -59,10 +63,12 @@ async def test_get_or_create_on_demand_cluster(mocked_rpc_get_or_create_cluster:
 @pytest.mark.parametrize(
     "overrides",
     [
-        # AWS has not assigned a private DNS name to the instance yet
         pytest.param({"endpoint": None, "dask_scheduler_ready": False}, id="no-endpoint"),
         # reported ready without an endpoint, e.g. by an older clusters-keeper
-        pytest.param({"endpoint": None, "dask_scheduler_ready": True}, id="ready-without-endpoint"),
+        pytest.param(
+            {"endpoint": None, "dask_scheduler_ready": True, "validate": False},
+            id="ready-without-endpoint",
+        ),
         pytest.param({"dask_scheduler_ready": False}, id="scheduler-not-ready"),
         pytest.param({"state": ClusterState.STARTED}, id="cluster-not-running"),
     ],
