@@ -13,7 +13,6 @@ from faker import Faker
 from models_library.products import ProductName
 from models_library.projects import ProjectID
 from models_library.users import UserID
-from pydantic import ValidationError
 from pytest_simcore.helpers.webserver_projects import NewProject
 from pytest_simcore.helpers.webserver_users import UserInfoDict
 from simcore_postgres_database.models.projects import projects
@@ -24,6 +23,7 @@ from simcore_service_webserver.projects._metadata_service import (
     set_project_custom_metadata,
 )
 from simcore_service_webserver.projects.exceptions import (
+    ProjectCustomMetadataCorruptedError,
     ProjectInvalidRightsError,
     ProjectNotFoundError,
 )
@@ -241,20 +241,20 @@ async def test_batch_get_project_custom_metadata_for_user_ownerless_project_rais
         )
 
 
-async def test_batch_get_project_custom_metadata_for_user_not_owned_with_illegal_metadata_raises_invalid_rights(
+async def test_batch_get_project_custom_metadata_for_user_not_owned_with_illegal_metadata_raises_corrupted_error(
     client: TestClient,
     logged_user: UserInfoDict,
     user_project: ProjectDict,
     faker: Faker,
 ):
     assert client.app
-    # the ownership check must run before validating the project's metadata, so
-    # a non-owner gets the rights error and never a ValidationError
+    # corrupt stored metadata is a technical error raised by the read itself,
+    # ahead of the ownership check
     other_user_id = UserID(faker.pyint(min_value=9000, max_value=99999))
     project_uuid = ProjectID(user_project["uuid"])
     await _store_illegal_custom_metadata(client, project_uuid, _ILLEGAL_CUSTOM_METADATA)
 
-    with pytest.raises(ProjectInvalidRightsError):
+    with pytest.raises(ProjectCustomMetadataCorruptedError):
         await batch_get_project_custom_metadata_for_user(
             client.app,
             user_id=other_user_id,
@@ -262,21 +262,21 @@ async def test_batch_get_project_custom_metadata_for_user_not_owned_with_illegal
         )
 
 
-async def test_batch_get_project_custom_metadata_for_user_missing_before_illegal_metadata_raises_not_found(
+async def test_batch_get_project_custom_metadata_for_user_illegal_metadata_before_missing_raises_corrupted_error(
     client: TestClient,
     logged_user: UserInfoDict,
     user_project: ProjectDict,
     faker: Faker,
 ):
     assert client.app
-    # metadata of later projects must not be validated (and fail) before the
-    # first offender in request order is reported
+    # the read validates all rows, so corrupt metadata surfaces even when a
+    # missing project would be the first offender in request order
     user_id = UserID(logged_user["id"])
     project_uuid = ProjectID(user_project["uuid"])
     nonexistent_uuid = ProjectID(faker.uuid4())
     await _store_illegal_custom_metadata(client, project_uuid, _ILLEGAL_CUSTOM_METADATA)
 
-    with pytest.raises(ProjectNotFoundError):
+    with pytest.raises(ProjectCustomMetadataCorruptedError):
         await batch_get_project_custom_metadata_for_user(
             client.app,
             user_id=user_id,
@@ -284,7 +284,7 @@ async def test_batch_get_project_custom_metadata_for_user_missing_before_illegal
         )
 
 
-async def test_batch_get_project_custom_metadata_for_user_falsy_illegal_metadata_raises_validation_error(
+async def test_batch_get_project_custom_metadata_for_user_falsy_illegal_metadata_raises_corrupted_error(
     client: TestClient,
     logged_user: UserInfoDict,
     user_project: ProjectDict,
@@ -294,7 +294,7 @@ async def test_batch_get_project_custom_metadata_for_user_falsy_illegal_metadata
     # fail validation, not come back as empty metadata
     await _store_illegal_custom_metadata(client, ProjectID(user_project["uuid"]), [])
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ProjectCustomMetadataCorruptedError):
         await batch_get_project_custom_metadata_for_user(
             client.app,
             user_id=UserID(logged_user["id"]),

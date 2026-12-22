@@ -32,6 +32,10 @@ class DBProjectInvalidAncestorsError(BaseProjectsMetadataError):
     msg_template: str = "Projects metadata invalid ancestors given (both must be set or none)"
 
 
+class DBProjectInvalidCustomMetadataError(BaseProjectsMetadataError):
+    msg_template: str = "Project project_uuid={project_uuid!r} has invalid custom metadata"
+
+
 class DBProjectInvalidParentProjectError(BaseProjectsMetadataError):
     msg_template: str = "Project project_uuid={project_uuid!r} has invalid parent project uuid={parent_project_uuid!r}"
 

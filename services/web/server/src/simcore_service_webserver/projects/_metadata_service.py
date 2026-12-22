@@ -6,7 +6,7 @@ from models_library.api_schemas_webserver.projects_metadata import MetadataDict
 from models_library.projects import ProjectID
 from models_library.projects_nodes_io import NodeID
 from models_library.users import UserID
-from pydantic import TypeAdapter, ValidationError
+from pydantic import TypeAdapter
 
 from ..db.plugin import get_asyncpg_engine
 from . import _metadata_repository
@@ -19,7 +19,7 @@ _logger = logging.getLogger(__name__)
 async def get_project_custom_metadata_for_user(
     app: web.Application, user_id: UserID, project_uuid: ProjectID
 ) -> MetadataDict:
-    """raises: ProjectNotFoundError"""
+    """raises: ProjectNotFoundError, ProjectCustomMetadataCorruptedError"""
     await validate_project_ownership(get_asyncpg_engine(app), user_id=user_id, project_uuid=project_uuid)
 
     return await _metadata_repository.get_project_custom_metadata(
@@ -35,9 +35,9 @@ async def batch_get_project_custom_metadata_for_user(
     Ownership is enforced here after one joined batch read, in request order:
     the first uuid that is not found raises ProjectNotFoundError (a project with
     no owner counts as not found), the first one owned by someone else raises
-    ProjectInvalidRightsError. A ValidationError captured by the read for a
-    project's metadata is raised only after that project passes its ownership
-    check, as in the single-project flow.
+    ProjectInvalidRightsError. Illegal stored metadata raises
+    ProjectCustomMetadataCorruptedError from the read itself, ahead of any
+    ownership check.
     """
     rows = await _metadata_repository.get_projects_owners_custom_metadata(
         engine=get_asyncpg_engine(app), connection=None, project_uuids=project_uuids
@@ -50,8 +50,6 @@ async def batch_get_project_custom_metadata_for_user(
             raise ProjectNotFoundError(project_uuid=project_uuid)
         if row.owner != user_id:
             raise ProjectInvalidRightsError(user_id=user_id, project_uuid=project_uuid)
-        if isinstance(row.custom, ValidationError):
-            raise row.custom
         results[project_uuid] = row.custom
 
     return results
