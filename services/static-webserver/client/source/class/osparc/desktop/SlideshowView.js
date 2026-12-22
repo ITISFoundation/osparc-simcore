@@ -251,8 +251,8 @@ qx.Class.define("osparc.desktop.SlideshowView", {
       if (this.__mainView.getChildren().includes(this.__nodeView)) {
         this.__mainView.remove(this.__nodeView);
       }
-      // release the listeners the view registered on the study's nodes
-      this.__nodeView.destroy();
+      // Node-owned widgets are reused by other views and must not be destroyed.
+      this.__nodeView.detachFromNode();
       this.__nodeView = null;
     },
 
