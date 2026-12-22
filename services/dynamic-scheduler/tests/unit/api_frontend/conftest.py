@@ -2,9 +2,10 @@
 # pylint:disable=unused-argument
 
 import asyncio
+import importlib
 import subprocess
 import sys
-from collections.abc import AsyncIterable, Iterator
+from collections.abc import AsyncIterable
 from contextlib import suppress
 from typing import Annotated, Final
 
@@ -12,7 +13,7 @@ import pytest
 import sqlalchemy as sa
 from annotated_types import doc
 from fastapi import FastAPI, status
-from fastapi.routing import APIRouter, _IncludedRouter
+from fastapi.routing import _IncludedRouter
 from helpers import SCREENSHOT_SUFFIX, SCREENSHOTS_PATH
 from httpx2 import AsyncClient
 from hypercorn.asyncio import serve
@@ -26,42 +27,27 @@ from pytest_simcore.helpers.typing_env import EnvVarsDict
 from settings_library.rabbit import RabbitSettings
 from settings_library.redis import RedisSettings
 from settings_library.utils_service import DEFAULT_FASTAPI_PORT
-from simcore_service_dynamic_scheduler.api.frontend import (
-    routes_external_scheduler,
-    routes_internal_scheduler,
-)
 from simcore_service_dynamic_scheduler.core.application import create_app
 from simcore_service_dynamic_scheduler.core.settings import ApplicationSettings
-from starlette.routing import BaseRoute, Route
+from starlette.routing import Route
 from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
-
-def _iter_declaring_routers(router: APIRouter) -> Iterator[APIRouter]:
-    """Yields router and every router it includes, at any depth."""
-    yield router
-    for route in router.routes:
-        included = getattr(route, "original_router", None)
-        if isinstance(included, APIRouter):
-            yield from _iter_declaring_routers(included)
-
-
-def _snapshot_routers(*roots: APIRouter) -> list[tuple[APIRouter, list[BaseRoute]]]:
-    routers: dict[int, APIRouter] = {}
-    for root in roots:
-        for declaring in _iter_declaring_routers(root):
-            routers.setdefault(id(declaring), declaring)
-    return [(declaring, list(declaring.routes)) for declaring in routers.values()]
-
-
-_MODULE_PAGE_ROUTERS: Final[
+_PAGE_ROUTE_MODULES: Final[
     Annotated[
-        list[tuple[APIRouter, list[BaseRoute]]],
+        tuple[str, ...],
         doc(
-            "the service's module-level router routes as they were at import: NiceGUI >= 4 removes"
-            " a page from the router that declared it, and reset_nicegui_app restores these"
+            "leaf route modules come first, then their package;"
+            " reloading re-runs the @router.page decorators and"
+            " re-creates the routers the service includes at app creation"
         ),
     ]
-] = _snapshot_routers(routes_external_scheduler.router, routes_internal_scheduler.router)
+] = (
+    "simcore_service_dynamic_scheduler.api.frontend.routes_external_scheduler._index",
+    "simcore_service_dynamic_scheduler.api.frontend.routes_external_scheduler._service",
+    "simcore_service_dynamic_scheduler.api.frontend.routes_external_scheduler",
+    "simcore_service_dynamic_scheduler.api.frontend.routes_internal_scheduler._index",
+    "simcore_service_dynamic_scheduler.api.frontend.routes_internal_scheduler",
+)
 
 
 @pytest.fixture
@@ -128,9 +114,8 @@ def reset_nicegui_app() -> None:
     app.middleware_stack = None
     app.user_middleware.clear()
 
-    for declaring, routes in _MODULE_PAGE_ROUTERS:
-        declaring.routes[:] = routes
-        declaring._mark_routes_changed()  # pylint: disable=protected-access # noqa: SLF001
+    for module_name in _PAGE_ROUTE_MODULES:
+        importlib.reload(importlib.import_module(module_name))
 
 
 @pytest.fixture
