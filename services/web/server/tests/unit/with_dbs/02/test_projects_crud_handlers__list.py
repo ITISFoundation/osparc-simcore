@@ -141,7 +141,14 @@ async def _captured_statements(app: web.Application) -> AsyncIterator[list[str]]
     """Collects the SQL statements executed by the web-server engine within the block."""
     statements: list[str] = []
 
-    def _capture(conn, cursor, statement, parameters, context, executemany):
+    def _capture(
+        conn: object,
+        cursor: object,
+        statement: str,
+        parameters: object,
+        context: object,
+        executemany: bool,
+    ) -> None:
         statements.append(statement)
 
     engine = get_asyncpg_engine(app)
