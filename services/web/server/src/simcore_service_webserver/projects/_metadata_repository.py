@@ -108,8 +108,9 @@ async def get_projects_owners_custom_metadata(
     can tell "not found" apart from "not owned" without extra queries. A project
     with NULL prj_owner comes back with owner=None.
 
-    Raises:
-        ValidationError: illegal metadata format in the database
+    The custom payload is returned unvalidated so callers can validate it after
+    their own per-project checks, keeping ownership errors in front of any
+    ValidationError for illegal metadata in the database.
     """
     if not project_uuids:
         return {}
@@ -134,7 +135,7 @@ async def get_projects_owners_custom_metadata(
         return {
             ProjectID(row.uuid): ProjectOwnerCustomMetadata(
                 owner=UserID(row.prj_owner) if row.prj_owner is not None else None,
-                custom=TypeAdapter(MetadataDict).validate_python(row.custom or {}),
+                custom=row.custom or {},
             )
             for row in result
         }
