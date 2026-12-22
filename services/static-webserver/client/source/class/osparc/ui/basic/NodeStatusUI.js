@@ -32,16 +32,14 @@ qx.Class.define("osparc.ui.basic.NodeStatusUI", {
   },
 
   destruct: function() {
-    this.__detachFromNode();
+    this.detachFromNode();
   },
 
   members: {
     __bindings: null,
     __listeners: null,
 
-    // The node outlives this widget and qx only unregisters bindings and
-    // listeners from the side being disposed: keep the registrations made on
-    // the node so they can be released from the source side on destruction
+    // Track source-side registrations because the node outlives this widget.
     __trackBinding: function(source, id) {
       if (this.__bindings === null) {
         this.__bindings = [];
@@ -62,7 +60,7 @@ qx.Class.define("osparc.ui.basic.NodeStatusUI", {
       });
     },
 
-    __detachFromNode: function() {
+    detachFromNode: function() {
       (this.__bindings || []).forEach(binding => binding.source.removeBinding(binding.id));
       (this.__listeners || []).forEach(listener => listener.source.removeListenerById(listener.id));
       this.__bindings = null;
@@ -70,7 +68,7 @@ qx.Class.define("osparc.ui.basic.NodeStatusUI", {
     },
 
     __applyNode: function(node) {
-      this.__detachFromNode();
+      this.detachFromNode();
       this.show();
       if (node.isFilePicker()) {
         this.__setupFilePicker();

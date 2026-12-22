@@ -92,10 +92,16 @@ qx.Class.define("osparc.desktop.WorkbenchView", {
     listenToIframeStateChanges: function(node, iframeLayout) {
       if (node && node.getIFrame()) {
         const iFrame = node.getIFrame();
-        node.getIframeHandler().addListener("iframeStateChanged", () => this.__handleIframeStateChange(node, iframeLayout), this);
-        iFrame.addListener("load", () => this.__handleIframeStateChange(node, iframeLayout));
+        const handler = node.getIframeHandler();
+        const stateListenerId = handler.addListener("iframeStateChanged", () => this.__handleIframeStateChange(node, iframeLayout), this);
+        const loadListenerId = iFrame.addListener("load", () => this.__handleIframeStateChange(node, iframeLayout));
         this.__handleIframeStateChange(node, iframeLayout);
+        return () => {
+          handler.removeListenerById(stateListenerId);
+          iFrame.removeListenerById(loadListenerId);
+        };
       }
+      return null;
     },
   },
 
