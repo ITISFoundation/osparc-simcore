@@ -73,10 +73,8 @@ qx.Class.define("osparc.desktop.SlideshowView", {
       this.__hideNode(nodeId);
     }, this);
     slideshowToolbar.addListener("slidesStop", () => {
+      this.__disposeNodeView();
       this.getStudy().getUi().setMode("pipeline");
-      if (this.__nodeView) {
-        this.__nodeView.closeInstructionsWindow();
-      }
     }, this);
     this._add(slideshowToolbar);
 
@@ -150,6 +148,7 @@ qx.Class.define("osparc.desktop.SlideshowView", {
     __runButton: null,
     __nodeView: null,
     __currentNodeId: null,
+    __maximizeListeners: null,
 
     getSelectedNodeIDs: function() {
       return [this.__currentNodeId];
@@ -210,13 +209,19 @@ qx.Class.define("osparc.desktop.SlideshowView", {
         const loadingPage = node.getLoadingPage();
         const iFrame = node.getIFrame();
         if (loadingPage && iFrame) {
+          this.__maximizeListeners = [];
           [
             loadingPage,
             iFrame
           ].forEach(widget => {
             if (widget) {
-              widget.addListener("maximize", () => this.setMaximized(true), this);
-              widget.addListener("restore", () => this.setMaximized(false), this);
+              this.__maximizeListeners.push({
+                source: widget,
+                id: widget.addListener("maximize", () => this.setMaximized(true), this)
+              }, {
+                source: widget,
+                id: widget.addListener("restore", () => this.setMaximized(false), this)
+              });
             }
           });
         }
@@ -238,12 +243,13 @@ qx.Class.define("osparc.desktop.SlideshowView", {
         view = new osparc.node.slideshow.NodeView();
         view.setNode(node);
       }
-      this.__connectMaximizeEvents(node);
       osparc.node.slideshow.BaseNodeView.styleView(node, view);
       return view;
     },
 
     __disposeNodeView: function() {
+      (this.__maximizeListeners || []).forEach(listener => listener.source.removeListenerById(listener.id));
+      this.__maximizeListeners = null;
       if (!this.__nodeView) {
         return;
       }
