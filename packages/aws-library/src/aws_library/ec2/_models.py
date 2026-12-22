@@ -240,11 +240,6 @@ class EC2InstanceData:
     resources: Resources
     tags: EC2Tags
 
-    def __post_init__(self) -> None:
-        if not self.aws_private_dns:
-            # AWS reports an empty PrivateDnsName until it has assigned a hostname
-            object.__setattr__(self, "aws_private_dns", None)
-
     @property
     def has_private_dns_name(self) -> bool:
         """False while AWS has not assigned a private DNS name to the instance yet"""

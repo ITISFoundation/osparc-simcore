@@ -68,7 +68,8 @@ async def ec2_instance_data_from_aws_instance(
     return EC2InstanceData(
         launch_time=instance["LaunchTime"],
         id=instance["InstanceId"],
-        aws_private_dns=instance.get("PrivateDnsName", None),
+        # AWS reports an empty PrivateDnsName until it has assigned a hostname
+        aws_private_dns=instance.get("PrivateDnsName") or None,
         aws_public_ip=instance.get("PublicIpAddress", None),
         type=instance["InstanceType"],
         state=instance["State"]["Name"],
