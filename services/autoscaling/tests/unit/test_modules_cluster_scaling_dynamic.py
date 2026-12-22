@@ -429,10 +429,10 @@ async def test_cluster_scaling_with_no_services_and_enabled_hot_buffers_starts_e
             instance_filters=instance_type_filters,
             check_instance_type=instance_type,
         )
-        assert fake_node.description
-        assert fake_node.description.resources
-        assert fake_node.description.resources.nano_cp_us
-        assert fake_node.description.resources.memory_bytes
+    assert fake_node.description
+    assert fake_node.description.resources
+    assert fake_node.description.resources.nano_cp_us
+    assert fake_node.description.resources.memory_bytes
     _assert_rabbit_autoscaling_message_sent(
         mock_rabbitmq_post_message,
         app_settings,
@@ -711,7 +711,9 @@ async def _test_cluster_scaling_up_and_down(  # noqa: PLR0915,C901
     # the custom ec2 tags were removed after instance creation so don't expect them here
     expected_created_instances = deepcopy(created_instances)
     for instance in expected_created_instances:
+        assert "Tags" in instance
         for tag_dict in instance["Tags"]:
+            assert "Key" in tag_dict
             if tag_dict["Key"] == APPLICATION_CUSTOM_PLACEMENT_LABELS_TAG_KEY:
                 # remove it
                 instance["Tags"].remove(tag_dict)
@@ -2207,7 +2209,9 @@ async def test_warm_buffers_only_replace_hot_buffer_if_service_is_started_issue7
     # tag set across all instances of a reservation, so this heterogeneous case is checked manually.
     all_instances = await ec2_client.describe_instances(Filters=instance_type_filters)
     assert len(all_instances["Reservations"]) == 2
-    hot_buffer_running_instances = all_instances["Reservations"][0]["Instances"]
+    hot_buffer_reservation = all_instances["Reservations"][0]
+    assert "Instances" in hot_buffer_reservation
+    hot_buffer_running_instances = hot_buffer_reservation["Instances"]
     assert len(hot_buffer_running_instances) == num_hot_buffer
     expected_common_tag_keys = {
         "io.simcore.autoscaling.monitored_nodes_labels",
@@ -2219,6 +2223,9 @@ async def test_warm_buffers_only_replace_hot_buffer_if_service_is_started_issue7
     }
     hot_buffer_tagged_count = 0
     for instance in hot_buffer_running_instances:
+        assert "InstanceType" in instance
+        assert "State" in instance
+        assert "Name" in instance["State"]
         assert instance["InstanceType"] == expected_hot_buffer_instance_type
         assert instance["State"]["Name"] == "running"
         instance_tag_keys = {tag["Key"] for tag in instance.get("Tags", []) if "Key" in tag}
