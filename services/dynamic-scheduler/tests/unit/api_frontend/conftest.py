@@ -35,11 +35,7 @@ _FRONTEND_PACKAGE: Final[str] = "simcore_service_dynamic_scheduler.api.frontend"
 _PAGE_ROUTE_MODULE_PREFIX: Final[str] = "routes_"
 
 
-def _page_route_module_names() -> list[str]:
-    """Loaded modules under the frontend package with a routes_-prefixed
-    component; deepest first so a leaf module is reloaded before the package
-    that re-creates the router its @router.page decorators register into.
-    """
+def _loaded_frontend_routes_modules_deepest_first() -> list[str]:
     package_prefix = f"{_FRONTEND_PACKAGE}."
     names = [
         name
@@ -47,6 +43,7 @@ def _page_route_module_names() -> list[str]:
         if name.startswith(package_prefix)
         and any(part.startswith(_PAGE_ROUTE_MODULE_PREFIX) for part in name.split("."))
     ]
+    # a package re-creates the router that includes its leaf modules' routers
     names.sort(key=lambda name: (-name.count("."), name))
     return names
 
@@ -115,7 +112,7 @@ def reset_nicegui_app() -> None:
     app.middleware_stack = None
     app.user_middleware.clear()
 
-    for module_name in _page_route_module_names():
+    for module_name in _loaded_frontend_routes_modules_deepest_first():
         importlib.reload(importlib.import_module(module_name))
 
 
