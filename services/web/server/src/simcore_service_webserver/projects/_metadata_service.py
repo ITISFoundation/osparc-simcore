@@ -30,13 +30,17 @@ async def get_project_custom_metadata_for_user(
 async def batch_get_project_custom_metadata_for_user(
     app: web.Application, *, user_id: UserID, project_uuids: list[ProjectID]
 ) -> dict[ProjectID, MetadataDict]:
-    """raises: ProjectNotFoundError, ProjectInvalidRightsError
+    """Owner-only batch read of custom metadata
 
-    Ownership is enforced here after one joined batch read, in request order:
-    the first uuid that is not found raises ProjectNotFoundError (a project with
-    no owner counts as not found), the first one owned by someone else raises
-    ProjectInvalidRightsError. Illegal stored metadata raises
-    ProjectCustomMetadataCorruptedError from the read itself, ahead of any
+    raises: ProjectNotFoundError, ProjectInvalidRightsError,
+        ProjectCustomMetadataCorruptedError
+
+    One joined query fetches owner and custom metadata for every uuid, then
+    ownership is checked in request order: the first uuid without a project row
+    raises ProjectNotFoundError -- a project with a NULL prj_owner is owned by
+    no one, like get_project_owner() treats it -- and the first uuid owned by a
+    different user raises ProjectInvalidRightsError. Illegally stored metadata
+    raises ProjectCustomMetadataCorruptedError from the read itself, before any
     ownership check.
     """
     rows = await _metadata_repository.get_projects_owners_custom_metadata(

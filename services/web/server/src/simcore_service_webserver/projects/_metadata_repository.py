@@ -49,9 +49,7 @@ def _handle_projects_metadata_exceptions[F: Callable[..., Awaitable[Any]]](fct: 
         except DBProjectNotFoundError as err:
             raise ProjectNotFoundError(project_uuid=err.project_uuid) from err  # type: ignore[attr-defined] # context defined in pydantic error # pylint: disable=no-member
         except DBProjectInvalidCustomMetadataError as err:
-            raise ProjectCustomMetadataCorruptedError(
-                project_uuid=err.project_uuid  # type: ignore[attr-defined] # context defined in pydantic error # pylint: disable=no-member
-            ) from err
+            raise ProjectCustomMetadataCorruptedError(project_uuid=err.project_uuid) from err
         except ProjectNodesNodeNotFoundError as err:
             raise NodeNotFoundError(
                 project_uuid=err.project_uuid,  # type: ignore[attr-defined] # context defined in pydantic error # pylint: disable=no-member

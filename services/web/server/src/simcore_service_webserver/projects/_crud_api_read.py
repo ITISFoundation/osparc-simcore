@@ -108,8 +108,13 @@ async def _legacy_convert_db_projects_to_api_projects(
     """
     Converts db schema projects to API schema (legacy postprocessing).
     """
-    tags_by_project = await db.get_tags_by_projects([db_prj["id"] for db_prj in db_projects])
-    emails_by_user = await users_service.get_users_emails_legacy(app, [db_prj["prj_owner"] for db_prj in db_projects])
+    # independent queries, each on its own pooled connection -- an
+    # AsyncConnection cannot serve concurrent queries
+    tags_by_project, emails_by_user = await logged_gather(
+        db.get_tags_by_projects([db_prj["id"] for db_prj in db_projects]),
+        users_service.get_users_emails_legacy(app, [db_prj["prj_owner"] for db_prj in db_projects]),
+        reraise=True,
+    )
 
     api_projects: list[dict] = []
     for db_prj in db_projects:

@@ -45,10 +45,20 @@ from pytest_simcore.helpers.webserver_users import UserInfoDict
 from settings_library.catalog import CatalogSettings
 from simcore_service_webserver.application_settings import get_application_settings
 from simcore_service_webserver.catalog.settings import get_plugin_settings
+from simcore_service_webserver.db.models import UserRole
 from simcore_service_webserver.director_v2 import _director_v2_service
 from simcore_service_webserver.projects.models import ProjectDict
 from simcore_service_webserver.projects.utils import NodesMap
 from simcore_service_webserver.socketio.constants import SOCKET_IO_PROJECT_UPDATED_EVENT
+
+
+@pytest.fixture
+def user_role() -> UserRole:
+    """Default for tests that use `logged_user` without parametrizing the role;
+    role-parametrized tests override it with their own fixture or mark
+    """
+    return UserRole.USER
+
 
 # used by `test_projects_service__copy.py` and `test_projects_service__copy_pricing.py`
 

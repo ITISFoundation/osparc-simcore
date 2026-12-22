@@ -53,11 +53,6 @@ pytest_simcore_core_services_selection = [
 
 
 @pytest.fixture
-def user_role() -> UserRole:
-    return UserRole.USER
-
-
-@pytest.fixture
 def mock_batch_get_computations_latest_states(
     mocked_director_v2: AsyncMock,
 ) -> AsyncMock:
@@ -98,7 +93,7 @@ def assert_replaced(current_project, update_data):
 
 async def _list_projects(
     client,
-    expected: HTTPStatus | int,
+    expected: int,
     query_parameters: dict | None = None,
     expected_error_msg: str | None = None,
     expected_error_code: str | None = None,
@@ -130,7 +125,7 @@ async def _list_projects(
     return cast("list[dict]", data), meta, links
 
 
-def standard_user_role() -> tuple[str, list[Any]]:
+def standard_user_role() -> tuple[str, list[pytest.ParameterSet]]:
     all_roles = standard_role_response()
 
     return (all_roles[0], [pytest.param(*all_roles[1][2], id="standard user role")])
@@ -138,7 +133,7 @@ def standard_user_role() -> tuple[str, list[Any]]:
 
 @asynccontextmanager
 async def _captured_statements(app: web.Application) -> AsyncIterator[list[str]]:
-    """Collects the SQL statements executed by the web-server engine within the block."""
+    """Spies on the SQL statements really executed by the web-server engine in the block"""
     statements: list[str] = []
 
     def _capture(
@@ -209,9 +204,11 @@ async def test_list_projects_fetches_tags_and_owner_emails_as_batch_queries(
             tags_by_project[ProjectID(project["uuid"])] = list(tag_ids_of_project)
 
         async with _captured_statements(client.app) as statements:
-            data, _, _ = await _list_projects(client, HTTPStatus(expected.ok))
+            data, _, _ = await _list_projects(client, expected.ok)
 
-    # the whole page is served by one tags join and one owner-email query
+    # regression guard for the N+1 removal: one tags query and one owner-email
+    # query per page, whatever the page size; the statements are spied on the
+    # real engine (no mocking) and the payload correctness is asserted below
     assert len([s for s in statements if "projects_tags" in s]) == 1
     assert len([s for s in statements if "users.email" in s]) == 1
 
@@ -252,7 +249,7 @@ async def test_list_projects_uses_legacy_placeholder_for_missing_owner(
                 projects.update().where(projects.c.uuid == f"{project_null_owner['uuid']}").values(prj_owner=None)
             )
 
-        data, _, _ = await _list_projects(client, HTTPStatus(expected.ok))
+        data, _, _ = await _list_projects(client, expected.ok)
 
     emails_by_uuid = {ProjectID(p["uuid"]): p["prjOwner"] for p in data}
     assert emails_by_uuid[ProjectID(project_null_owner["uuid"])] == "not_a_user@unknown.com"
@@ -331,7 +328,7 @@ async def test_list_projects_offset_past_total_returns_empty_page(
     ):
         data, meta, _ = await _list_projects(
             client,
-            HTTPStatus(expected.ok),
+            expected.ok,
             query_parameters={"limit": 10, "offset": 1},
         )
 

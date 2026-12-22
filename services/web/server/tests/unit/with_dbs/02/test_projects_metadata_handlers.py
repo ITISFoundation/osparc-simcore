@@ -10,7 +10,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from aiohttp.test_utils import TestClient
-from common_library.users_enums import UserRole
 from faker import Faker
 from models_library.api_schemas_webserver.projects_metadata import (
     ProjectMetadataGet,
@@ -42,11 +41,6 @@ pytest_simcore_core_services_selection = [
     "redis",
     "rabbit",
 ]
-
-
-@pytest.fixture
-def user_role() -> UserRole:
-    return UserRole.USER
 
 
 @pytest.mark.acceptance_test("For https://github.com/ITISFoundation/osparc-simcore/issues/4313")

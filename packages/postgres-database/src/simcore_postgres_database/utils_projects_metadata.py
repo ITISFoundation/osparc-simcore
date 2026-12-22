@@ -33,6 +33,7 @@ class DBProjectInvalidAncestorsError(BaseProjectsMetadataError):
 
 
 class DBProjectInvalidCustomMetadataError(BaseProjectsMetadataError):
+    project_uuid: str
     msg_template: str = "Project project_uuid={project_uuid!r} has invalid custom metadata"
 
 
