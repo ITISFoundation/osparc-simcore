@@ -395,22 +395,22 @@ def test_ec2_instance_data_hashable(faker: Faker):
 
 
 @pytest.mark.parametrize(
-    "aws_private_dns, expected_dns, expected_reachable",
+    "aws_private_dns, expected_dns, expected_has_dns_name",
     [
         (None, None, False),
         ("", None, False),  # what AWS reports until it assigns a hostname
         ("ip-10-0-0-1.ec2.internal", "ip-10-0-0-1.ec2.internal", True),
     ],
 )
-def test_ec2_instance_data_is_reachable(
+def test_ec2_instance_data_has_private_dns_name(
     fake_ec2_instance_data: Callable[..., EC2InstanceData],
     aws_private_dns: str | None,
     expected_dns: str | None,
-    expected_reachable: bool,
+    expected_has_dns_name: bool,
 ):
     instance = fake_ec2_instance_data(aws_private_dns=aws_private_dns)
     assert instance.aws_private_dns == expected_dns
-    assert instance.is_reachable is expected_reachable
+    assert instance.has_private_dns_name is expected_has_dns_name
 
 
 def test_ec2_instance_boot_specific_with_invalid_custom_script(faker: Faker):

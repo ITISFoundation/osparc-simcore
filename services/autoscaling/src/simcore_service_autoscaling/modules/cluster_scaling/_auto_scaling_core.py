@@ -293,9 +293,8 @@ async def _try_attach_pending_ec2s(
     ec2_instances_to_remove_custom_label_tags: list[EC2InstanceData] = []
 
     for instance_data in cluster.pending_ec2s:
-        if not instance_data.ec2_instance.is_reachable:
-            # AWS assigns the private DNS name some time after launching the instance
-            _logger.info("EC2 instance %s has no private DNS name yet", instance_data.ec2_instance.id)
+        if not instance_data.ec2_instance.has_private_dns_name:
+            _logger.info("EC2 instance %s is not reachable yet", instance_data.ec2_instance.id)
             still_pending_ec2s.append(instance_data)
             continue
         try:

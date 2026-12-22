@@ -131,7 +131,6 @@ def test_node_host_name_from_ec2_private_dns_raises_with_invalid_name(
 def test_node_host_name_from_ec2_private_dns_raises_without_private_dns_name(
     fake_ec2_instance_data: Callable[..., EC2InstanceData],
 ):
-    # AWS has not assigned a private DNS name to the instance yet
     instance = fake_ec2_instance_data(aws_private_dns=None)
     with pytest.raises(Ec2InvalidDnsNameError):
         node_host_name_from_ec2_private_dns(instance)

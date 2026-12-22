@@ -233,7 +233,6 @@ PRODUCT_NAME_TAG_KEY: Final[AWSTagKey] = TypeAdapter(AWSTagKey).validate_python(
 class EC2InstanceData:
     launch_time: dt.datetime
     id: str
-    # NOTE: AWS assigns these lazily and may leave them unset
     aws_private_dns: InstancePrivateDNSName | None
     aws_public_ip: str | None
     type: InstanceTypeType
@@ -247,8 +246,8 @@ class EC2InstanceData:
             object.__setattr__(self, "aws_private_dns", None)
 
     @property
-    def is_reachable(self) -> bool:
-        """False while AWS has not assigned a private DNS name, i.e. until the instance has a hostname"""
+    def has_private_dns_name(self) -> bool:
+        """False while AWS has not assigned a private DNS name to the instance yet"""
         return self.aws_private_dns is not None
 
     def __hash__(self) -> int:

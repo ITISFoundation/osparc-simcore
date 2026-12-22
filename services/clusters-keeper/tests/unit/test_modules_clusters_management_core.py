@@ -303,12 +303,11 @@ async def test_cluster_management_core_handles_other_clusters_while_an_instance_
     assert len(stalled_clusters) == 1
 
     without_dns = dataclasses.replace(stalled_clusters[0], aws_private_dns=None)
-    assert not without_dns.is_reachable
+    assert not without_dns.has_private_dns_name
 
     def _with_stalled_launch_time(launch_time: dt.datetime) -> set[EC2InstanceData]:
         return {created_clusters[0], dataclasses.replace(without_dns, launch_time=launch_time)}
 
-    # the instance without a private DNS name cannot be pinged, it counts as starting
     mocked_get_all_clusters = mocker.patch(
         "simcore_service_clusters_keeper.modules.clusters_management_core.get_all_clusters",
         autospec=True,

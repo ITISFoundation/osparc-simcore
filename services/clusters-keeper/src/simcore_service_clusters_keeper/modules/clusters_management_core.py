@@ -264,14 +264,12 @@ async def _handle_broken_clusters(app: FastAPI, broken_instances: set[EC2Instanc
 @traced
 async def check_clusters(app: FastAPI) -> None:
     primary_instances = await get_all_clusters(app)
-    # instances without a private DNS name cannot be reached, so they stay disconnected and
-    # are handled as starting clusters below (i.e. terminated once they stall too long)
-    reachable_instances = {i for i in primary_instances if i.is_reachable}
-    if waiting_for_dns := primary_instances - reachable_instances:
+    reachable_instances = {i for i in primary_instances if i.has_private_dns_name}
+    if not_reachable := primary_instances - reachable_instances:
         _logger.info(
-            "Waiting for the EC2 private DNS name on %d instance(s): %s",
-            len(waiting_for_dns),
-            [_log_instance(i) for i in waiting_for_dns],
+            "%d instance(s) are not reachable yet: %s",
+            len(not_reachable),
+            [_log_instance(i) for i in not_reachable],
         )
     connected = {i for i in reachable_instances if await ping_scheduler(get_scheduler_url(i), get_scheduler_auth(app))}
     disconnected = primary_instances - connected

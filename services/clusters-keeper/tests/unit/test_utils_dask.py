@@ -22,7 +22,6 @@ def test_get_scheduler_url(
 def test_get_scheduler_url_raises_without_private_dns_name(
     fake_ec2_instance_data: Callable[..., EC2InstanceData],
 ):
-    # AWS can report an instance before it has a private DNS name
     instance_data = fake_ec2_instance_data(aws_private_dns=None)
 
     with pytest.raises(EC2InvalidDnsNameError):
