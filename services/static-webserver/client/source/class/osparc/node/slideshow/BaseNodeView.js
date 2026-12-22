@@ -120,8 +120,7 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
   },
 
   destruct: function() {
-    this.__detachOutputsWatcher();
-    this.__detachStatusWatcher();
+    this.detachFromNode();
     this.closeInstructionsWindow();
   },
 
@@ -328,6 +327,14 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
 
     getSettingsLayout: function() {
       return this._settingsLayout;
+    },
+
+    detachFromNode: function() {
+      this.__detachOutputsWatcher();
+      this.__detachStatusWatcher();
+      if (this.__nodeStatusUI) {
+        this.__nodeStatusUI.detachFromNode();
+      }
     },
 
     /**
