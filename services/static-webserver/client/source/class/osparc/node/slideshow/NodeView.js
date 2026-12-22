@@ -42,6 +42,16 @@ qx.Class.define("osparc.node.slideshow.NodeView", {
 
   members: {
     __loggerPanel: null,
+    __detachIframeListeners: null,
+
+    detachFromNode: function() {
+      if (this.__detachIframeListeners) {
+        this.__detachIframeListeners();
+        this.__detachIframeListeners = null;
+      }
+
+      this.base(arguments);
+    },
 
     // overridden
     _addSettings: function() {
@@ -76,7 +86,7 @@ qx.Class.define("osparc.node.slideshow.NodeView", {
       const loadingPage = this.getNode().getLoadingPage();
       const iFrame = this.getNode().getIFrame();
       if (loadingPage && iFrame) {
-        osparc.desktop.WorkbenchView.listenToIframeStateChanges(this.getNode(), this._iFrameLayout);
+        this.__detachIframeListeners = osparc.desktop.WorkbenchView.listenToIframeStateChanges(this.getNode(), this._iFrameLayout);
       } else {
         // This will keep what comes after at the bottom
         this._iFrameLayout.add(new qx.ui.core.Spacer(), {

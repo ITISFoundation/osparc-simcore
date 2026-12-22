@@ -88,7 +88,7 @@ fastapi==0.165.2
     #   fastapi-lifespan-manager
 fastapi-lifespan-manager==0.1.4
     # via -r requirements/_base.in
-faststream==0.7.8
+faststream==0.7.9
     # via -r requirements/../../../packages/service-library/requirements/_base.in
 frozenlist==1.8.0
     # via
@@ -106,9 +106,9 @@ h2==4.4.1
     # via httpx2
 hpack==4.2.0
     # via h2
-httpcore2==2.17.1
+httpcore2==2.18.1
     # via httpx2
-httpx2==2.17.1
+httpx2==2.18.1
     # via -r requirements/../../../packages/service-library/requirements/_base.in
 hyperframe==6.1.0
     # via h2
