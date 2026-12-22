@@ -8,7 +8,7 @@ from models_library.api_schemas_webserver.projects_metadata import MetadataDict
 from models_library.projects import ProjectID
 from models_library.projects_nodes_io import NodeID
 from models_library.users import UserID
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from simcore_postgres_database import utils_projects_metadata
 from simcore_postgres_database.models.projects import projects
 from simcore_postgres_database.models.projects_metadata import projects_metadata
@@ -90,9 +90,17 @@ async def get_project_custom_metadata(
         return TypeAdapter(MetadataDict).validate_python(metadata.custom or {})
 
 
+def _validated_custom_or_error(custom: Any) -> MetadataDict | ValidationError:
+    try:
+        # NOTE: no metadata row gives None here -- which converts to --> {}
+        return TypeAdapter(MetadataDict).validate_python(custom if custom is not None else {})
+    except ValidationError as err:
+        return err
+
+
 class ProjectOwnerCustomMetadata(NamedTuple):
     owner: UserID | None
-    custom: MetadataDict
+    custom: MetadataDict | ValidationError
 
 
 async def get_projects_owners_custom_metadata(
@@ -108,9 +116,9 @@ async def get_projects_owners_custom_metadata(
     can tell "not found" apart from "not owned" without extra queries. A project
     with NULL prj_owner comes back with owner=None.
 
-    The custom payload is returned unvalidated so callers can validate it after
-    their own per-project checks, keeping ownership errors in front of any
-    ValidationError for illegal metadata in the database.
+    Each custom payload is validated here, but an illegal one comes back as the
+    captured ValidationError instead of raising, so callers can keep ownership
+    errors in front and raise it only for projects passing their own checks.
     """
     if not project_uuids:
         return {}
@@ -135,7 +143,7 @@ async def get_projects_owners_custom_metadata(
         return {
             ProjectID(row.uuid): ProjectOwnerCustomMetadata(
                 owner=UserID(row.prj_owner) if row.prj_owner is not None else None,
-                custom=row.custom if row.custom is not None else {},
+                custom=_validated_custom_or_error(row.custom),
             )
             for row in result
         }
