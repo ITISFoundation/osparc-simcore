@@ -197,10 +197,8 @@ async def test_trace_context_propagates_to_consumer_registered_before_tracing_st
             f"with trace_id={received_trace_ids[0]:#x} instead of {expected_trace_id:#x}"
         )
 
-        # additionally, the aio_pika consumer span must belong to the same trace.
-        # The span finishes only after the handler returns and the message is acknowledged,
-        # which is after `message_received` is set: since aio-pika 10.2.6 awaits the consumer
-        # callback in the delivery task (mosquito/aio-pika@9b6a3f83b), poll until it is exported.
+        # the consumer span is exported only after the message is acknowledged,
+        # which is after `message_received` is set: poll until it appears
         async for attempt in AsyncRetrying(**_MESSAGE_DELIVERY_RETRY_POLICY.kwargs):
             with attempt:
                 consumer_spans = [s for s in mock_otel_collector.get_finished_spans() if s.name.endswith(" receive")]
