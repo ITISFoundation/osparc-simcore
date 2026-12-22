@@ -4,6 +4,7 @@ import importlib.util
 import re
 import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Final
 
 import pytest
@@ -264,3 +265,124 @@ def test_renovate_moves_the_lychee_rev_and_its_argument_together(osparc_simcore_
 
     assert argument["datasourceTemplate"] in group["matchDatasources"]
     assert "minimumReleaseAge" in group
+
+
+def _stub_api(
+    monkeypatch: pytest.MonkeyPatch,
+    review_gate: ModuleType,
+    requested: dict[str, object],
+    reviews: list[dict],
+    paths: list[str],
+    *,
+    page_size: int = 100,
+) -> None:
+    """Answers the `gh api` calls of the gate, the reviews split into pages the way
+    `--paginate --slurp` returns them, and records the paths it was asked for"""
+
+    def gh_json(*args: str) -> object:
+        path = args[-1]
+        paths.append(path)
+        if "/reviews" not in path:
+            return requested
+        assert "--paginate" in args, "reviews past the first page would be missed"
+        return [reviews[start : start + page_size] for start in range(0, len(reviews), page_size)] or [[]]
+
+    monkeypatch.setattr(review_gate, "gh_json", gh_json)
+
+
+def _review(login: str, state: str) -> dict:
+    return {"user": {"login": login}, "state": state}
+
+
+@pytest.mark.parametrize(
+    "reviews, held",
+    [
+        pytest.param([], False, id="no-review"),
+        # #10339: an approval on a draft, no request pending, checks failing
+        pytest.param([_review("pcrespov", "APPROVED")], False, id="approved"),
+        pytest.param([_review("pcrespov", "COMMENTED")], False, id="commented"),
+        pytest.param([_review("pcrespov", "CHANGES_REQUESTED")], True, id="changes-requested"),
+        pytest.param(
+            [_review("pcrespov", "CHANGES_REQUESTED"), _review("pcrespov", "COMMENTED")],
+            True,
+            id="comment-after-changes-requested",
+        ),
+        pytest.param(
+            [_review("pcrespov", "CHANGES_REQUESTED"), _review("pcrespov", "APPROVED")],
+            False,
+            id="approved-after-changes-requested",
+        ),
+        pytest.param([_review("pcrespov", "DISMISSED")], False, id="changes-requested-dismissed"),
+        pytest.param(
+            [_review("pcrespov", "CHANGES_REQUESTED"), _review("GitHK", "APPROVED")],
+            True,
+            id="changes-requested-by-another-reviewer",
+        ),
+    ],
+)
+def test_a_draft_without_pending_request_is_held_only_by_requested_changes(
+    review_gate, monkeypatch, reviews: list[dict], held: bool
+):
+    # the renovate-fast queue does not check for requested changes, so marking such a
+    # draft ready would let it merge
+    paths: list[str] = []
+    _stub_api(monkeypatch, review_gate, {"users": [], "teams": []}, reviews, paths)
+    pr = review_gate.PullRequest(number=10339, repo="ITISFoundation/osparc-simcore")
+    assert pr.held_by_a_person() is held
+
+
+def test_a_change_request_on_a_later_page_holds_the_draft(review_gate, monkeypatch: pytest.MonkeyPatch):
+    paths: list[str] = []
+    comments = [_review("pcrespov", "COMMENTED")] * 100
+    _stub_api(
+        monkeypatch, review_gate, {"users": [], "teams": []}, [*comments, _review("GitHK", "CHANGES_REQUESTED")], paths
+    )
+    assert review_gate.PullRequest(number=4, repo="ITISFoundation/osparc-simcore").held_by_a_person()
+
+
+def test_a_review_still_owed_leaves_the_draft_alone(review_gate, monkeypatch):
+    paths: list[str] = []
+    _stub_api(monkeypatch, review_gate, {"users": ["pcrespov"], "teams": []}, [], paths)
+    assert review_gate.PullRequest(number=1, repo="ITISFoundation/osparc-simcore").held_by_a_person()
+    # a code-owner request can be carried by a team alone
+    _stub_api(monkeypatch, review_gate, {"users": [], "teams": ["ops"]}, [], paths)
+    assert review_gate.PullRequest(number=2, repo="ITISFoundation/osparc-simcore").held_by_a_person()
+
+
+def test_the_label_a_person_holds_a_pull_request_with_leaves_it_alone(review_gate, monkeypatch):
+    # 🤖-do-not-merge is the lever for keeping an update back (see docs/renovate.md), and
+    # marking the pull request ready would take it away again
+    paths: list[str] = []
+    _stub_api(monkeypatch, review_gate, {"users": [], "teams": []}, [], paths)
+    pr = review_gate.PullRequest(
+        number=3, repo="ITISFoundation/osparc-simcore", labels=(review_gate.DO_NOT_MERGE_LABEL,)
+    )
+    assert pr.held_by_a_person()
+    assert paths == [], "the label decides without the API"
+
+
+_HOURS_PER_UNIT: Final[dict[str, int]] = {"hour": 1, "day": 24, "week": 24 * 7}
+
+
+def test_the_not_pending_hold_outlasts_every_cool_down(renovate_config: dict):
+    # a branch that already exists is held back from a pull request by prNotPendingHours
+    # alone, so a value at or below its cool-down lets that pull request open inside it.
+    # Updates without a cool-down keep the default: their branch has no check before the
+    # pull request exists (see the Cool-downs bullet of docs/renovate.md)
+    assert "minimumReleaseAge" not in renovate_config
+    assert "prNotPendingHours" not in renovate_config
+    cooled_down = [rule for rule in renovate_config["packageRules"] if rule.get("minimumReleaseAge")]
+    assert cooled_down
+    for rule in cooled_down:
+        age = re.fullmatch(r"(\d+) (hour|day|week)s?", rule["minimumReleaseAge"])
+        assert age, f"unit of {rule['minimumReleaseAge']!r} not handled here"
+        cool_down_hours = int(age[1]) * _HOURS_PER_UNIT[age[2]]
+        assert rule.get("prNotPendingHours", 0) > cool_down_hours, rule.get("description")
+
+
+def test_the_dashboard_header_explains_the_pending_section(renovate_config: dict):
+    # Renovate 44 cannot rename the sections of the Dashboard, only prepend a header, so the
+    # header says what the section means: a cool-down that ends by itself, not a check
+    header = renovate_config["dependencyDashboard"]["header"]
+    assert "Pending Status Checks" in header
+    assert "minimumReleaseAge" in header

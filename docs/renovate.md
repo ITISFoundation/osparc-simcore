@@ -69,8 +69,20 @@ pull request.
   `renovate/stability-days` is pending, so it waits on the Dashboard under
   *Pending Status Checks* without taking one of the four open slots. Once the
   release has aged, the next run creates the branch and opens the pull request;
-  ticking the entry on the Dashboard does it early. An update whose branch
-  already exists keeps its pull request.
+  ticking the entry on the Dashboard does it early.
+  That hold ends after `prNotPendingHours` since the last commit on the branch.
+  Every package rule with a cool-down sets it to 400 h, more than 14 days,
+  because it is the only guard on a branch that already exists: the branch
+  worker refuses to *create* a branch on a cool-down, and a branch retargeted at
+  a newer release that is too young is held by nothing else. At the 25 h default
+  such a pull request opened well inside its cool-down. Updates without a
+  cool-down keep the 25 h default: CI does not run on a push to a `renovate/`
+  branch, so such a branch has no check and stays pending until the hold ends.
+  Once `renovate/stability-days` has passed, the timeout no longer applies: a
+  branch held by another pending check waits until that check finishes or the
+  update is ticked on the Dashboard. A failing
+  `renovate/artifacts` check forces one open regardless, cool-down included (see
+  [From pull request to merge](#from-pull-request-to-merge)).
 - **pre-commit hooks.** Renovate ships its `pre-commit` manager disabled; the
   repository enables it, so the `rev:` of every hook of
   [.pre-commit-config.yaml](../.pre-commit-config.yaml) moves under the same
@@ -169,8 +181,14 @@ only after the checks have finished:
      on it goes through the reviewed path. See
      [When a pull request needs a person](#when-a-pull-request-needs-a-person).
 
-   The gate leaves a draft alone once it has requested reviewers or reviews, so
-   a pull request turned back into a draft stays a draft.
+   The gate leaves a draft alone while a requested review is still missing, while
+   any reviewer has requested changes, or while it carries `🤖-do-not-merge`. A
+   change request stops holding it only once the same reviewer approves or the
+   request is dismissed, as for Mergify's `#changes-requested-reviews-by`.
+   Requested changes hold it because the `renovate-fast` queue does not check for
+   them. An approval or a comment on a draft does not hold it:
+   GitHub requests reviewers only when a pull request leaves draft, so otherwise
+   it would stay a draft with nobody asked to review it.
 
    The gate also comments the lockfile pins a pull request moved besides the
    dependency of its title, each with the file or package that carried the new

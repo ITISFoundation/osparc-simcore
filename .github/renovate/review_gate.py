@@ -22,7 +22,10 @@ requested on its own:
   commit so that Renovate can push its own fix first;
 - 🙋-needs-takeover and its assignee removed from a ready pull request whose checks are
   green again;
-- a draft whose reviewers were already requested, or which has reviews, is left alone;
+- a draft is left alone while a requested review is still missing, while any reviewer has
+  requested changes, or while it carries 🤖-do-not-merge. An approval or a
+  comment on a draft does not hold it: GitHub requests reviewers only when a pull request
+  leaves draft, so otherwise it would stay a draft with nobody asked to review it;
 - every draft gets the pins its diff moved besides the dependency of its title
   commented, each with what carried the new version, edited in place on later runs.
 
@@ -71,6 +74,16 @@ DRIFT_MARKER: Final[
         ),
     ]
 ] = "<!-- renovate-drift-summary -->"
+
+DO_NOT_MERGE_LABEL: Final[
+    Annotated[
+        str,
+        doc(
+            "A person holds a pull request back with it. Mergify stops queueing it and the gate stops"
+            " touching its ready state, so a draft carrying it stays a draft"
+        ),
+    ]
+] = "🤖-do-not-merge"
 
 FAST_LANE_LABEL: Final[
     Annotated[str, doc("Label of the pull requests the renovate-fast Mergify queue merges without reviews")]
@@ -207,14 +220,35 @@ class PullRequest:
     def api(self, path: str) -> object:
         return gh_json("api", f"repos/{self.repo}/{path}")
 
-    def has_reviewers(self) -> bool:
-        """Whether reviewers were requested or already reviewed: the gate reported this
-        pull request before, or a person is handling it"""
+    def api_list(self, path: str) -> list:
+        """Every item of a list endpoint: `gh api` alone returns only the first page"""
+        pages = gh_json("api", "--paginate", "--slurp", f"repos/{self.repo}/{path}")
+        assert isinstance(pages, list)
+        return [item for page in pages for item in page]
+
+    def held_by_a_person(self) -> bool:
+        """Whether a person is handling this draft: a requested review is still missing, any
+        reviewer has requested changes, or it carries 🤖-do-not-merge. A change request
+        stops holding it only once the same reviewer approves or the request is dismissed,
+        as for Mergify's #changes-requested-reviews-by.
+
+        Requested changes hold it because the renovate-fast Mergify queue does not check for
+        them, and submitting them removes the reviewer from the requested ones. An approval
+        or a comment does not hold it: GitHub requests reviewers only when a pull request
+        leaves draft, so otherwise it would stay a draft with nobody asked to review it"""
+        if DO_NOT_MERGE_LABEL in self.labels:
+            return True
         requested = self.api(f"pulls/{self.number}/requested_reviewers")
-        reviews = self.api(f"pulls/{self.number}/reviews")
         assert isinstance(requested, dict)
-        assert isinstance(reviews, list)
-        return len(requested.get("users", [])) + len(requested.get("teams", [])) + len(reviews) > 0
+        if len(requested.get("users", [])) + len(requested.get("teams", [])) > 0:
+            return True
+        reviews = self.api_list(f"pulls/{self.number}/reviews?per_page=100")
+        latest_verdicts: dict[str, str] = {}
+        for review in reviews:
+            # a COMMENTED review leaves the earlier verdict standing; a dismissed one reads DISMISSED
+            if review["state"] in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
+                latest_verdicts[str((review.get("user") or {}).get("login", ""))] = review["state"]
+        return "CHANGES_REQUESTED" in latest_verdicts.values()
 
     def read(self) -> None:
         """Fills in title, head branch, labels, assignees and checks. A pull request with no
@@ -710,10 +744,10 @@ def run(
         print(f"no draft {bot} pull requests open")
     for number in drafts:
         pr = PullRequest(number=number, repo=repo)
-        if pr.has_reviewers():
-            print(f"PR #{pr.number}: draft with reviewers, left to them")
-            continue
         pr.read()
+        if pr.held_by_a_person():
+            print(f"PR #{pr.number}: a review is missing or requests changes, or 🤖-do-not-merge holds it")
+            continue
         verdict = decide(pr.checks)
         if verdict == "no-checks":
             print(f"PR #{pr.number}: no checks reported yet")
