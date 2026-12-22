@@ -1,14 +1,16 @@
 import functools
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 import sqlalchemy as sa
 from aiohttp import web
 from models_library.api_schemas_webserver.projects_metadata import MetadataDict
 from models_library.projects import ProjectID
 from models_library.projects_nodes_io import NodeID
+from models_library.users import UserID
 from pydantic import TypeAdapter
 from simcore_postgres_database import utils_projects_metadata
+from simcore_postgres_database.models.projects import projects
 from simcore_postgres_database.models.projects_metadata import projects_metadata
 from simcore_postgres_database.utils_projects_metadata import (
     DBProjectInvalidAncestorsError,
@@ -86,6 +88,56 @@ async def get_project_custom_metadata(
         metadata = await utils_projects_metadata.get(connection_, project_uuid=project_uuid)
         # NOTE: if no metadata in table, it returns None  -- which converts here to --> {}
         return TypeAdapter(MetadataDict).validate_python(metadata.custom or {})
+
+
+class ProjectOwnerCustomMetadata(NamedTuple):
+    owner: UserID | None
+    custom: MetadataDict
+
+
+async def get_projects_owners_custom_metadata(
+    *,
+    engine: AsyncEngine,
+    connection: AsyncConnection | None,
+    project_uuids: list[ProjectID],
+) -> dict[ProjectID, ProjectOwnerCustomMetadata]:
+    """Single joined read of owner + custom metadata for a set of projects.
+
+    The LEFT JOIN keeps projects without a projects_metadata row (metadata = {})
+    and projects are kept even when the requester does not own them, so callers
+    can tell "not found" apart from "not owned" without extra queries. A project
+    with NULL prj_owner comes back with owner=None.
+
+    Raises:
+        ValidationError: illegal metadata format in the database
+    """
+    if not project_uuids:
+        return {}
+
+    async with pass_or_acquire_connection(engine, connection=connection) as connection_:
+        result = await connection_.execute(
+            sa.select(
+                projects.c.uuid,
+                projects.c.prj_owner,
+                projects_metadata.c.custom,
+            )
+            .select_from(
+                sa.join(
+                    projects,
+                    projects_metadata,
+                    projects.c.uuid == projects_metadata.c.project_uuid,
+                    isouter=True,
+                )
+            )
+            .where(projects.c.uuid.in_([f"{project_uuid}" for project_uuid in project_uuids]))
+        )
+        return {
+            ProjectID(row.uuid): ProjectOwnerCustomMetadata(
+                owner=UserID(row.prj_owner) if row.prj_owner is not None else None,
+                custom=TypeAdapter(MetadataDict).validate_python(row.custom or {}),
+            )
+            for row in result
+        }
 
 
 @_handle_projects_metadata_exceptions

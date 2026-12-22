@@ -108,11 +108,14 @@ async def _legacy_convert_db_projects_to_api_projects(
     """
     Converts db schema projects to API schema (legacy postprocessing).
     """
+    tags_by_project = await db.get_tags_by_projects([db_prj["id"] for db_prj in db_projects])
+    emails_by_user = await users_service.get_users_emails_legacy(app, [db_prj["prj_owner"] for db_prj in db_projects])
+
     api_projects: list[dict] = []
     for db_prj in db_projects:
         db_prj_dict = db_prj
-        db_prj_dict["tags"] = await db.get_tags_by_project(project_id=db_prj["id"])
-        user_email = await users_service.get_user_email_legacy(app, db_prj["prj_owner"])
+        db_prj_dict["tags"] = tags_by_project[db_prj["id"]]
+        user_email = emails_by_user[db_prj["prj_owner"]]
         api_projects.append(convert_to_schema_names(db_prj_dict, user_email))
     return api_projects
 

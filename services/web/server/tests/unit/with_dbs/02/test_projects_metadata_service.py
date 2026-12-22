@@ -2,6 +2,7 @@
 # pylint: disable=unused-argument
 # pylint: disable=unused-variable
 
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -42,7 +43,7 @@ async def second_project(
     tests_data_dir: Path,
     osparc_product_name: ProductName,
     fake_project: ProjectDict,
-) -> ProjectDict:
+) -> AsyncIterator[ProjectDict]:
     assert client.app
     async with NewProject(
         {**fake_project, "uuid": None},
@@ -62,7 +63,7 @@ async def test_batch_get_project_custom_metadata_for_user_empty_list(
     assert client.app
     result = await batch_get_project_custom_metadata_for_user(
         client.app,
-        user_id=logged_user["id"],
+        user_id=UserID(logged_user["id"]),
         project_uuids=[],
     )
     assert result == {}
@@ -74,7 +75,7 @@ async def test_batch_get_project_custom_metadata_for_user_single_project(
     user_project: ProjectDict,
 ):
     assert client.app
-    user_id = logged_user["id"]
+    user_id = UserID(logged_user["id"])
     project_uuid = ProjectID(user_project["uuid"])
 
     custom = {"key": "value", "number": 42}
@@ -95,7 +96,7 @@ async def test_batch_get_project_custom_metadata_for_user_multiple_projects(
     second_project: ProjectDict,
 ):
     assert client.app
-    user_id = logged_user["id"]
+    user_id = UserID(logged_user["id"])
     project_uuid_1 = ProjectID(user_project["uuid"])
     project_uuid_2 = ProjectID(second_project["uuid"])
 
@@ -119,7 +120,7 @@ async def test_batch_get_project_custom_metadata_for_user_no_metadata_returns_em
     second_project: ProjectDict,
 ):
     assert client.app
-    user_id = logged_user["id"]
+    user_id = UserID(logged_user["id"])
     project_uuid_1 = ProjectID(user_project["uuid"])
     project_uuid_2 = ProjectID(second_project["uuid"])
 
@@ -156,7 +157,7 @@ async def test_batch_get_project_custom_metadata_for_user_nonexistent_project(
     faker: Faker,
 ):
     assert client.app
-    user_id = logged_user["id"]
+    user_id = UserID(logged_user["id"])
     nonexistent_uuid = ProjectID(faker.uuid4())
 
     with pytest.raises(ProjectNotFoundError):
@@ -164,4 +165,33 @@ async def test_batch_get_project_custom_metadata_for_user_nonexistent_project(
             client.app,
             user_id=user_id,
             project_uuids=[nonexistent_uuid],
+        )
+
+
+async def test_batch_get_project_custom_metadata_for_user_mixed_batch_raises_first_offender(
+    client: TestClient,
+    logged_user: UserInfoDict,
+    user_project: ProjectDict,
+    faker: Faker,
+):
+    assert client.app
+    user_id = UserID(logged_user["id"])
+    project_uuid = ProjectID(user_project["uuid"])
+    nonexistent_uuid = ProjectID(faker.uuid4())
+    other_user_id = UserID(faker.pyint(min_value=9000, max_value=99999))
+
+    # a valid project before the offender does not hide it
+    with pytest.raises(ProjectNotFoundError):
+        await batch_get_project_custom_metadata_for_user(
+            client.app,
+            user_id=user_id,
+            project_uuids=[project_uuid, nonexistent_uuid],
+        )
+
+    # the first offender in request order determines the error
+    with pytest.raises(ProjectInvalidRightsError):
+        await batch_get_project_custom_metadata_for_user(
+            client.app,
+            user_id=other_user_id,
+            project_uuids=[project_uuid, nonexistent_uuid],
         )

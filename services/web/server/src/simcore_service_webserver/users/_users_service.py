@@ -78,6 +78,11 @@ async def get_user_email_legacy(app: web.Application, user_id: UserID | None) ->
     return await _users_repository.get_user_email_legacy(engine=get_asyncpg_engine(app), user_id=user_id)
 
 
+async def get_users_emails_legacy(app: web.Application, user_ids: list[UserID | None]) -> dict[UserID | None, str]:
+    """Batched variant of get_user_email_legacy: one query, legacy email per requested user id."""
+    return await _users_repository.get_users_emails_legacy(engine=get_asyncpg_engine(app), user_ids=user_ids)
+
+
 async def get_user_primary_group_id(app: web.Application, user_id: UserID) -> GroupID:
     return await _users_repository.get_user_primary_group_id(engine=get_asyncpg_engine(app), user_id=user_id)
 
