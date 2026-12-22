@@ -1181,47 +1181,6 @@
         }
       }
     },
-    "/v0/simcore-s3:access": {
-      "post": {
-        "tags": [
-          "simcore-s3"
-        ],
-        "summary": "Get Or Create Temporary S3 Access",
-        "operationId": "get_or_create_temporary_s3_access_v0_simcore_s3_access_post",
-        "parameters": [
-          {
-            "name": "user_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/_UserIDInt"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_S3SettingsGet_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v0/simcore-s3/files/metadata:search": {
       "post": {
         "tags": [
@@ -1764,31 +1723,6 @@
         },
         "type": "object",
         "title": "Envelope[PathTotalSizeCreate]"
-      },
-      "Envelope_S3SettingsGet_": {
-        "properties": {
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/S3SettingsGet"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "error": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          }
-        },
-        "type": "object",
-        "title": "Envelope[S3SettingsGet]"
       },
       "Envelope_dict_": {
         "properties": {
@@ -2451,52 +2385,6 @@
           "size"
         ],
         "title": "PathTotalSizeCreate"
-      },
-      "S3SettingsGet": {
-        "properties": {
-          "S3_ACCESS_KEY": {
-            "type": "string",
-            "title": "S3 Access Key"
-          },
-          "S3_BUCKET_NAME": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "S3 Bucket Name"
-          },
-          "S3_ENDPOINT": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1,
-                "format": "uri"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "S3 Endpoint",
-            "description": "do not define if using standard AWS"
-          },
-          "S3_REGION": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "S3 Region"
-          },
-          "S3_SECRET_KEY": {
-            "type": "string",
-            "title": "S3 Secret Key"
-          }
-        },
-        "type": "object",
-        "required": [
-          "S3_ACCESS_KEY",
-          "S3_BUCKET_NAME",
-          "S3_REGION",
-          "S3_SECRET_KEY"
-        ],
-        "title": "S3SettingsGet"
       },
       "SoftCopyBody": {
         "properties": {

@@ -45,7 +45,6 @@ from models_library.projects_pipeline import PipelineDetails
 from models_library.projects_state import RunningState
 from models_library.users import UserID
 from pydantic import AnyHttpUrl, TypeAdapter
-from pytest_mock.plugin import MockerFixture
 from pytest_simcore.helpers.host import get_localhost_ip
 from pytest_simcore.helpers.monkeypatch_envs import setenvs_from_dict
 from pytest_simcore.helpers.typing_env import EnvVarsDict
@@ -64,7 +63,6 @@ from servicelib.sequences_utils import pairwise
 from settings_library.rabbit import RabbitSettings
 from settings_library.redis import RedisSettings
 from settings_library.storage import StorageSettings
-from settings_library.tracing import TracingSettings
 from simcore_postgres_database.models.comp_pipeline import comp_pipeline
 from simcore_postgres_database.models.comp_tasks import comp_tasks
 from simcore_postgres_database.models.projects_networks import projects_networks
@@ -78,7 +76,6 @@ from simcore_service_director_v2.core.dynamic_services_settings.sidecar import (
     RCloneSettings,
 )
 from simcore_service_director_v2.core.settings import AppSettings
-from simcore_service_director_v2.modules import storage as dv2_modules_storage
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 from tenacity import TryAgain
@@ -315,25 +312,6 @@ async def db_manager(sqlalchemy_async_engine: AsyncEngine) -> DBManager:
 
 
 @pytest.fixture
-async def patch_storage_setup(
-    mocker: MockerFixture,
-) -> None:
-    local_settings = StorageSettings.create_from_envs()
-
-    original_configure = dv2_modules_storage.configure_storage
-
-    def configure_storage(
-        app_lifespan,
-        *,
-        storage_settings: StorageSettings,
-        tracing_settings: TracingSettings | None,
-    ) -> None:
-        original_configure(app_lifespan, storage_settings=local_settings, tracing_settings=tracing_settings)
-
-    mocker.patch("simcore_service_director_v2.modules.storage.configure_storage", side_effect=configure_storage)
-
-
-@pytest.fixture
 def mock_env(
     mock_env: EnvVarsDict,
     monkeypatch: pytest.MonkeyPatch,
@@ -341,7 +319,6 @@ def mock_env(
     dask_scheduler_service: str,
     dask_scheduler_auth: ClusterAuthentication,
     minimal_configuration: None,
-    patch_storage_setup: None,
 ) -> None:
     # Works as below line in docker.compose.yml
     # ${DOCKER_REGISTRY:-itisfoundation}/dynamic-sidecar:${DOCKER_IMAGE_TAG:-latest}
