@@ -7,11 +7,10 @@ import subprocess
 import sys
 from collections.abc import AsyncIterable
 from contextlib import suppress
-from typing import Annotated, Final
+from typing import Final
 
 import pytest
 import sqlalchemy as sa
-from annotated_types import doc
 from fastapi import FastAPI, status
 from fastapi.routing import _IncludedRouter
 from helpers import SCREENSHOT_SUFFIX, SCREENSHOTS_PATH
@@ -32,22 +31,24 @@ from simcore_service_dynamic_scheduler.core.settings import ApplicationSettings
 from starlette.routing import Route
 from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
-_PAGE_ROUTE_MODULES: Final[
-    Annotated[
-        tuple[str, ...],
-        doc(
-            "leaf route modules come first, then their package;"
-            " reloading re-runs the @router.page decorators and"
-            " re-creates the routers the service includes at app creation"
-        ),
+_FRONTEND_PACKAGE: Final[str] = "simcore_service_dynamic_scheduler.api.frontend"
+_PAGE_ROUTE_MODULE_PREFIX: Final[str] = "routes_"
+
+
+def _page_route_module_names() -> list[str]:
+    """Loaded modules under the frontend package with a routes_-prefixed
+    component; deepest first so a leaf module is reloaded before the package
+    that re-creates the router its @router.page decorators register into.
+    """
+    package_prefix = f"{_FRONTEND_PACKAGE}."
+    names = [
+        name
+        for name in list(sys.modules)
+        if name.startswith(package_prefix)
+        and any(part.startswith(_PAGE_ROUTE_MODULE_PREFIX) for part in name.split("."))
     ]
-] = (
-    "simcore_service_dynamic_scheduler.api.frontend.routes_external_scheduler._index",
-    "simcore_service_dynamic_scheduler.api.frontend.routes_external_scheduler._service",
-    "simcore_service_dynamic_scheduler.api.frontend.routes_external_scheduler",
-    "simcore_service_dynamic_scheduler.api.frontend.routes_internal_scheduler._index",
-    "simcore_service_dynamic_scheduler.api.frontend.routes_internal_scheduler",
-)
+    names.sort(key=lambda name: (-name.count("."), name))
+    return names
 
 
 @pytest.fixture
@@ -114,7 +115,7 @@ def reset_nicegui_app() -> None:
     app.middleware_stack = None
     app.user_middleware.clear()
 
-    for module_name in _PAGE_ROUTE_MODULES:
+    for module_name in _page_route_module_names():
         importlib.reload(importlib.import_module(module_name))
 
 
