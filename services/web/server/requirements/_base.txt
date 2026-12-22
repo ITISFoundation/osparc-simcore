@@ -148,7 +148,7 @@ fast-depends==3.0.11
     # via
     #   -c requirements/../../../../packages/service-library/requirements/_base.txt
     #   faststream
-faststream==0.7.8
+faststream==0.7.9
     # via
     #   -c requirements/../../../../packages/service-library/requirements/_base.txt
     #   -r requirements/../../../../packages/celery-library/requirements/../../../packages/service-library/requirements/_base.in
