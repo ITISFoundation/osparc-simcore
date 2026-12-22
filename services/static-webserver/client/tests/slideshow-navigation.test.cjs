@@ -442,6 +442,7 @@ test("App Mode no longer changes shared iframe interaction when upstream state c
   view.detachFromNode();
   nodes.a.getStatus().getRunning = () => "SUCCESS";
   nodes.a.getStatus().emit("changeRunning");
+  assert.equal(styles.length, writesBeforeDetachment);
   nodes.a.getStatus().emit("changeOutput");
   study.emit("changePipelineRunning");
   preparing.emit("changePreparingNodes");

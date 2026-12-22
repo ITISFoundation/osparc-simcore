@@ -292,6 +292,7 @@ qx.Class.define("osparc.desktop.SlideshowView", {
             flex: 1
           });
           this.__nodeView = view;
+          this.__connectMaximizeEvents(node);
 
           // Automatically request to start the dynamic service when the user gets to this step
           if (node.isDynamic()) {

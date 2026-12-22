@@ -83,6 +83,7 @@ qx.Class.define("osparc.widget.PreparingInputs", {
     __runAllButton: null,
     __stopButton: null,
 
+    /** Releases subscriptions without disposing the shared node logger. */
     detachFromNodes: function() {
       if (this.__studyListener) {
         this.__studyListener.source.removeListenerById(this.__studyListener.id);
