@@ -4,6 +4,7 @@
 
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any, Final
 
 import pytest
 from aiohttp.test_utils import TestClient
@@ -12,6 +13,7 @@ from faker import Faker
 from models_library.products import ProductName
 from models_library.projects import ProjectID
 from models_library.users import UserID
+from pydantic import ValidationError
 from pytest_simcore.helpers.webserver_projects import NewProject
 from pytest_simcore.helpers.webserver_users import UserInfoDict
 from simcore_postgres_database.models.projects import projects
@@ -59,16 +61,18 @@ async def second_project(
         yield project
 
 
-async def _store_illegal_custom_metadata(client: TestClient, project_uuid: ProjectID) -> None:
-    """Writes a custom payload violating MetadataDict (list value), bypassing app validation."""
+_ILLEGAL_CUSTOM_METADATA: Final[dict[str, Any]] = {"nested": ["not", "allowed"]}
+
+
+async def _store_illegal_custom_metadata(client: TestClient, project_uuid: ProjectID, custom: Any) -> None:
+    """Writes a raw custom payload directly, bypassing app validation."""
     assert client.app
-    illegal_custom = {"nested": ["not", "allowed"]}
     stmt = (
         postgresql.insert(projects_metadata)
-        .values(project_uuid=f"{project_uuid}", custom=illegal_custom)
+        .values(project_uuid=f"{project_uuid}", custom=custom)
         .on_conflict_do_update(
             index_elements=[projects_metadata.c.project_uuid],
-            set_={"custom": illegal_custom},
+            set_={"custom": custom},
         )
     )
     engine = get_asyncpg_engine(client.app)
@@ -248,7 +252,7 @@ async def test_batch_get_project_custom_metadata_for_user_not_owned_with_illegal
     # a non-owner gets the rights error and never a ValidationError
     other_user_id = UserID(faker.pyint(min_value=9000, max_value=99999))
     project_uuid = ProjectID(user_project["uuid"])
-    await _store_illegal_custom_metadata(client, project_uuid)
+    await _store_illegal_custom_metadata(client, project_uuid, _ILLEGAL_CUSTOM_METADATA)
 
     with pytest.raises(ProjectInvalidRightsError):
         await batch_get_project_custom_metadata_for_user(
@@ -270,11 +274,29 @@ async def test_batch_get_project_custom_metadata_for_user_missing_before_illegal
     user_id = UserID(logged_user["id"])
     project_uuid = ProjectID(user_project["uuid"])
     nonexistent_uuid = ProjectID(faker.uuid4())
-    await _store_illegal_custom_metadata(client, project_uuid)
+    await _store_illegal_custom_metadata(client, project_uuid, _ILLEGAL_CUSTOM_METADATA)
 
     with pytest.raises(ProjectNotFoundError):
         await batch_get_project_custom_metadata_for_user(
             client.app,
             user_id=user_id,
             project_uuids=[nonexistent_uuid, project_uuid],
+        )
+
+
+async def test_batch_get_project_custom_metadata_for_user_falsy_illegal_metadata_raises_validation_error(
+    client: TestClient,
+    logged_user: UserInfoDict,
+    user_project: ProjectDict,
+):
+    assert client.app
+    # a falsy payload stored as custom (e.g. an empty list) is illegal and must
+    # fail validation, not come back as empty metadata
+    await _store_illegal_custom_metadata(client, ProjectID(user_project["uuid"]), [])
+
+    with pytest.raises(ValidationError):
+        await batch_get_project_custom_metadata_for_user(
+            client.app,
+            user_id=UserID(logged_user["id"]),
+            project_uuids=[ProjectID(user_project["uuid"])],
         )

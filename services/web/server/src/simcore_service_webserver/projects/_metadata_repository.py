@@ -135,7 +135,7 @@ async def get_projects_owners_custom_metadata(
         return {
             ProjectID(row.uuid): ProjectOwnerCustomMetadata(
                 owner=UserID(row.prj_owner) if row.prj_owner is not None else None,
-                custom=row.custom or {},
+                custom=row.custom if row.custom is not None else {},
             )
             for row in result
         }
