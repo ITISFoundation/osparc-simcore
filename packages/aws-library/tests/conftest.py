@@ -1,14 +1,12 @@
 # pylint: disable=redefined-outer-name
 # pylint: disable=unused-argument
 # pylint: disable=unused-import
+from collections.abc import AsyncIterator
 from pathlib import Path
-from unittest import mock
 
 import aws_library
 import pytest
-from aws_library.ec2 import EC2InstanceType, Resources, SimcoreEC2API
-from pydantic import ByteSize
-from pytest_mock import MockerFixture
+from aws_library.ec2 import SimcoreEC2API
 from settings_library.ec2 import EC2Settings
 
 pytest_plugins = [
@@ -38,10 +36,13 @@ def ec2_settings(mocked_ec2_server_settings: EC2Settings) -> EC2Settings:
 
 
 @pytest.fixture
-def mocked_ec2_api(mocker: MockerFixture) -> mock.AsyncMock:
-    """SimcoreEC2API that resolves instance capabilities without calling AWS"""
-    ec2_client = mocker.AsyncMock(spec=SimcoreEC2API)
-    ec2_client.get_ec2_instance_capabilities.return_value = [
-        EC2InstanceType(name="t3.small", resources=Resources(cpus=1, ram=ByteSize(1024**3)))
-    ]
-    return ec2_client
+async def simcore_ec2_api(
+    mocked_ec2_server_settings: EC2Settings,
+) -> AsyncIterator[SimcoreEC2API]:
+    ec2 = await SimcoreEC2API.create(settings=mocked_ec2_server_settings)
+    assert ec2
+    assert ec2.client
+    assert ec2.exit_stack
+    assert ec2.session
+    yield ec2
+    await ec2.close()

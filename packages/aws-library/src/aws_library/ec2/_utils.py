@@ -1,10 +1,11 @@
 from textwrap import dedent
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from types_aiobotocore_ec2 import EC2Client
 from types_aiobotocore_ec2.type_defs import (
     InstanceTypeDef,
     SubnetTypeDef,
+    TagTypeDef,
 )
 
 from ._errors import EC2TooManyInstancesError
@@ -53,6 +54,17 @@ Content-Type: text/x-shellscript-per-boot; charset="us-ascii"
     )
 
 
+def _to_ec2_tags(tags: list[TagTypeDef]) -> EC2Tags:
+    """Collect the AWS tags that have both a key and a value"""
+    tags_map: EC2Tags = {}
+    for tag in tags:
+        key = tag.get("Key")
+        value = tag.get("Value")
+        if key is not None and value is not None:
+            tags_map[key] = value
+    return tags_map
+
+
 async def ec2_instance_data_from_aws_instance(
     ec2_client: SimcoreEC2API,
     instance: InstanceTypeDef,
@@ -74,13 +86,7 @@ async def ec2_instance_data_from_aws_instance(
         type=instance["InstanceType"],
         state=instance["State"]["Name"],
         resources=ec2_instance_types[0].resources,
-        tags=cast(
-            EC2Tags,
-            {
-                tag["Key"]: tag["Value"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
-                for tag in instance["Tags"]
-            },
-        ),
+        tags=_to_ec2_tags(instance["Tags"]),
     )
 
 

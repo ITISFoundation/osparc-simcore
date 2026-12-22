@@ -4,7 +4,7 @@
 
 import base64
 import random
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import fields
 from typing import Any, Final, cast, get_args
 
@@ -30,7 +30,6 @@ from faker import Faker
 from moto.server import ThreadedMotoServer
 from pydantic import TypeAdapter
 from pytest_mock import MockerFixture
-from settings_library.ec2 import EC2Settings
 from types_aiobotocore_ec2 import EC2Client
 from types_aiobotocore_ec2.literals import InstanceStateNameType, InstanceTypeType
 
@@ -42,19 +41,6 @@ def _ec2_allowed_types() -> list[InstanceTypeType]:
 @pytest.fixture(scope="session")
 def ec2_allowed_instances() -> list[InstanceTypeType]:
     return _ec2_allowed_types()
-
-
-@pytest.fixture
-async def simcore_ec2_api(
-    mocked_ec2_server_settings: EC2Settings,
-) -> AsyncIterator[SimcoreEC2API]:
-    ec2 = await SimcoreEC2API.create(settings=mocked_ec2_server_settings)
-    assert ec2
-    assert ec2.client
-    assert ec2.exit_stack
-    assert ec2.session
-    yield ec2
-    await ec2.close()
 
 
 async def test_ec2_client_lifespan(simcore_ec2_api: SimcoreEC2API): ...

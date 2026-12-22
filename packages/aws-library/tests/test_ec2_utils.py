@@ -1,12 +1,12 @@
 # pylint:disable=redefined-outer-name
 
 import datetime as dt
-from unittest import mock
 
 import pytest
+from aws_library.ec2 import SimcoreEC2API
 from aws_library.ec2._utils import compose_user_data, ec2_instance_data_from_aws_instance
 from faker import Faker
-from types_aiobotocore_ec2.type_defs import InstanceTypeDef
+from types_aiobotocore_ec2.type_defs import InstanceTypeDef, TagTypeDef
 
 
 def test_compose_user_data(faker: Faker):
@@ -37,15 +37,17 @@ def test_compose_user_data_run_on_every_boot(faker: Faker):
     assert user_data.endswith("--===============SIMCORE_BOUNDARY==--\n")
 
 
-def _pending_aws_instance() -> InstanceTypeDef:
-    return {
+def _pending_aws_instance(private_dns_name: str | None, *, tags: list[TagTypeDef] | None = None) -> InstanceTypeDef:
+    instance: InstanceTypeDef = {
         "InstanceId": "i-0123456789abcdef0",
         "InstanceType": "t3.small",
         "LaunchTime": dt.datetime(2026, 12, 15, tzinfo=dt.UTC),
-        "PrivateDnsName": "ip-10-0-0-1.ec2.internal",
         "State": {"Name": "pending"},
-        "Tags": [],
+        "Tags": [] if tags is None else tags,
     }
+    if private_dns_name is not None:
+        instance["PrivateDnsName"] = private_dns_name
+    return instance
 
 
 @pytest.mark.parametrize(
@@ -57,17 +59,24 @@ def _pending_aws_instance() -> InstanceTypeDef:
     ],
 )
 async def test_ec2_instance_data_from_aws_instance_private_dns_name(
-    mocked_ec2_api: mock.AsyncMock,
+    simcore_ec2_api: SimcoreEC2API,
     private_dns_name: str | None,
     expected_dns: str | None,
 ):
     """AWS can report an instance before having assigned it a private DNS name"""
-    instance = _pending_aws_instance()
-    if private_dns_name is None:
-        del instance["PrivateDnsName"]
-    else:
-        instance["PrivateDnsName"] = private_dns_name
-
-    ec2_instance = await ec2_instance_data_from_aws_instance(mocked_ec2_api, instance)
+    ec2_instance = await ec2_instance_data_from_aws_instance(simcore_ec2_api, _pending_aws_instance(private_dns_name))
 
     assert ec2_instance.aws_private_dns == expected_dns
+
+
+async def test_ec2_instance_data_from_aws_instance_tags(simcore_ec2_api: SimcoreEC2API, faker: Faker):
+    """AWS reports the tags as a list of key/value pairs"""
+    key, value = faker.pystr(), faker.pystr()
+    instance = _pending_aws_instance(
+        "ip-10-0-0-1.ec2.internal",
+        tags=[{"Key": key, "Value": value}, {"Key": faker.pystr()}, {"Value": faker.pystr()}],
+    )
+
+    ec2_instance = await ec2_instance_data_from_aws_instance(simcore_ec2_api, instance)
+
+    assert ec2_instance.tags == {key: value}
