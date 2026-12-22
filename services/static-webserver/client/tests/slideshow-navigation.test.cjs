@@ -1,5 +1,5 @@
 /* global require, __dirname */
-/* eslint no-underscore-dangle: ["error", { "allow": ["__applyNode", "__listenToOutputs", "__listenToStatus"] }] */
+/* eslint no-underscore-dangle: ["error", { "allow": ["__applyNode", "__listenToOutputs", "__listenToStatus", "_addIFrame"] }] */
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -29,16 +29,21 @@ function createSlideshow() {
       },
     },
     osparc: {
+      node: { slideshow: { BaseNodeView: class {} } },
       utils: { Utils: { makeButtonBlink() {} } },
       FlashMessenger: { getInstance: () => ({ logAs: message => messages.push(message) }) },
     },
   });
-  for (const file of ["ui/basic/NodeStatusUI.js", "node/slideshow/BaseNodeView.js", "desktop/SlideshowView.js"]) {
+  for (const file of [
+    "ui/basic/NodeStatusUI.js", "node/slideshow/BaseNodeView.js", "desktop/SlideshowView.js",
+    "node/slideshow/NodeView.js", "desktop/WorkbenchView.js",
+  ]) {
     const sourcePath = path.join(__dirname, "../source/class/osparc", file);
     vm.runInContext(fs.readFileSync(sourcePath, "utf8"), context);
   }
   const baseView = definitions["osparc.node.slideshow.BaseNodeView"];
   const statusView = definitions["osparc.ui.basic.NodeStatusUI"];
+  context.osparc.desktop = { WorkbenchView: definitions["osparc.desktop.WorkbenchView"].statics };
 
   /** Provides source-owned listeners and bindings. */
   function createSource() {
@@ -159,6 +164,8 @@ function createSlideshow() {
     views,
     messages,
     timers,
+    createSource,
+    iframeView: { ...baseView.members, ...definitions["osparc.node.slideshow.NodeView"].members },
     flushTimers() {
       for (const [id, callback] of timers) {
         timers.delete(id);
@@ -227,4 +234,44 @@ test("App Mode listener cleanup remains safe when a detached view is cleaned up 
   assert.equal(nodes.a.widget.disposed, false);
   assert.equal(nodes.b.listeners.size, 1);
   assert.equal(nodes.b.getStatus().listeners.size, 2);
+});
+
+test("App Mode ignores iframe events when a dynamic slide has detached", () => {
+  const { createSource, iframeView } = createSlideshow();
+  const iframe = { ...createSource(), getSource: () => "synthetic-iframe" };
+  const handler = createSource();
+  const node = {
+    getIFrame: () => iframe,
+    getLoadingPage: () => ({}),
+    getIframeHandler: () => handler,
+    getStatus: () => ({ getLockState: () => ({ isLockedBySomeoneElse: () => false }) }),
+  };
+  const oldLayout = {
+    removeAll() {},
+    add(widget) { widget.parent = this; },
+  };
+  let baseCleanupCalls = 0;
+  const view = {
+    ...iframeView,
+    getNode: () => node,
+    _iFrameLayout: oldLayout,
+    _mainView: { add() {} },
+    base() { baseCleanupCalls++; },
+  };
+  view._addIFrame();
+  assert.equal(iframe.parent, oldLayout);
+  assert.equal(iframe.listeners.size, 1);
+  assert.equal(handler.listeners.size, 1);
+
+  view.detachFromNode();
+  view.detachFromNode();
+  const activeLayout = {};
+  iframe.parent = activeLayout;
+  iframe.emit("load");
+  handler.emit("iframeStateChanged");
+
+  assert.equal(iframe.parent, activeLayout);
+  assert.equal(iframe.listeners.size, 0);
+  assert.equal(handler.listeners.size, 0);
+  assert.equal(baseCleanupCalls, 2);
 });
