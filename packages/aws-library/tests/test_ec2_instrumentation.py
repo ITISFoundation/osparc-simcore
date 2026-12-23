@@ -157,7 +157,8 @@ async def test_instrument_ec2_client_skips_missing_methods(
     fake_client = cast(SimcoreEC2API, _PartialEC2Client())
     ec2_client = instrument_ec2_client(fake_client, metrics)
 
-    await ec2_client.launch_instances()
+    # the partial client is not a SimcoreEC2API and its AsyncMock ignores the launch arguments
+    await ec2_client.launch_instances()  # pyright: ignore[reportCallIssue]
     _assert_metrics(
         metrics.launched_instances,
         expected_num_samples=2,
