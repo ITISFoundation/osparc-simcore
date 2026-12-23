@@ -69,6 +69,7 @@ async function loginAnnouncementLayout(page, title) {
       emailTop: email.top,
       height: rect.height,
       contentHeight: widget.getChildren()[0].getSizeHint().height,
+      scrollPosition: pane.getScrollY(),
       scrollY: pane.getScrollMaxY(),
       scrollX: pane.getScrollMaxX(),
     };
@@ -104,13 +105,40 @@ test('Login scrolls each announcement independently when the carousel contains a
   await page.setViewportSize({ width: 1366, height: 768 });
   await openLogin(page, [
     announcement('first', 'First announcement', longDescription),
-    announcement('second', 'Second announcement', 'Short message'),
+    announcement('second', 'Second announcement', longDescription),
   ]);
   const first = await loginAnnouncementLayout(page, 'First announcement');
   const second = await loginAnnouncementLayout(page, 'Second announcement');
   expect(first.scrollY).toBeGreaterThan(0);
   expect(first.scrollX).toBe(0);
-  expect(second.scrollY).toBe(0);
+  expect(second.scrollY).toBeGreaterThan(0);
+  expect(second.scrollPosition).toBe(0);
+
+  const dragScrollbar = async title => {
+    await page.evaluate(titleText => {
+      const element = Array.from(document.querySelectorAll('div')).find(node =>
+        node.textContent === titleText && qx.ui.core.Widget.getWidgetByElement(node)
+      );
+      let widget = qx.ui.core.Widget.getWidgetByElement(element);
+      while (widget && !(widget instanceof qx.ui.container.Scroll)) {
+        widget = widget.getLayoutParent();
+      }
+      widget.getChildControl('scrollbar-y').getChildControl('slider').getChildControl('knob')
+        .getContentElement().getDomElement().setAttribute('data-test-scrollbar-knob', titleText);
+    }, title);
+    const knob = page.locator(`[data-test-scrollbar-knob="${title}"]`);
+    await expect(knob).toBeVisible();
+    const bounds = await knob.boundingBox();
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2 + 80, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(async () => (await loginAnnouncementLayout(page, title)).scrollPosition).toBeGreaterThan(0);
+  };
+
+  await dragScrollbar('First announcement');
+  const firstPosition = (await loginAnnouncementLayout(page, 'First announcement')).scrollPosition;
+  expect((await loginAnnouncementLayout(page, 'Second announcement')).scrollPosition).toBe(0);
 
   await page.evaluate(() => {
     const element = Array.from(document.querySelectorAll('div')).find(node =>
@@ -132,6 +160,8 @@ test('Login scrolls each announcement independently when the carousel contains a
     const email = document.querySelector('input[placeholder=" Email"]').getBoundingClientRect();
     return rect.left >= email.left && rect.right <= email.right;
   })).toBe(true);
+  await dragScrollbar('Second announcement');
+  expect((await loginAnnouncementLayout(page, 'First announcement')).scrollPosition).toBe(firstPosition);
 });
 
 for (const scenario of [

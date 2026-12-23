@@ -135,7 +135,14 @@ qx.Class.define("osparc.announcement.AnnouncementUIFactory", {
       slideBar.getChildControl("button-forward").set({
         backgroundColor: "transparent"
       });
-      loginAnnouncements.forEach(loginAnnouncement => slideBar.add(loginAnnouncement));
+      const buttonWidth = slideBar.getButtonsWidth();
+      loginAnnouncements.forEach(loginAnnouncement => {
+        loginAnnouncement.set({
+          width: osparc.auth.core.BaseAuthPage.FORM_WIDTH - 5 - buttonWidth,
+          marginRight: buttonWidth
+        });
+        slideBar.add(loginAnnouncement);
+      });
       return slideBar;
     },
 
