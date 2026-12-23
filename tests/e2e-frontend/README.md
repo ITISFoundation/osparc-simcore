@@ -12,8 +12,6 @@ npm run tests
 
 npx playwright test tests/init/statics.spec.js
 
-For the announcement layout tests, set `E2E_BASE_URL` to target a local deployment.
-
 ## Products
 
 Tets will run against the urls (products) defined in the products.json file
