@@ -23,6 +23,9 @@ _SAFE_S3_FILE_NAME_RE = r"[\w!\-_\.\*\'\(\)\%]"
 S3_FILE_ID_RE = rf"^({_SAFE_S3_FILE_NAME_RE}+?)\/({_SAFE_S3_FILE_NAME_RE}+?)\/({_SAFE_S3_FILE_NAME_RE}+?)$"
 
 S3_UNDEFINED_OR_EXTERNAL_MULTIPART_ID = "UNDEFINED/EXTERNALID"
+# An S3 object key holds at most 1024 bytes, so a file id longer than this can
+# never be stored: https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingObjects.html
+S3_OBJECT_KEY_MAX_BYTES: Final[int] = 1024
 
 
 MAX_LINK_CHUNK_BYTE_SIZE: Final[dict[LinkType, ByteSize]] = {

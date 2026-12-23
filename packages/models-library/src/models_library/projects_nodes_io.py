@@ -59,11 +59,12 @@ class SimcoreS3DirectoryID(ConstrainedStr):
         if s3_object.endswith("/"):
             s3_object += "__placeholder_file_when_s3_object_is_a_directory__"
 
-        parents: list[Path] = list(Path(s3_object).parents)
+        # indexing the lazy sequence is linear; materializing every parent costs the square of its depth
+        parents = Path(s3_object).parents
         try:
             return f"{parents[-parent_index]}"
         except IndexError as err:
-            msg = f"'{s3_object}' does not have enough parents, expected {parent_index} found {parents}"
+            msg = f"'{s3_object}' does not have enough parents, expected {parent_index} found {list(parents)}"
             raise ValueError(msg) from err
 
     @classmethod
@@ -79,7 +80,7 @@ class SimcoreS3DirectoryID(ConstrainedStr):
         return f"{value}/"
 
     @classmethod
-    def from_simcore_s3_object(cls, s3_object: str) -> "SimcoreS3DirectoryID":
+    def from_simcore_s3_object(cls, s3_object: str) -> SimcoreS3DirectoryID:
         parent_path: str = cls._get_parent(s3_object, parent_index=4)
         return TypeAdapter(cls).validate_python(f"{parent_path}/")
 

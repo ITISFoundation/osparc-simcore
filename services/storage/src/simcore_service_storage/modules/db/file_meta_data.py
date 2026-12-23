@@ -1,5 +1,5 @@
 import contextlib
-import datetime
+import datetime as dt
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Annotated
@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ...constants import S3_OBJECT_KEY_MAX_BYTES
 from ...exceptions.errors import FileMetaDataNotFoundError
 from ...models import (
     FileMetaData,
@@ -189,6 +190,11 @@ class FileMetaDataRepository(BaseRepository):
         self, *, connection: AsyncConnection | None = None, file_filter: Path
     ) -> FileMetaData | None:
         """Check if the given file filter is a directory or is inside a directory."""
+        # an id longer than an S3 key is never stored, and walking the parents of
+        # a deep path costs the square of its depth
+        if len(f"{file_filter}".encode()) > S3_OBJECT_KEY_MAX_BYTES:
+            return None
+
         # we might be exactly on a directory or inside it
         potential_directories = (file_filter, *file_filter.parents)
         with contextlib.suppress(MultipleResultsFound):
@@ -319,9 +325,9 @@ class FileMetaDataRepository(BaseRepository):
         *,
         connection: AsyncConnection | None = None,
         project_ids: list[ProjectID] | None = None,
-        expired_after: datetime.datetime | None = None,
+        expired_after: dt.datetime | None = None,
         file_id_prefix: str | None = None,
-        created_before: datetime.datetime | None = None,
+        created_before: dt.datetime | None = None,
     ) -> AsyncGenerator[FileMetaDataAtDB]:
         stmt = sa.select(file_meta_data).where(
             and_(
