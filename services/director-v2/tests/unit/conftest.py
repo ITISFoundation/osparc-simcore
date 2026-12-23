@@ -35,7 +35,7 @@ from models_library.services import (
 from models_library.services_enums import ServiceState
 from models_library.users import UserID
 from models_library.wallets import WalletID
-from pydantic import TypeAdapter
+from pydantic import AnyHttpUrl, SecretStr, TypeAdapter
 from pytest_mock.plugin import MockerFixture
 from pytest_simcore.helpers.typing_env import EnvVarsDict
 from settings_library.s3 import S3Settings
@@ -186,15 +186,15 @@ def tasks_file_link_type(request) -> FileLinkType:
     return request.param
 
 
-# MOCKS the STORAGE service API responses ----------------------------------------
+# S3 settings used in app configuration ------------------------------------------
 
 
 @pytest.fixture
 def fake_s3_settings(faker: Faker) -> S3Settings:
     return S3Settings(
-        S3_ENDPOINT=faker.url(),
-        S3_ACCESS_KEY=faker.uuid4(),
-        S3_SECRET_KEY=faker.uuid4(),
+        S3_ENDPOINT=TypeAdapter(AnyHttpUrl).validate_python(faker.url()),
+        S3_ACCESS_KEY=SecretStr(faker.uuid4()),
+        S3_SECRET_KEY=SecretStr(faker.uuid4()),
         S3_BUCKET_NAME=faker.pystr(),
         S3_REGION=faker.pystr(),
     )
@@ -206,28 +206,6 @@ def fake_s3_envs(fake_s3_settings: S3Settings) -> EnvVarsDict:
         fake_s3_settings,
         show_secrets=True,
     )
-
-
-@pytest.fixture
-def mocked_storage_service_api(
-    fake_s3_settings: S3Settings,
-) -> Iterator[respx.MockRouter]:
-    settings = AppSettings.create_from_envs()
-    assert settings
-    assert settings.DIRECTOR_V2_STORAGE
-
-    # pylint: disable=not-context-manager
-    with respx.mock(  # type: ignore
-        base_url=settings.DIRECTOR_V2_STORAGE.api_base_url,
-        assert_all_called=False,
-        assert_all_mocked=True,
-    ) as respx_mock:
-        respx_mock.post(
-            "/simcore-s3:access",
-            name="get_or_create_temporary_s3_access",
-        ).respond(json={"data": model_dump_with_secrets(fake_s3_settings, show_secrets=True), "error": None})
-
-        yield respx_mock
 
 
 # MOCKS the CATALOG service API responses ----------------------------------------

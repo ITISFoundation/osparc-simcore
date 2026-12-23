@@ -27,6 +27,7 @@ from settings_library.resource_usage_tracker import (
     DEFAULT_RESOURCE_USAGE_HEARTBEAT_INTERVAL,
     ResourceUsageTrackerSettings,
 )
+from settings_library.s3 import S3Settings
 from settings_library.storage import StorageSettings
 from settings_library.tracing import TracingSettings
 from settings_library.utils_logging import MixinLoggingSettings
@@ -222,6 +223,13 @@ class AppSettings(BaseApplicationSettings, MixinLoggingSettings):
 
     # App modules settings ---------------------
     DIRECTOR_V2_STORAGE: Annotated[StorageSettings, Field(json_schema_extra={"auto_default_from_env": True})]
+    DIRECTOR_V2_S3: Annotated[
+        S3Settings,
+        Field(
+            json_schema_extra={"auto_default_from_env": True},
+            description="S3 credentials (S3_* env vars) forwarded to computational tasks",
+        ),
+    ]
     DIRECTOR_V2_NODE_PORTS_STORAGE_AUTH: Annotated[
         StorageAuthSettings | None,
         Field(json_schema_extra={"auto_default_from_env": True}),
