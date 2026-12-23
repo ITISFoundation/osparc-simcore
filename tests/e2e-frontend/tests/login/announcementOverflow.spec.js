@@ -134,54 +134,119 @@ test('Login scrolls each announcement independently when the carousel contains a
   })).toBe(true);
 });
 
-test('Ribbon wraps a long announcement and keeps its controls within the viewport', async ({ page }) => {
-  await page.setViewportSize({ width: 640, height: 900 });
-  await openLogin(page, [announcement('first', 'Login announcement', 'Short message')]);
-  await page.evaluate(description => {
-    const root = qx.core.Init.getApplication().getRoot();
-    const box = new qx.ui.container.Composite(new qx.ui.layout.VBox());
-    const ribbon = osparc.notification.RibbonNotifications.getInstance();
-    ribbon.addNotification(new osparc.notification.RibbonNotification(description, 'announcement', true));
-    box.add(ribbon);
-    box.add(new qx.ui.basic.Label('Navigation').set({ height: 30 }));
-    root.add(box, { top: 0, left: 0, right: 0 });
-    window.announcementTestBox = box;
-  }, `Ribbon announcement: First line<br>${'Announcement details. '.repeat(20)}${'x'.repeat(100)}`);
-
-  await expect.poll(async () => page.evaluate(() => {
-    const navigation = window.announcementTestBox.getChildren()[1];
-    const text = Array.from(document.querySelectorAll('div')).find(node =>
-      node.textContent.startsWith(' Ribbon announcement:') &&
-      qx.ui.core.Widget.getWidgetByElement(node)?.classname === 'qx.ui.basic.Label'
-    );
-    const label = qx.ui.core.Widget.getWidgetByElement(text);
-    let row = label.getLayoutParent();
-    while (row && !(row instanceof qx.ui.container.Composite)) {
-      row = row.getLayoutParent();
-    }
-    if (!row || !row.getBounds()) {
-      return null;
-    }
-    const [, close, dontShow] = row.getChildren();
-    const nav = navigation.getContentElement().getDomElement().getBoundingClientRect();
-    const bounds = [close, dontShow].map(button =>
-      button.getContentElement().getDomElement().getBoundingClientRect()
-    );
-    return {
-      height: row.getBounds().height,
-      horizontalOverflow: text.scrollWidth > text.clientWidth,
-      verticalOverflow: text.scrollHeight > text.clientHeight,
-      lineBreakPreserved: !!text.querySelector('br'),
-      controlsInside: bounds.every(rect => rect.left >= 0 && rect.right <= innerWidth),
-      navigationBelow: nav.top >= row.getBounds().height,
-      multiline: row.getBounds().height > 30,
+for (const scenario of [
+  { name: 'one announcement', announcements: 1, maintenance: false },
+  { name: 'scheduled maintenance', announcements: 0, maintenance: true },
+  { name: 'permanent scheduled maintenance', announcements: 0, maintenance: true, permanent: true },
+  { name: 'two announcements and scheduled maintenance', announcements: 2, maintenance: true },
+]) {
+  test(`Ribbon keeps messages and controls visible with ${scenario.name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    const announcements = Array.from({ length: scenario.announcements }, (_, index) => ({
+      ...announcement(`ribbon-${index}`, `Ribbon announcement ${index}`, `First line<br>${'Details. '.repeat(15)}${'x'.repeat(100)}`),
+      widgets: ['ribbon'],
+    }));
+    const start = Date.now() + (scenario.permanent ? 30 : 120) * 60 * 1000;
+    const maintenance = {
+      start: new Date(start).toISOString(),
+      end: new Date(start + 60 * 60 * 1000).toISOString(),
+      reason: `Maintenance reason ${'details. '.repeat(15)}${'x'.repeat(100)}`,
     };
-  })).toMatchObject({
-    horizontalOverflow: false,
-    verticalOverflow: false,
-    lineBreakPreserved: true,
-    controlsInside: true,
-    navigationBelow: true,
-    multiline: true,
+    await page.route('**/v0/announcements', route => route.fulfill({ json: { data: announcements } }));
+    await page.route('**/v0/scheduled_maintenance', route => route.fulfill({
+      json: { data: scenario.maintenance ? JSON.stringify(maintenance) : null },
+    }));
+    await page.route('https://www.gravatar.com/**', route => route.abort());
+    await page.route('https://ui-avatars.com/**', route => route.abort());
+    const announcementsResponse = page.waitForResponse('**/v0/announcements');
+    await page.goto(url);
+    await announcementsResponse;
+    await expect(page.getByTestId('loginUserEmailFld')).toBeVisible();
+
+    const maintenanceResponse = page.waitForResponse('**/v0/scheduled_maintenance');
+    await page.evaluate(() => {
+      const box = new qx.ui.container.Composite(new qx.ui.layout.VBox());
+      const navigation = new qx.ui.container.Composite(new qx.ui.layout.HBox()).set({ height: 50 });
+      navigation.add(new qx.ui.core.Spacer(), { flex: 1 });
+      navigation.add(new osparc.navigation.UserMenuButton());
+      box.add(osparc.notification.RibbonNotifications.getInstance());
+      box.add(navigation);
+      qx.core.Init.getApplication().getRoot().add(box, { top: 0, left: 0, right: 0 });
+      window.announcementTestBox = box;
+      osparc.MaintenanceTracker.getInstance().startTracker();
+    });
+    await maintenanceResponse;
+
+    const expected = [
+      ...(scenario.maintenance ? ['Maintenance reason'] : []),
+      ...announcements.map(item => item.title),
+    ];
+    const verifyLayout = async () => expect.poll(async () => page.evaluate(messages => {
+      const box = window.announcementTestBox;
+      const navigationWidget = box.getChildren()[1];
+      const navigation = navigationWidget.getContentElement().getDomElement().getBoundingClientRect();
+      const user = navigationWidget.getChildren()[1].getContentElement().getDomElement().getBoundingClientRect();
+      const ribbonElement = box.getChildren()[0].getContentElement().getDomElement();
+      const ribbon = ribbonElement.getBoundingClientRect();
+      const labels = Array.from(ribbonElement.querySelectorAll('div')).filter(node =>
+        qx.ui.core.Widget.getWidgetByElement(node)?.classname === 'qx.ui.basic.Label'
+      );
+      const rows = messages.map(message => {
+        const text = labels.find(node => node.textContent.includes(message));
+        if (!text) {
+          return null;
+        }
+        let row = qx.ui.core.Widget.getWidgetByElement(text).getLayoutParent();
+        while (row && !(row instanceof qx.ui.container.Composite)) {
+          row = row.getLayoutParent();
+        }
+        if (!row?.getBounds()) {
+          return null;
+        }
+        const bounds = row.getContentElement().getDomElement().getBoundingClientRect();
+        const textBounds = text.getBoundingClientRect();
+        const buttons = row.getChildren().filter(child => child instanceof qx.ui.form.Button);
+        return {
+          background: row.getBackgroundColor(),
+          horizontalOverflow: text.scrollWidth > text.clientWidth,
+          verticalOverflow: text.scrollHeight > text.clientHeight || textBounds.bottom > bounds.bottom,
+          warningIcon: row.getChildren().some(child =>
+            child instanceof qx.ui.basic.Image && child.getSource() === '@FontAwesomeSolid/exclamation-triangle/14'
+          ),
+          controlsInside: buttons.every(button => {
+            const rect = button.getContentElement().getDomElement().getBoundingClientRect();
+            return rect.left >= 0 && rect.right <= innerWidth;
+          }),
+          buttonCount: buttons.length,
+          lineBreakPreserved: message.startsWith('Ribbon') ? !!text.querySelector('br') : true,
+        };
+      });
+      return {
+        rows,
+        announcements: labels.filter(label => label.textContent.includes('Ribbon announcement ')).length,
+        maintenance: labels.filter(label => label.textContent.includes('Maintenance reason')).length,
+        navigationBelow: navigation.top >= ribbon.bottom,
+        userInside: user.left >= 0 && user.right <= innerWidth,
+      };
+    }, expected)).toEqual({
+      rows: expected.map(message => ({
+        background: message.startsWith('Ribbon') ? 'strong-main' : 'warning-yellow',
+        horizontalOverflow: false,
+        verticalOverflow: false,
+        warningIcon: !message.startsWith('Ribbon'),
+        controlsInside: true,
+        buttonCount: message.startsWith('Ribbon') ? 2 : scenario.permanent ? 0 : 1,
+        lineBreakPreserved: true,
+      })),
+      announcements: scenario.announcements,
+      maintenance: scenario.maintenance ? 1 : 0,
+      navigationBelow: true,
+      userInside: true,
+    });
+
+    for (const width of [1920, 1366, 1000, 640]) {
+      await page.setViewportSize({ width, height: 900 });
+      await verifyLayout();
+    }
   });
-});
+}

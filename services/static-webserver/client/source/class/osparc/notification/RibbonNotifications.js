@@ -61,50 +61,39 @@ qx.Class.define("osparc.notification.RibbonNotifications", {
      * @param {osparc.notification.RibbonNotification} notification
      */
     __createNotificationUI: function(notification) {
+      const isAnnouncement = notification.getType() === "announcement";
       const notificationLayout = new qx.ui.container.Composite(new qx.ui.layout.HBox(5, "center")).set({
-        backgroundColor: notification.getType() === "announcement" ? "strong-main" : "warning-yellow",
+        backgroundColor: isAnnouncement ? "strong-main" : "warning-yellow",
         allowGrowX: true
       });
 
-      if (notification.getType() === "announcement") {
-        const label = new qx.ui.basic.Label(notification.getFullText(true)).set({
-          textColor: "white",
-          font: "text-14",
-          rich: true,
-          wrap: true,
-          breakWithinWords: true,
-          selectable: true,
-          textAlign: "center",
-          padding: 6,
-          minWidth: 0
-        });
-        notificationLayout.add(label, { flex: 1 });
-      } else {
-        const notificationAtom = new qx.ui.basic.Atom().set({
-          label: notification.getFullText(),
-          icon: "@FontAwesomeSolid/exclamation-triangle/14",
-          padding: 2,
-          height: 20,
-          center: true,
-          gap: 10
-        });
-        notificationAtom.getChildControl("label").set({
+      if (!isAnnouncement) {
+        const icon = new qx.ui.basic.Image("@FontAwesomeSolid/exclamation-triangle/14").set({
           textColor: "black",
-          font: "text-14",
-          rich: true,
-          wrap: true,
-          selectable: true
+          alignY: "middle",
+          allowGrowY: false,
+          marginLeft: 6
         });
-        notificationAtom.getChildControl("icon").set({
-          textColor: "black"
-        });
-        notificationLayout.add(notificationAtom);
+        notificationLayout.add(icon);
       }
+
+      const label = new qx.ui.basic.Label(notification.getFullText(isAnnouncement)).set({
+        textColor: isAnnouncement ? "white" : "black",
+        font: "text-14",
+        rich: true,
+        wrap: true,
+        breakWithinWords: true,
+        selectable: true,
+        textAlign: "center",
+        padding: 6,
+        minWidth: 0
+      });
+      notificationLayout.add(label, { flex: 1 });
 
       if (notification.getClosable()) {
         const closeButton = new qx.ui.form.Button(null, "@FontAwesomeSolid/times/12").set({
           backgroundColor: "transparent",
-          textColor: notification.getType() === "announcement" ? "white" : "black",
+          textColor: isAnnouncement ? "white" : "black",
           alignY: "middle",
           allowGrowY: false
         });
@@ -112,7 +101,7 @@ qx.Class.define("osparc.notification.RibbonNotifications", {
         notificationLayout.add(closeButton);
       }
 
-      if (notification.getType() === "announcement") {
+      if (isAnnouncement) {
         const dontShowButton = new qx.ui.form.Button(this.tr("Don't show again")).set({
           appearance: "strong-button",
           alignY: "middle",
