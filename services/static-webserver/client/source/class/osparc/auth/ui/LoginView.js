@@ -60,7 +60,7 @@ qx.Class.define("osparc.auth.ui.LoginView", {
           this.remove(this.__loginAnnouncements);
         }
         this.__loginAnnouncements = announcementUIFactory.createLoginAnnouncements();
-        this.addAt(this.__loginAnnouncements, 0);
+        this.addAt(this.__loginAnnouncements, 0, { flex: 1 });
       };
       if (announcementUIFactory.hasLoginAnnouncement()) {
         addAnnouncements();

@@ -114,8 +114,12 @@ qx.Class.define("osparc.announcement.AnnouncementUIFactory", {
       this.__announcements.forEach(announcement => {
         if (this.self().isValid(announcement, "login")) {
           const loginAnnouncement = this.self().createLoginAnnouncement(announcement.getTitle(), announcement.getDescription())
-          loginAnnouncement.setWidth(osparc.auth.core.BaseAuthPage.FORM_WIDTH-5); // show 1-2 pixel of the nearby announcement
-          loginAnnouncements.push(loginAnnouncement);
+          loginAnnouncement.getChildren().forEach(label => label.setBreakWithinWords(true));
+          const scroll = new qx.ui.container.Scroll(loginAnnouncement).set({
+            width: osparc.auth.core.BaseAuthPage.FORM_WIDTH-5,
+            allowGrowY: false
+          });
+          loginAnnouncements.push(scroll);
         }
       });
       if (loginAnnouncements.length === 1) {
@@ -123,6 +127,7 @@ qx.Class.define("osparc.announcement.AnnouncementUIFactory", {
       }
       const slideBar = new osparc.widget.SlideBar().set({
         allowGrowX: true,
+        allowGrowY: false,
       });
       slideBar.getChildControl("button-backward").set({
         backgroundColor: "transparent"
