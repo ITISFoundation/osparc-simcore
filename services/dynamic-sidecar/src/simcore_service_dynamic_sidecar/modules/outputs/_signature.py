@@ -202,6 +202,17 @@ def _port_root_error(
     return PortDirectoryMissingError(directory=port_directory)
 
 
+def _root_ancestor_ids(port_directory: Path) -> frozenset[_DirectoryIdentity]:
+    try:
+        root_stat = port_directory.stat()
+    except (FileNotFoundError, NotADirectoryError) as error:
+        raise _port_root_error(error, port_directory) from error
+    except OSError as error:
+        _log_unreadable_entry("stat", _CANNOT_STAT_MSG, port_directory, Path(), error)
+        return frozenset()
+    return frozenset({_DirectoryIdentity(st_dev=root_stat.st_dev, st_ino=root_stat.st_ino)})
+
+
 def _walk_child(
     child: Path,
     child_rel_path: _RelativePath,
@@ -231,17 +242,13 @@ def _walk_child(
 def _collect_candidates(port_directory: Path) -> _Collected:
     candidates: _Candidates = []
     empty_directories: _EmptyDirectories = []
-    try:
-        root_stat = port_directory.stat()
-    except (FileNotFoundError, NotADirectoryError) as error:
-        raise _port_root_error(error, port_directory) from error
-    except OSError as error:
-        _log_unreadable_entry("stat", _CANNOT_STAT_MSG, port_directory, Path(), error)
-        root_ids: frozenset[_DirectoryIdentity] = frozenset()
-    else:
-        root_ids = frozenset({_DirectoryIdentity(st_dev=root_stat.st_dev, st_ino=root_stat.st_ino)})
-
-    stack = [_DirFrame(path=port_directory, rel_path=Path(), ancestor_ids=root_ids)]
+    stack = [
+        _DirFrame(
+            path=port_directory,
+            rel_path=Path(),
+            ancestor_ids=_root_ancestor_ids(port_directory),
+        )
+    ]
     while stack:
         directory, rel_directory, ancestor_ids = stack.pop()
         try:
