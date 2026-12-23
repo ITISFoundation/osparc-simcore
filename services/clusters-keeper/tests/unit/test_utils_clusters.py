@@ -331,7 +331,6 @@ def test__prepare_environment_variables_defines_all_envs_for_docker_compose(
         ("stopped", ClusterState.STOPPED),
         ("stopping", ClusterState.STOPPED),
         ("terminated", ClusterState.STOPPED),
-        ("whatever", ClusterState.STOPPED),
     ],
 )
 @pytest.mark.parametrize(

@@ -8,7 +8,6 @@
 # ruff: noqa
 
 import asyncio
-import dataclasses
 import datetime
 import logging
 import random
@@ -1667,7 +1666,7 @@ def mock_ec2_instances_without_dns_name(mocker: MockerFixture) -> mock.Mock:
 
     async def _without_dns_name(self: SimcoreEC2API, *args: Any, **kwargs: Any) -> list[EC2InstanceData]:
         instances = await real_get_instances(self, *args, **kwargs)
-        return [dataclasses.replace(i, aws_private_dns=None) for i in instances]
+        return [i.model_copy(update={"aws_private_dns": None}) for i in instances]
 
     return mocker.patch(
         "simcore_service_autoscaling.modules.ec2.SimcoreEC2API.get_instances",

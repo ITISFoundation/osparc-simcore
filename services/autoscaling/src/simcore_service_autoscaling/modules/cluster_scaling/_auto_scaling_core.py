@@ -99,7 +99,7 @@ def _adjust_instances_resources(
     are preserved.
     """
     return [
-        dataclasses.replace(i, resources=adjusted_resources_by_type.get(i.type, i.resources))
+        i.model_copy(update={"resources": adjusted_resources_by_type.get(i.type, i.resources)})
         for i in non_adjusted_instances
     ]
 

@@ -14,6 +14,7 @@ from pydantic import (
     Field,
     NonNegativeFloat,
     NonNegativeInt,
+    SkipValidation,
     StrictFloat,
     StrictInt,
     StringConstraints,
@@ -229,8 +230,9 @@ type EC2Tags = dict[AWSTagKey, AWSTagValue]
 PRODUCT_NAME_TAG_KEY: Final[AWSTagKey] = TypeAdapter(AWSTagKey).validate_python("io.simcore.product_name")
 
 
-@dataclass(frozen=True)
-class EC2InstanceData:
+class EC2InstanceData(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     launch_time: dt.datetime
     id: str
     aws_private_dns: InstancePrivateDNSName | None
@@ -238,7 +240,17 @@ class EC2InstanceData:
     type: InstanceTypeType
     state: InstanceStateNameType
     resources: Resources
-    tags: EC2Tags
+    # NOTE: not all tags are set by simcore (AWS adds ``aws:*`` tags, operators add their own), so
+    # the tag constraints are enforced where simcore writes a tag. Validating them here would let a
+    # single unexpected tag fail every polling cycle that lists the instance.
+    tags: Annotated[EC2Tags, SkipValidation]
+
+    @field_validator("aws_private_dns", mode="before")
+    @classmethod
+    def _empty_private_dns_to_none(cls, v: str | None) -> str | None:
+        # EC2 reports an empty PrivateDnsName until it assigns a private hostname. An empty name
+        # is not a DNS name.
+        return v or None
 
     @property
     def has_private_dns_name(self) -> bool:

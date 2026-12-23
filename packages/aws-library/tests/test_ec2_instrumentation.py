@@ -61,7 +61,7 @@ def test_update_gauge_sets_old_entries_to_0(
         label_extractor=lambda instance: (f"{instance.type}",),
     )
 
-    ec2_instance_type_1 = fake_ec2_instance_data()
+    ec2_instance_type_1 = fake_ec2_instance_data(type="g4dn.xlarge")
 
     # Update the gauge with some values
     tracked_gauge.update_from_instances([ec2_instance_type_1])
@@ -77,7 +77,7 @@ def test_update_gauge_sets_old_entries_to_0(
     )
 
     # ensure we show an explicit 0 so that prometheus correctly updates
-    ec2_instance_type_2 = fake_ec2_instance_data()
+    ec2_instance_type_2 = fake_ec2_instance_data(type="m5n.xlarge")
     assert ec2_instance_type_1.type != ec2_instance_type_2.type
     tracked_gauge.update_from_instances([ec2_instance_type_2])
     _assert_metrics(

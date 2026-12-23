@@ -5,7 +5,6 @@
 import base64
 import random
 from collections.abc import Awaitable, Callable
-from dataclasses import fields
 from typing import Any, Final, cast, get_args
 
 import botocore.exceptions
@@ -380,14 +379,10 @@ async def test_stop_start_instances(
         expected_tags=ec2_instance_config.tags,
         expected_state="running",
     )
-    # the public IPs change when the instances are stopped and started
-    for s, c in zip(started_instances, created_instances, strict=True):
-        # the rest shall be the same
-        for f in fields(EC2InstanceData):
-            if f.name == "aws_public_ip":
-                assert getattr(s, f.name) != getattr(c, f.name)
-            else:
-                assert getattr(s, f.name) == getattr(c, f.name)
+    # the public IPs change when the instances are stopped and started, the rest shall be the same
+    for started, created in zip(started_instances, created_instances, strict=True):
+        assert started.aws_public_ip != created.aws_public_ip
+        assert started.model_copy(update={"aws_public_ip": created.aws_public_ip}) == created
 
 
 async def test_start_instances_with_user_data(

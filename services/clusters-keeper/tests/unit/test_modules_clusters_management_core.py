@@ -4,7 +4,6 @@
 # pylint: disable=protected-access
 
 import asyncio
-import dataclasses
 import datetime as dt
 from collections.abc import Awaitable, Callable
 from typing import Final
@@ -252,13 +251,14 @@ async def test_cluster_management_core_removes_long_starting_clusters_after_some
         "simcore_service_clusters_keeper.modules.clusters_management_core.get_all_clusters",
         autospec=True,
         return_value={
-            dataclasses.replace(
-                the_cluster,
-                launch_time=arrow.utcnow()
-                .shift(
-                    seconds=-app_settings.CLUSTERS_KEEPER_PRIMARY_EC2_INSTANCES.PRIMARY_EC2_INSTANCES_MAX_START_TIME.total_seconds()
-                )
-                .datetime,
+            the_cluster.model_copy(
+                update={
+                    "launch_time": arrow.utcnow()
+                    .shift(
+                        seconds=-app_settings.CLUSTERS_KEEPER_PRIMARY_EC2_INSTANCES.PRIMARY_EC2_INSTANCES_MAX_START_TIME.total_seconds()
+                    )
+                    .datetime
+                }
             )
         },
     )
@@ -302,11 +302,11 @@ async def test_cluster_management_core_handles_other_clusters_while_an_instance_
     assert len(created_clusters) == 1
     assert len(stalled_clusters) == 1
 
-    without_dns = dataclasses.replace(stalled_clusters[0], aws_private_dns=None)
+    without_dns = stalled_clusters[0].model_copy(update={"aws_private_dns": None})
     assert not without_dns.has_private_dns_name
 
     def _with_stalled_launch_time(launch_time: dt.datetime) -> set[EC2InstanceData]:
-        return {created_clusters[0], dataclasses.replace(without_dns, launch_time=launch_time)}
+        return {created_clusters[0], without_dns.model_copy(update={"launch_time": launch_time})}
 
     mocked_get_all_clusters = mocker.patch(
         "simcore_service_clusters_keeper.modules.clusters_management_core.get_all_clusters",
@@ -449,9 +449,8 @@ async def test_cluster_management_core_does_not_terminate_busy_cluster_with_stal
         "simcore_service_clusters_keeper.modules.clusters_management_core.get_all_clusters",
         autospec=True,
         return_value={
-            dataclasses.replace(
-                the_cluster,
-                tags=the_cluster.tags | {"io.simcore.clusters-keeper.last_heartbeat": stale_heartbeat_time},
+            the_cluster.model_copy(
+                update={"tags": the_cluster.tags | {"io.simcore.clusters-keeper.last_heartbeat": stale_heartbeat_time}}
             )
         },
     )
