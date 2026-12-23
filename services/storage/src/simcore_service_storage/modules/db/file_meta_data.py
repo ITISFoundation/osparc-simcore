@@ -1,5 +1,5 @@
 import contextlib
-import datetime as dt
+import datetime
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Annotated
@@ -325,9 +325,9 @@ class FileMetaDataRepository(BaseRepository):
         *,
         connection: AsyncConnection | None = None,
         project_ids: list[ProjectID] | None = None,
-        expired_after: dt.datetime | None = None,
+        expired_after: datetime.datetime | None = None,
         file_id_prefix: str | None = None,
-        created_before: dt.datetime | None = None,
+        created_before: datetime.datetime | None = None,
     ) -> AsyncGenerator[FileMetaDataAtDB]:
         stmt = sa.select(file_meta_data).where(
             and_(
