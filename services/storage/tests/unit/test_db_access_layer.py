@@ -22,6 +22,8 @@ from simcore_postgres_database.models.users import users
 from simcore_postgres_database.models.workspaces import workspaces
 from simcore_postgres_database.models.workspaces_access_rights import workspaces_access_rights
 from simcore_postgres_database.storage_models import file_meta_data
+from simcore_service_storage.constants import S3_OBJECT_KEY_MAX_BYTES
+from simcore_service_storage.exceptions.errors import InvalidFileIdentifierError
 from simcore_service_storage.models import FileMetaData, FileMetaDataAtDB
 from simcore_service_storage.modules.db.access_layer import (
     AccessLayerRepository,
@@ -726,3 +728,20 @@ async def test_get_readable_project_ids_no_access(
     )
     assert project_id not in readable
     assert other_project_id in readable
+
+
+async def test_api_file_id_longer_than_an_s3_key_is_rejected(user_id: UserID, sqlalchemy_async_engine: AsyncEngine):
+    repository = AccessLayerRepository.instance(sqlalchemy_async_engine)
+
+    with pytest.raises(InvalidFileIdentifierError):
+        await repository.get_file_access_rights(
+            user_id=user_id,
+            file_id=f"api/{uuid4()}/" + "a/" * S3_OBJECT_KEY_MAX_BYTES + "x",
+        )
+
+    # a deep but storable id keeps the access rights of an unregistered api path
+    access = await repository.get_file_access_rights(
+        user_id=user_id,
+        file_id=f"api/{uuid4()}/" + "a/" * (S3_OBJECT_KEY_MAX_BYTES // 3) + "x",
+    )
+    assert access == AccessRights.all()

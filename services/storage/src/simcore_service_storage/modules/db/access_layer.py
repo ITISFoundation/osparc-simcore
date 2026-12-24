@@ -57,7 +57,7 @@ from simcore_postgres_database.storage_models import file_meta_data, user_to_gro
 from simcore_postgres_database.utils_repos import pass_or_acquire_connection
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ...constants import API_S3_PREFIX, EXPORTS_S3_PREFIX
+from ...constants import API_S3_PREFIX, EXPORTS_S3_PREFIX, S3_OBJECT_KEY_MAX_BYTES
 from ...exceptions.errors import InvalidFileIdentifierError
 from ...models import AccessRights
 from ._base import BaseRepository
@@ -83,6 +83,10 @@ def _ancestor_prefixes(file_id: str) -> list[str]:
     itself; include it then, so a directory registered without the trailing
     slash still matches.
     """
+    if len(file_id.encode()) > S3_OBJECT_KEY_MAX_BYTES:
+        msg = f"file_id is longer than {S3_OBJECT_KEY_MAX_BYTES} bytes"
+        raise ValueError(msg)
+
     path = PurePosixPath(file_id)
     prefixes = [path, *path.parents] if file_id.endswith("/") else list(path.parents)
     return [f"{p}" for p in prefixes[:-_ROOT_PARENTS_TO_DROP]]
