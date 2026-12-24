@@ -47,7 +47,6 @@ from ..modules import (
     redis,
     resource_usage_tracker_client,
     socketio,
-    storage,
 )
 from ..modules.osparc_variables import substitutions
 from .errors import (
@@ -118,13 +117,6 @@ def _configure_external_service_clients(app_lifespan: LifespanManager, settings:
         director_v0.configure_director_v0(
             app_lifespan,
             director_v0_settings=settings.DIRECTOR_V0,
-            tracing_settings=settings.DIRECTOR_V2_TRACING,
-        )
-
-    if settings.DIRECTOR_V2_STORAGE:
-        storage.configure_storage(
-            app_lifespan,
-            storage_settings=settings.DIRECTOR_V2_STORAGE,
             tracing_settings=settings.DIRECTOR_V2_TRACING,
         )
 

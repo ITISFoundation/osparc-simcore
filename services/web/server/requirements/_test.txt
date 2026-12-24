@@ -92,7 +92,7 @@ faker==40.54.0
     #   -r requirements/_test.in
 fakeredis==2.41.0
     # via -r requirements/_test.in
-fastapi==0.165.2
+fastapi==0.166.0
     # via
     #   -r requirements/_test.in
     #   fastapi-pagination
@@ -143,7 +143,7 @@ httpx2==2.18.1
     # via
     #   -c requirements/_base.txt
     #   fastapi
-hypothesis==6.170.15
+hypothesis==6.170.35
     # via -r requirements/_test.in
 icdiff==2.0.10
     # via pytest-icdiff
@@ -411,7 +411,7 @@ sortedcontainers==2.4.0
     # via
     #   fakeredis
     #   hypothesis
-sqlalchemy==2.1.9
+sqlalchemy==2.1.10
     # via
     #   -c requirements/../../../../requirements/constraints.txt
     #   -c requirements/_base.txt

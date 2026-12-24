@@ -12,7 +12,6 @@ import asyncio
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from http.client import HTTPException
 from typing import Final, cast
 
 import distributed
@@ -71,7 +70,6 @@ from tenacity.stop import stop_after_attempt
 from tenacity.wait import wait_fixed
 
 from ..core.errors import (
-    ComputationalBackendNoS3AccessError,
     ComputationalBackendNotConnectedError,
     ComputationalBackendTaskNotFoundError,
     ComputationalBackendTaskResultsNotReadyError,
@@ -81,7 +79,6 @@ from ..core.errors import (
 from ..core.settings import AppSettings, ComputationalBackendSettings
 from ..models.comp_runs import RunID, RunMetadataDict
 from ..models.comp_tasks import Image
-from ..modules.storage import StorageClient
 from ..utils import dask as dask_utils
 from ..utils.dask_client_utils import (
     DaskSubSystem,
@@ -294,7 +291,6 @@ class DaskClient:
         `run_id` makes the job_id stable for a given (project_id, node_id, run_id), enabling idempotent resubmission.
 
         Raises:
-          - ComputationalBackendNoS3AccessError when storage is not accessible
           - ComputationalSchedulerChangedError when expected scheduler changed
           - ComputationalBackendNotConnectedError when scheduler is not connected/running
           - MissingComputationalResourcesError (only for internal cluster)
@@ -303,6 +299,11 @@ class DaskClient:
         """
 
         list_of_node_id_to_job_id: list[PublishedComputationTask] = []
+
+        assert self.app.state.settings  # nosec
+        s3_settings: S3Settings | None = (
+            self.app.state.settings.DIRECTOR_V2_S3 if self.tasks_file_link_type == FileLinkType.S3 else None
+        )
 
         for node_id, node_image in tasks.items():
             job_id = generate_dask_job_id(
@@ -334,13 +335,6 @@ class DaskClient:
                     task_resources=dask_resources,
                     node_image=node_image,
                 )
-
-            s3_settings = None
-            if self.tasks_file_link_type == FileLinkType.S3:
-                try:
-                    s3_settings = await StorageClient.instance(self.app).get_s3_access(user_id)
-                except HTTPException as err:
-                    raise ComputationalBackendNoS3AccessError from err
 
             try:
                 # This instance is created only once so it can be reused in calls below

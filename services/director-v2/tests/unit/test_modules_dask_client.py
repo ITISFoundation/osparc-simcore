@@ -17,7 +17,6 @@ from uuid import uuid4
 
 import distributed
 import pytest
-import respx
 from common_library.serialization import model_dump_with_secrets
 from dask.distributed import get_worker
 from dask_task_models_library.container_tasks.docker import DockerBasicAuth
@@ -470,7 +469,6 @@ async def test_send_computation_task(
     image_params: ImageParams,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     comp_run_metadata: RunMetadataDict,
     task_labels: ContainerLabelsDict,
     empty_hardware_info: HardwareInfo,
@@ -490,6 +488,7 @@ async def test_send_computation_task(
         expected_annotations: dict[str, Any],
         expected_envs: ContainerEnvsDict,
         expected_labels: ContainerLabelsDict,
+        expected_s3_settings: S3Settings | None,
     ) -> TaskOutputData:
         # get the task data
         worker = get_worker()
@@ -499,6 +498,7 @@ async def test_send_computation_task(
         assert task_parameters.envs == expected_envs
         assert task_parameters.labels == expected_labels
         assert task_parameters.command == ["run"]
+        assert s3_settings == expected_s3_settings
         event = distributed.Event(_DASK_EVENT_NAME)
         event.wait(timeout=25)
 
@@ -515,6 +515,11 @@ async def test_send_computation_task(
     node_requirements = image_params.fake_tasks[node_id].node_requirements
     assert node_requirements
 
+    assert dask_client.app.state.settings
+    expected_s3_settings = (
+        dask_client.app.state.settings.DIRECTOR_V2_S3 if dask_client.tasks_file_link_type == FileLinkType.S3 else None
+    )
+
     node_id_to_job_ids = await dask_client.send_computation_tasks(
         user_id=user_id,
         project_id=project_id,
@@ -524,6 +529,7 @@ async def test_send_computation_task(
             fake_sidecar_fct,
             expected_annotations=image_params.expected_annotations,
             expected_envs={},
+            expected_s3_settings=expected_s3_settings,
             expected_labels=task_labels
             | {
                 f"{to_simcore_runtime_docker_label_key('user-id')}": f"{user_id}",
@@ -592,7 +598,6 @@ async def test_send_computation_task_propagates_encryption_context(
     image_params: ImageParams,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     comp_run_metadata: RunMetadataDict,
     empty_hardware_info: HardwareInfo,
     faker: Faker,
@@ -667,7 +672,6 @@ async def test_computation_task_is_persisted_on_dask_scheduler(
     image_params: ImageParams,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     comp_run_metadata: RunMetadataDict,
     empty_hardware_info: HardwareInfo,
     resource_tracking_run_id: ServiceRunID,
@@ -754,7 +758,6 @@ async def test_resubmitting_same_run_id_does_not_recompute_the_task(
     image_params: ImageParams,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     faker: Faker,
     comp_run_metadata: RunMetadataDict,
     empty_hardware_info: HardwareInfo,
@@ -778,7 +781,7 @@ async def test_resubmitting_same_run_id_does_not_recompute_the_task(
         encryption: JobEncryptionContext | None,
     ) -> TaskOutputData:
         var = distributed.Variable(_DASK_COUNTER_NAME)
-        var.set(var.get() + 1)
+        var.set(cast("int", var.get()) + 1)
         return TaskOutputData.model_validate({"some_output_key": 123})
 
     run_id = RunID(1)
@@ -824,7 +827,6 @@ async def test_abort_computation_tasks(
     image_params: ImageParams,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     faker: Faker,
     comp_run_metadata: RunMetadataDict,
     empty_hardware_info: HardwareInfo,
@@ -921,7 +923,6 @@ async def test_failed_task_returns_exceptions(
     gpu_image: ImageParams,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     comp_run_metadata: RunMetadataDict,
     empty_hardware_info: HardwareInfo,
     resource_tracking_run_id: ServiceRunID,
@@ -1001,7 +1002,6 @@ async def test_send_computation_task_with_missing_resources_raises(
     image_params: ImageParams,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     comp_run_metadata: RunMetadataDict,
     empty_hardware_info: HardwareInfo,
     resource_tracking_run_id: ServiceRunID,
@@ -1044,7 +1044,6 @@ async def test_send_computation_task_with_hardware_info_raises(
     image_params: ImageParams,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     comp_run_metadata: RunMetadataDict,
     hardware_info: HardwareInfo,
     resource_tracking_run_id: ServiceRunID,
@@ -1073,7 +1072,6 @@ async def test_too_many_resources_send_computation_task(
     node_id: NodeID,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     comp_run_metadata: RunMetadataDict,
     empty_hardware_info: HardwareInfo,
     resource_tracking_run_id: ServiceRunID,
@@ -1115,7 +1113,6 @@ async def test_disconnected_backend_raises_exception(
     cpu_image: ImageParams,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     comp_run_metadata: RunMetadataDict,
     empty_hardware_info: HardwareInfo,
     resource_tracking_run_id: ServiceRunID,
@@ -1146,7 +1143,6 @@ async def test_changed_scheduler_raises_exception(
     cpu_image: ImageParams,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     unused_tcp_port_factory: Callable,
     comp_run_metadata: RunMetadataDict,
     empty_hardware_info: HardwareInfo,
@@ -1217,7 +1213,6 @@ async def test_get_tasks_status(
     cpu_image: ImageParams,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     faker: Faker,
     fail_remote_fct: bool,
     comp_run_metadata: RunMetadataDict,
@@ -1301,7 +1296,6 @@ async def test_dask_sub_handlers(
     cpu_image: ImageParams,
     _mocked_node_ports: None,
     mocked_user_completed_cb: mock.AsyncMock,
-    mocked_storage_service_api: respx.MockRouter,
     fake_task_handlers: TaskHandlers,
     comp_run_metadata: RunMetadataDict,
     empty_hardware_info: HardwareInfo,

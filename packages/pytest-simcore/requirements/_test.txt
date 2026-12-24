@@ -60,7 +60,7 @@ email-validator==2.3.0
     # via pydantic
 faker==40.54.0
     # via -r requirements/_test.in
-fastapi==0.165.2
+fastapi==0.166.0
     # via -r requirements/_test.in
 filelock==4.3.3
     # via -r requirements/_test.in
@@ -214,7 +214,7 @@ simple-websocket==1.1.0
     # via python-engineio
 six==1.17.0
     # via python-dateutil
-sqlalchemy==2.1.9
+sqlalchemy==2.1.10
     # via
     #   -c requirements/../../../requirements/constraints.txt
     #   -r requirements/_test.in
