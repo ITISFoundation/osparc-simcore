@@ -7,12 +7,12 @@ from annotated_types import doc
 from pydantic import SecretBytes, SecretStr, StrictInt, validate_call
 
 MIN_PASSWORD_LENGTH = 30
-_SAFE_SYMBOLS = "!$%*+,-.:=?@^_~"  # avoid issues with parsing, espapes etc
+_SAFE_SYMBOLS: Final[Annotated[str, doc("symbols chosen to limit parsing and escaping issues")]] = "!$%*+,-.:=?@^_~"
 _ALPHABET: Final = string.digits + _SAFE_SYMBOLS + string.ascii_letters
 
 
 def generate_password(length: int = MIN_PASSWORD_LENGTH) -> str:
-    """Generates a password of at least MIN_PASSWORD_LENGTH"""
+    """Generates a random password; a `length` below MIN_PASSWORD_LENGTH is raised to it."""
     length = max(length, MIN_PASSWORD_LENGTH)
     return "".join(secrets.choice(_ALPHABET) for _ in range(length))
 
@@ -21,9 +21,7 @@ _MIN_SECRET_NUM_BYTES = 32
 
 
 def generate_token_secret_key(nbytes: int = _MIN_SECRET_NUM_BYTES) -> str:
-    """Equivalent to generating a random password with openssl in hex format
-    openssl rand -hex 32
-    """
+    """Generates `nbytes` random bytes in hex, like `openssl rand -hex <nbytes>`."""
     return secrets.token_hex(nbytes)
 
 
@@ -31,14 +29,9 @@ MIN_PASSCODE_LENGTH = 6
 
 
 def generate_passcode(number_of_digits: int = MIN_PASSCODE_LENGTH) -> str:
-    """Generates a numerical code of a least MIN_PASSCODE_LENGTH.
+    """Generates a numerical code of at least MIN_PASSCODE_LENGTH digits, zero-padded (e.g. "000100").
 
-    Numbers with less digits will add leading zeros
-    e.g. if the code is 100 it will return "000100"
-
-    NOTE: 6 digits is recommended by NIST (National Institute of Standards and Technology) in
-    their guideline for Two-factor authentication.
-    They consider that 6 digits one-time password (OTP) provides an acceptable level of security.
+    NIST considers 6-digit one-time passwords acceptable for two-factor authentication.
     """
     number_of_digits = max(number_of_digits, MIN_PASSCODE_LENGTH)
     passcode = secrets.randbelow(10**number_of_digits)
@@ -71,10 +64,7 @@ _PLACEHOLDER: Final[str] = "*" * 8
 _DEFAULT_SENSITIVE_KEYWORDS: Final[
     Annotated[
         set[str],
-        doc(
-            "key-name substrings marking a logged value as a credential: passwords, secrets, HTTP "
-            "authorization headers, cookies, session identifiers and tokens"
-        ),
+        doc("key-name substrings that mark a value as a credential"),
     ]
 ] = {
     "authorization",
@@ -101,13 +91,11 @@ def _mask_nested(value: Any, sensitive_keywords: set[str]) -> Any:
 
 
 def mask_sensitive_data(data: Mapping[str, Any], *, extra_sensitive_keywords: set[str] | None = None) -> dict:
-    """Replaces the sensitive values in the dict with a placeholder  before logging
+    """Returns a copy of `data` with credentials replaced by a placeholder, for logging.
 
-    Sensitive values are detected testing the key name (i.e. a str(key) ) against
-    `_DEFAULT_SENSITIVE_KEYWORDS` plus `extra_sensitive_keywords`. Nested dicts are always
+    A value is a credential if it is a `SecretStr`/`SecretBytes` or its key contains, ignoring case,
+    one of `_DEFAULT_SENSITIVE_KEYWORDS` or `extra_sensitive_keywords`. Nested dicts are always
     traversed; lists and other mappings are traversed only under non-sensitive keys.
-
-    NOTE: this function is used to avoid logging sensitive information like passwords or secrets
     """
     sensitive_keywords = _DEFAULT_SENSITIVE_KEYWORDS | (extra_sensitive_keywords or set())
     masked_data: dict[str, Any] = {}
