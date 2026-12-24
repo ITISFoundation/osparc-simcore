@@ -37,7 +37,7 @@ def associate_ec2_instances_with_nodes(
 
     for instance_data in ec2_instances:
         if not instance_data.has_private_dns_name:
-            _logger.info("EC2 instance %s is not reachable yet", instance_data.id)
+            _logger.debug("EC2 instance %s is not reachable yet", instance_data.id)
             non_associated_instances.append(instance_data)
             continue
         try:

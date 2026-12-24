@@ -266,7 +266,7 @@ async def check_clusters(app: FastAPI) -> None:
     primary_instances = await get_all_clusters(app)
     reachable_instances = {i for i in primary_instances if i.has_private_dns_name}
     if not_reachable := primary_instances - reachable_instances:
-        _logger.info(
+        _logger.debug(
             "%d instance(s) are not reachable yet: %s",
             len(not_reachable),
             [_log_instance(i) for i in not_reachable],
