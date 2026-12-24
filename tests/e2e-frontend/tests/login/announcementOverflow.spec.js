@@ -5,6 +5,7 @@ const { test, expect } = require('@playwright/test');
 import products from '../products.json';
 
 const url = process.env.E2E_BASE_URL || products.osparc;
+const tipUrl = process.env.E2E_BASE_URL ? new URL('/tis', url).href : products.tis;
 const longDescription = `${'Announcement details. '.repeat(100)}${'x'.repeat(250)}`;
 
 /**
@@ -99,6 +100,151 @@ test('Login keeps a short announcement at its content height when space is avail
   const layout = await loginAnnouncementLayout(page, 'Short announcement');
   expect(layout.scrollY).toBe(0);
   expect(layout.height).toBe(layout.contentHeight);
+});
+
+for (const { announcementCount, width, height, shortAnnouncement } of [
+  { announcementCount: 0, width: 1366, height: 600 },
+  { announcementCount: 1, width: 1366, height: 600 },
+  { announcementCount: 2, width: 1366, height: 600 },
+  { announcementCount: 1, width: 1366, height: 600, shortAnnouncement: true },
+  { announcementCount: 0, width: 1920, height: 1080 },
+]) {
+  test(`TIP keeps the disclaimer readable at ${width}x${height} with ${announcementCount} ${shortAnnouncement ? 'short ' : ''}announcements`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const announcements = [
+      announcement('first', 'Long announcement', shortAnnouncement ? 'Short message' : longDescription),
+      announcement('second', 'Second announcement', longDescription),
+    ].slice(0, announcementCount);
+    await page.route('**/v0/announcements', route => route.fulfill({ json: { data: announcements } }));
+    await page.goto(tipUrl);
+    await expect.poll(() => page.evaluate(() => osparc.product.Utils.getProductName())).toBe('tis');
+    await expect(page.getByTestId('loginUserEmailFld')).toBeVisible();
+    await expect(page.locator('div[qxclass="qx.ui.basic.Label"]').filter({ hasText: /^Disclaimer$/ })).toBeVisible();
+
+    const getLayout = () => page.evaluate(() => {
+      const title = Array.from(document.querySelectorAll('div')).find(node =>
+        node.textContent === 'Disclaimer' && qx.ui.core.Widget.getWidgetByElement(node)?.classname === 'qx.ui.basic.Label'
+      );
+      let disclaimer = qx.ui.core.Widget.getWidgetByElement(title);
+      while (disclaimer && !(disclaimer instanceof qx.ui.container.Scroll) && !(disclaimer instanceof osparc.auth.ui.LoginView)) {
+        disclaimer = disclaimer.getLayoutParent();
+      }
+      if (!(disclaimer instanceof qx.ui.container.Scroll)) {
+        return null;
+      }
+      const pane = disclaimer.getChildControl('pane');
+      const rect = disclaimer.getContentElement().getDomElement().getBoundingClientRect();
+      let login = disclaimer;
+      while (!(login instanceof osparc.auth.LoginWithDecorators)) {
+        login = login.getLayoutParent();
+      }
+      const footer = login.getChildControl('footer').getContentElement().getDomElement().getBoundingClientRect();
+      disclaimer.getContentElement().getDomElement().setAttribute('data-test-disclaimer-scroll', '');
+      return {
+        scrollY: pane.getScrollMaxY(),
+        scrollX: pane.getScrollMaxX(),
+        height: rect.height,
+        bottom: rect.bottom,
+        footerTop: footer.top,
+        footerBottom: footer.bottom,
+      };
+    });
+    if (announcementCount) {
+      await expect.poll(async () => (await getLayout())?.scrollY).toBeGreaterThan(0);
+    } else if (height === 1080) {
+      await expect.poll(async () => (await getLayout())?.scrollY).toBe(0);
+    }
+    await expect.poll(async () => (await getLayout())?.footerBottom).toBeLessThanOrEqual(height);
+    const layout = await getLayout();
+    expect(layout.scrollX).toBe(0);
+    expect(layout.bottom).toBeLessThan(layout.footerTop);
+    await expect(page.getByTestId('loginSubmitBtn')).toBeInViewport();
+
+    if (announcementCount) {
+      const announcementLayout = await loginAnnouncementLayout(page, 'Long announcement');
+      expect(announcementLayout.scrollX).toBe(0);
+      if (shortAnnouncement) {
+        expect(announcementLayout.scrollY).toBe(0);
+        expect(announcementLayout.height).toBeLessThan(layout.height);
+      } else {
+        expect(announcementLayout.scrollY).toBeGreaterThan(0);
+        expect(announcementLayout.height).toBeGreaterThan(layout.height / 2);
+        expect(layout.height).toBeGreaterThan(announcementLayout.height / 2);
+      }
+      const disclaimer = page.locator('[data-test-disclaimer-scroll]');
+      await disclaimer.hover();
+      for (let i = 0; i < 12; i++) {
+        await page.mouse.wheel(0, 400);
+      }
+      await expect.poll(() => page.evaluate(() => {
+        const widget = qx.ui.core.Widget.getWidgetByElement(document.querySelector('[data-test-disclaimer-scroll]'));
+        const pane = widget.getChildControl('pane');
+        return pane.getScrollY() === pane.getScrollMaxY();
+      })).toBe(true);
+      expect((await loginAnnouncementLayout(page, 'Long announcement')).scrollPosition).toBe(0);
+      if (!shortAnnouncement) {
+        const disclaimerPosition = await page.evaluate(() => {
+          const widget = qx.ui.core.Widget.getWidgetByElement(document.querySelector('[data-test-disclaimer-scroll]'));
+          return widget.getChildControl('pane').getScrollY();
+        });
+        await page.locator('div[qxclass="qx.ui.basic.Label"]').filter({ hasText: /^Long announcement$/ }).hover();
+        await page.mouse.wheel(0, 400);
+        await expect.poll(async () => (await loginAnnouncementLayout(page, 'Long announcement')).scrollPosition).toBeGreaterThan(0);
+        expect(await page.evaluate(() => {
+          const widget = qx.ui.core.Widget.getWidgetByElement(document.querySelector('[data-test-disclaimer-scroll]'));
+          return widget.getChildControl('pane').getScrollY();
+        })).toBe(disclaimerPosition);
+      }
+    }
+  });
+}
+
+test('TIP allows the whole login page to scroll when its minimum content exceeds the viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.route('**/v0/announcements', route => route.fulfill({
+    json: { data: [announcement('first', 'Long announcement', longDescription)] },
+  }));
+  await page.goto(tipUrl);
+  await expect(page.getByTestId('loginUserEmailFld')).toBeVisible();
+  await expect(page.locator('div[qxclass="qx.ui.basic.Label"]').filter({ hasText: /^Disclaimer$/ })).toBeVisible();
+  await page.setViewportSize({ width: 1366, height: 320 });
+  const outerScroll = () => page.evaluate(() => {
+    let widget = qx.ui.core.Widget.getWidgetByElement(document.querySelector('input[placeholder=" Email"]'));
+    while (widget && !(widget instanceof osparc.auth.LoginWithDecorators)) {
+      widget = widget.getLayoutParent();
+    }
+    return widget.getLayoutParent().getScrollMaxY();
+  });
+  await expect.poll(outerScroll).toBeGreaterThan(0);
+  await page.mouse.move(50, 300);
+  for (let i = 0; i < 10; i++) {
+    await page.mouse.wheel(0, 1000);
+  }
+  await expect.poll(() => page.evaluate(() => {
+    let widget = qx.ui.core.Widget.getWidgetByElement(document.querySelector('input[placeholder=" Email"]'));
+    while (widget && !(widget instanceof osparc.auth.LoginWithDecorators)) {
+      widget = widget.getLayoutParent();
+    }
+    const pane = widget.getLayoutParent();
+    const footer = widget.getChildControl('footer').getContentElement().getDomElement().getBoundingClientRect();
+    return pane.getScrollY() > 0 && footer.bottom <= window.innerHeight;
+  })).toBe(true);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await expect(page.getByTestId('loginSubmitBtn')).toBeInViewport();
+});
+
+test('TIP returns to the login layout after opening the password reset page', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 600 });
+  await page.route('**/v0/announcements', route => route.fulfill({
+    json: { data: [announcement('first', 'Long announcement', longDescription)] },
+  }));
+  await page.goto(tipUrl);
+  await expect(page.getByTestId('loginUserEmailFld')).toBeVisible();
+  await page.getByTestId('loginForgotPasswordBtn').click();
+  await expect(page.getByPlaceholder('Type your registration email')).toBeVisible();
+  await page.locator('div[qxclass="qx.ui.basic.Label"]').filter({ hasText: /^Cancel$/ }).click();
+  await expect(page.getByTestId('loginUserEmailFld')).toBeVisible();
+  await expect(page.locator('div[qxclass="qx.ui.basic.Label"]').filter({ hasText: /^Disclaimer$/ })).toBeVisible();
 });
 
 test('Login scrolls each announcement independently when the carousel contains a long message', async ({ page }) => {
