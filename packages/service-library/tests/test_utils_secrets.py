@@ -84,8 +84,7 @@ async def test_secure_randint(start: int, end: int):
 
 async def test_secure_randint_called_with_wrong_tuples():
     with pytest.raises(ValidationError):
-        secure_randint(1.1, 2)  # pyright: ignore[reportArgumentType]  # wrong types on purpose
-
+        secure_randint(1.1, 2)
 
 def test_mask_sensitive_data():
 

@@ -49,7 +49,6 @@ class RPCRouter:
         def _decorator(func: DecoratedCallable) -> DecoratedCallable:
             @functools.wraps(func)
             async def _wrapper(*args, **kwargs):
-                # only the logged copy is masked, the handler receives the original kwargs
                 masked_kwargs = mask_sensitive_data(kwargs)
                 with log_context(
                     # NOTE: this is intentionally analogous to the http access log traces.
