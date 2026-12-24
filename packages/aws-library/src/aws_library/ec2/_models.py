@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import re
 import tempfile
 from dataclasses import dataclass
@@ -14,6 +14,7 @@ from pydantic import (
     Field,
     NonNegativeFloat,
     NonNegativeInt,
+    SkipValidation,
     StrictFloat,
     StrictInt,
     StringConstraints,
@@ -193,7 +194,7 @@ class EC2InstanceType:
     resources: Resources
 
 
-type InstancePrivateDNSName = str
+type InstancePrivateDNSName = Annotated[str, StringConstraints(min_length=1)]
 
 
 AWS_TAG_KEY_MIN_LENGTH: Final[int] = 1
@@ -229,16 +230,32 @@ type EC2Tags = dict[AWSTagKey, AWSTagValue]
 PRODUCT_NAME_TAG_KEY: Final[AWSTagKey] = TypeAdapter(AWSTagKey).validate_python("io.simcore.product_name")
 
 
-@dataclass(frozen=True)
-class EC2InstanceData:
-    launch_time: datetime.datetime
+class EC2InstanceData(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    launch_time: dt.datetime
     id: str
-    aws_private_dns: InstancePrivateDNSName
+    aws_private_dns: InstancePrivateDNSName | None
     aws_public_ip: str | None
     type: InstanceTypeType
     state: InstanceStateNameType
     resources: Resources
-    tags: EC2Tags
+    # NOTE: not all tags are set by simcore (AWS adds ``aws:*`` tags, operators add their own), so
+    # the tag constraints are enforced where simcore writes a tag. Validating them here would let a
+    # single unexpected tag fail every polling cycle that lists the instance.
+    tags: Annotated[EC2Tags, SkipValidation]
+
+    @field_validator("aws_private_dns", mode="before")
+    @classmethod
+    def _empty_private_dns_to_none(cls, v: str | None) -> str | None:
+        # EC2 reports an empty PrivateDnsName until it assigns a private hostname. An empty name
+        # is not a DNS name.
+        return v or None
+
+    @property
+    def has_private_dns_name(self) -> bool:
+        """False while AWS has not assigned a private DNS name to the instance yet"""
+        return self.aws_private_dns is not None
 
     def __hash__(self) -> int:
         return hash(
@@ -302,7 +319,7 @@ class EC2InstanceBootSpecific(BaseModel):
         ),
     ] = 0
     hot_buffer_max_inactivity_time: Annotated[
-        datetime.timedelta | None,
+        dt.timedelta | None,
         Field(
             description=(
                 "optional maximum inactivity duration for hot buffer nodes before they are terminated; "

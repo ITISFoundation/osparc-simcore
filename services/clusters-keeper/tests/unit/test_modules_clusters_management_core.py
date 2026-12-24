@@ -4,8 +4,7 @@
 # pylint: disable=protected-access
 
 import asyncio
-import dataclasses
-import datetime
+import datetime as dt
 from collections.abc import Awaitable, Callable
 from typing import Final
 from unittest.mock import MagicMock
@@ -40,10 +39,10 @@ from types_aiobotocore_ec2.literals import InstanceStateNameType
 
 @pytest.fixture(params=("with_wallet", "without_wallet"))
 def wallet_id(faker: Faker, request: pytest.FixtureRequest) -> WalletID | None:
-    return faker.pyint(min_value=1) if request.param == "with_wallet" else None
+    return WalletID(faker.pyint(min_value=1)) if request.param == "with_wallet" else None
 
 
-_FAST_TIME_BEFORE_TERMINATION_SECONDS: Final[datetime.timedelta] = datetime.timedelta(seconds=5)
+_FAST_TIME_BEFORE_TERMINATION_SECONDS: Final[dt.timedelta] = dt.timedelta(seconds=5)
 
 
 @pytest.fixture
@@ -252,13 +251,14 @@ async def test_cluster_management_core_removes_long_starting_clusters_after_some
         "simcore_service_clusters_keeper.modules.clusters_management_core.get_all_clusters",
         autospec=True,
         return_value={
-            dataclasses.replace(
-                the_cluster,
-                launch_time=arrow.utcnow()
-                .shift(
-                    seconds=-app_settings.CLUSTERS_KEEPER_PRIMARY_EC2_INSTANCES.PRIMARY_EC2_INSTANCES_MAX_START_TIME.total_seconds()
-                )
-                .datetime,
+            the_cluster.model_copy(
+                update={
+                    "launch_time": arrow.utcnow()
+                    .shift(
+                        seconds=-app_settings.CLUSTERS_KEEPER_PRIMARY_EC2_INSTANCES.PRIMARY_EC2_INSTANCES_MAX_START_TIME.total_seconds()
+                    )
+                    .datetime
+                }
             )
         },
     )
@@ -268,6 +268,69 @@ async def test_cluster_management_core_removes_long_starting_clusters_after_some
     mocked_dask_ping_scheduler.ping_scheduler.assert_called_once()
     mocked_dask_ping_scheduler.ping_scheduler.reset_mock()
     mocked_dask_ping_scheduler.is_scheduler_busy.assert_not_called()
+
+
+async def test_cluster_management_core_handles_other_clusters_while_an_instance_has_no_dns_name(
+    disable_clusters_management_background_task: None,
+    _base_configuration: None,
+    ec2_client: EC2Client,
+    product_name: ProductName,
+    user_id: UserID,
+    wallet_id: WalletID | None,
+    initialized_app: FastAPI,
+    mocked_dask_ping_scheduler: MockedDaskModule,
+    app_settings: ApplicationSettings,
+    mocker: MockerFixture,
+):
+    """AWS assigns a private DNS name some time after launching an instance
+
+    Such an instance shall not stop the management of the other clusters and shall be
+    terminated as any other cluster that never gets deployed.
+    """
+    created_clusters = await create_cluster(
+        initialized_app,
+        product_name=product_name,
+        user_id=user_id,
+        wallet_id=wallet_id,
+    )
+    stalled_clusters = await create_cluster(
+        initialized_app,
+        product_name=product_name,
+        user_id=UserID(user_id + 1),
+        wallet_id=wallet_id,
+    )
+    assert len(created_clusters) == 1
+    assert len(stalled_clusters) == 1
+
+    without_dns = stalled_clusters[0].model_copy(update={"aws_private_dns": None})
+    assert not without_dns.has_private_dns_name
+
+    def _with_stalled_launch_time(launch_time: dt.datetime) -> set[EC2InstanceData]:
+        return {created_clusters[0], without_dns.model_copy(update={"launch_time": launch_time})}
+
+    mocked_get_all_clusters = mocker.patch(
+        "simcore_service_clusters_keeper.modules.clusters_management_core.get_all_clusters",
+        autospec=True,
+        return_value=_with_stalled_launch_time(arrow.utcnow().datetime),
+    )
+    await check_clusters(initialized_app)
+    mocked_get_all_clusters.assert_called_once()
+    # only the reachable cluster is pinged and the management cycle ran to completion
+    mocked_dask_ping_scheduler.ping_scheduler.assert_called_once()
+    mocked_dask_ping_scheduler.is_scheduler_busy.assert_called_once()
+    await _assert_instances_state(
+        ec2_client, instance_ids=[created_clusters[0].id, stalled_clusters[0].id], state="running"
+    )
+
+    # once it stalled for longer than allowed, it is terminated as any other starting cluster
+    assert app_settings.CLUSTERS_KEEPER_PRIMARY_EC2_INSTANCES
+    mocked_get_all_clusters.return_value = _with_stalled_launch_time(
+        arrow.utcnow().datetime
+        - app_settings.CLUSTERS_KEEPER_PRIMARY_EC2_INSTANCES.PRIMARY_EC2_INSTANCES_MAX_START_TIME
+    )
+    await check_clusters(initialized_app)
+    await _assert_instances_state(ec2_client, instance_ids=[stalled_clusters[0].id], state="terminated")
+    await _assert_instances_state(ec2_client, instance_ids=[created_clusters[0].id], state="running")
 
 
 def _gauge_value(
@@ -386,9 +449,8 @@ async def test_cluster_management_core_does_not_terminate_busy_cluster_with_stal
         "simcore_service_clusters_keeper.modules.clusters_management_core.get_all_clusters",
         autospec=True,
         return_value={
-            dataclasses.replace(
-                the_cluster,
-                tags=the_cluster.tags | {"io.simcore.clusters-keeper.last_heartbeat": stale_heartbeat_time},
+            the_cluster.model_copy(
+                update={"tags": the_cluster.tags | {"io.simcore.clusters-keeper.last_heartbeat": stale_heartbeat_time}}
             )
         },
     )

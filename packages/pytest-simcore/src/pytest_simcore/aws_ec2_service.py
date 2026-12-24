@@ -3,7 +3,7 @@
 # pylint: disable=unused-import
 
 import contextlib
-import datetime
+import datetime as dt
 import random
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import cast
@@ -165,12 +165,12 @@ def fake_ec2_instance_data(faker: Faker) -> Callable[..., EC2InstanceData]:
         return EC2InstanceData(
             **(
                 {
-                    "launch_time": faker.date_time(tzinfo=datetime.UTC),
+                    "launch_time": faker.date_time(tzinfo=dt.UTC),
                     "id": faker.uuid4(),
                     "aws_private_dns": f"ip-{faker.ipv4().replace('.', '-')}.ec2.internal",
                     "aws_public_ip": faker.ipv4(),
-                    "type": faker.pystr(),
-                    "state": faker.pystr(),
+                    "type": "g4dn.xlarge",
+                    "state": "running",
                     "resources": Resources(cpus=4.0, ram=ByteSize(1024 * 1024)),
                     "tags": faker.pydict(allowed_types=(str,)),
                 }

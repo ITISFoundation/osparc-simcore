@@ -3,12 +3,15 @@
 # pylint: disable=unused-variable
 
 
+from collections.abc import Callable
+
 import pytest
 from aws_library.ec2._models import (
     AWSTagKey,
     AWSTagValue,
     EC2InstanceBootSpecific,
     EC2InstanceData,
+    InstancePrivateDNSName,
     Resources,
 )
 from faker import Faker
@@ -339,49 +342,93 @@ def test_aws_tag_key_invalid(ec2_tag_key: str):
     TypeAdapter(AWSTagValue).validate_python(ec2_tag_key)
 
 
+def test_instance_private_dns_name_type_alias_rejects_empty_string():
+    # an empty name means AWS did not assign one yet, it is not a DNS name
+    TypeAdapter(InstancePrivateDNSName).validate_python("ip-10-0-0-1.ec2.internal")
+    with pytest.raises(ValidationError):
+        TypeAdapter(InstancePrivateDNSName).validate_python("")
+
+
+def _fake_private_dns_name(faker: Faker) -> str:
+    return f"ip-{faker.ipv4().replace('.', '-')}.ec2.internal"
+
+
 def test_ec2_instance_data_hashable(faker: Faker):
-    first_set_of_ec2s = {
-        EC2InstanceData(
-            faker.date_time(),
-            faker.pystr(),
-            faker.pystr(),
-            f"{faker.ipv4()}",
-            "g4dn.xlarge",
-            "running",
-            Resources(
-                cpus=faker.pyfloat(min_value=0.1),
-                ram=ByteSize(faker.pyint(min_value=123)),
-            ),
-            {
-                TypeAdapter(AWSTagKey).validate_python("mytagkey"): TypeAdapter(AWSTagValue).validate_python(
-                    "mytagvalue"
-                )
-            },
+    launch_time = faker.date_time()
+    id_ = faker.pystr()
+    aws_private_dns = _fake_private_dns_name(faker)
+    aws_public_ip = faker.ipv4()
+    resources = Resources(cpus=faker.pyfloat(min_value=0.1), ram=ByteSize(faker.pyint(min_value=123)))
+
+    def _create_instance(**overrides) -> EC2InstanceData:
+        return EC2InstanceData(
+            **(
+                {
+                    "launch_time": launch_time,
+                    "id": id_,
+                    "aws_private_dns": aws_private_dns,
+                    "aws_public_ip": aws_public_ip,
+                    "type": "g4dn.xlarge",
+                    "state": "running",
+                    "resources": resources,
+                    "tags": {
+                        TypeAdapter(AWSTagKey).validate_python("mytagkey"): TypeAdapter(AWSTagValue).validate_python(
+                            "mytagvalue"
+                        )
+                    },
+                }
+                | overrides
+            )
         )
-    }
-    second_set_of_ec2s = {
-        EC2InstanceData(
-            faker.date_time(),
-            faker.pystr(),
-            faker.pystr(),
-            f"{faker.ipv4()}",
-            "g4dn.xlarge",
-            "running",
-            Resources(
-                cpus=faker.pyfloat(min_value=0.1),
-                ram=ByteSize(faker.pyint(min_value=123)),
-            ),
-            {
-                TypeAdapter(AWSTagKey).validate_python("mytagkey"): TypeAdapter(AWSTagValue).validate_python(
-                    "mytagvalue"
-                )
-            },
-        )
-    }
+
+    instance = _create_instance()
+    first_set_of_ec2s = {instance}
+    second_set_of_ec2s = {_create_instance(id="other-id")}
+    assert instance != next(iter(second_set_of_ec2s))
 
     union_of_sets = first_set_of_ec2s.union(second_set_of_ec2s)
-    assert next(iter(first_set_of_ec2s)) in union_of_sets
+    assert len(union_of_sets) == 2
+    assert instance in union_of_sets
     assert next(iter(second_set_of_ec2s)) in union_of_sets
+
+    # instances with equal fields are equal and collapse in a set
+    assert _create_instance() == instance
+    assert len({instance, _create_instance()}) == 1
+
+
+@pytest.mark.parametrize("aws_private_dns", [None, ""])
+def test_ec2_instance_data_without_private_dns_name(faker: Faker, aws_private_dns: str | None):
+    # EC2 reports an empty PrivateDnsName until it assigns a hostname, and an empty name is not
+    # a DNS name
+    instance = EC2InstanceData(
+        launch_time=faker.date_time(),
+        id=faker.pystr(),
+        aws_private_dns=aws_private_dns,
+        aws_public_ip=None,
+        type="g4dn.xlarge",
+        state="running",
+        resources=Resources(cpus=1, ram=ByteSize(123)),
+        tags={},
+    )
+    assert instance.aws_private_dns is None
+    assert instance.has_private_dns_name is False
+
+
+@pytest.mark.parametrize(
+    "aws_private_dns, expected_has_dns_name",
+    [
+        (None, False),
+        ("", False),
+        ("ip-10-0-0-1.ec2.internal", True),
+    ],
+)
+def test_ec2_instance_data_has_private_dns_name(
+    fake_ec2_instance_data: Callable[..., EC2InstanceData],
+    aws_private_dns: str | None,
+    expected_has_dns_name: bool,
+):
+    instance = fake_ec2_instance_data(aws_private_dns=aws_private_dns)
+    assert instance.has_private_dns_name is expected_has_dns_name
 
 
 def test_ec2_instance_boot_specific_with_invalid_custom_script(faker: Faker):

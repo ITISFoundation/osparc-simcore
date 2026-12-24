@@ -1,10 +1,12 @@
 # pylint: disable=redefined-outer-name
 # pylint: disable=unused-argument
 # pylint: disable=unused-import
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import aws_library
 import pytest
+from aws_library.ec2 import SimcoreEC2API
 from settings_library.ec2 import EC2Settings
 
 pytest_plugins = [
@@ -31,3 +33,16 @@ def package_dir() -> Path:
 @pytest.fixture
 def ec2_settings(mocked_ec2_server_settings: EC2Settings) -> EC2Settings:
     return mocked_ec2_server_settings
+
+
+@pytest.fixture
+async def simcore_ec2_api(
+    mocked_ec2_server_settings: EC2Settings,
+) -> AsyncIterator[SimcoreEC2API]:
+    ec2 = await SimcoreEC2API.create(settings=mocked_ec2_server_settings)
+    assert ec2
+    assert ec2.client
+    assert ec2.exit_stack
+    assert ec2.session
+    yield ec2
+    await ec2.close()

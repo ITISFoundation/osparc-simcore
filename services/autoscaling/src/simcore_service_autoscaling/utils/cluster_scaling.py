@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import functools
 import logging
 import typing
@@ -36,6 +36,10 @@ def associate_ec2_instances_with_nodes(
         return bool(node.description.hostname == docker_node_name)
 
     for instance_data in ec2_instances:
+        if not instance_data.has_private_dns_name:
+            _logger.debug("EC2 instance %s is not reachable yet", instance_data.id)
+            non_associated_instances.append(instance_data)
+            continue
         try:
             docker_node_name = utils_ec2.node_host_name_from_ec2_private_dns(instance_data)
         except Ec2InvalidDnsNameError:
@@ -132,7 +136,7 @@ def sort_drained_nodes(
     all_drained_nodes: list[AssociatedInstance],
 ) -> tuple[DrainedNodes, HotBufferDrainedNodes, TerminatingNodes]:
     assert app_settings.AUTOSCALING_EC2_INSTANCES  # nosec
-    hot_buffer_requirements: dict[InstanceTypeType, tuple[int, datetime.timedelta | None]] = {
+    hot_buffer_requirements: dict[InstanceTypeType, tuple[int, dt.timedelta | None]] = {
         typing.cast(InstanceTypeType, type_name): (config.hot_buffer_count, config.hot_buffer_max_inactivity_time)
         for type_name, config in app_settings.AUTOSCALING_EC2_INSTANCES.EC2_INSTANCES_ALLOWED_TYPES.items()
         if config.hot_buffer_count > 0
@@ -144,7 +148,7 @@ def sort_drained_nodes(
 
     remaining_drained_nodes = [n for n in all_drained_nodes if n not in terminating_nodes]
     candidates_by_type: dict[InstanceTypeType, list[AssociatedInstance]] = {}
-    now = datetime.datetime.now(datetime.UTC)
+    now = dt.datetime.now(dt.UTC)
     for node in remaining_drained_nodes:
         requirement = hot_buffer_requirements.get(node.ec2_instance.type)
         if not requirement:
