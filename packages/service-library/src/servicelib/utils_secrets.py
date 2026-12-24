@@ -1,7 +1,8 @@
 import secrets
 import string
-from typing import Any, Final
+from typing import Annotated, Any, Final
 
+from annotated_types import doc
 from pydantic import SecretBytes, SecretStr, StrictInt, validate_call
 
 MIN_PASSWORD_LENGTH = 30
@@ -66,7 +67,22 @@ def secure_randint(start: StrictInt, end: StrictInt) -> int:
 
 
 _PLACEHOLDER: Final[str] = "*" * 8
-_DEFAULT_SENSITIVE_KEYWORDS: Final[set[str]] = {"pass", "secret"}
+_DEFAULT_SENSITIVE_KEYWORDS: Final[
+    Annotated[
+        set[str],
+        doc(
+            "key-name substrings marking a logged value as a credential: passwords, secrets, HTTP "
+            "authorization headers, cookies, session identifiers and tokens"
+        ),
+    ]
+] = {
+    "authorization",
+    "cookie",
+    "pass",
+    "secret",
+    "session",
+    "token",
+}
 
 
 def _is_possibly_sensitive(name: str, sensitive_keywords: set[str]) -> bool:
@@ -76,7 +92,8 @@ def _is_possibly_sensitive(name: str, sensitive_keywords: set[str]) -> bool:
 def mask_sensitive_data(data: dict[str, Any], *, extra_sensitive_keywords: set[str] | None = None) -> dict:
     """Replaces the sensitive values in the dict with a placeholder  before logging
 
-    Sensitive values are detected testing the key name (i.e. a str(key) ) against sensitive keywords `pass` or `secret`.
+    Sensitive values are detected testing the key name (i.e. a str(key) ) against
+    `_DEFAULT_SENSITIVE_KEYWORDS` plus `extra_sensitive_keywords`.
 
     NOTE: this function is used to avoid logging sensitive information like passwords or secrets
     """
