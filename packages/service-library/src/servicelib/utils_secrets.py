@@ -1,5 +1,6 @@
 import secrets
 import string
+from collections.abc import Mapping
 from typing import Annotated, Any, Final
 
 from annotated_types import doc
@@ -89,11 +90,22 @@ def _is_possibly_sensitive(name: str, sensitive_keywords: set[str]) -> bool:
     return any(k.lower() in name.lower() for k in sensitive_keywords)
 
 
-def mask_sensitive_data(data: dict[str, Any], *, extra_sensitive_keywords: set[str] | None = None) -> dict:
+def _mask_nested(value: Any, sensitive_keywords: set[str]) -> Any:
+    if isinstance(value, Mapping):
+        return mask_sensitive_data(value, extra_sensitive_keywords=sensitive_keywords)
+    if isinstance(value, list):
+        return [_mask_nested(item, sensitive_keywords) for item in value]
+    if isinstance(value, SecretStr | SecretBytes):
+        return _PLACEHOLDER
+    return value
+
+
+def mask_sensitive_data(data: Mapping[str, Any], *, extra_sensitive_keywords: set[str] | None = None) -> dict:
     """Replaces the sensitive values in the dict with a placeholder  before logging
 
     Sensitive values are detected testing the key name (i.e. a str(key) ) against
-    `_DEFAULT_SENSITIVE_KEYWORDS` plus `extra_sensitive_keywords`.
+    `_DEFAULT_SENSITIVE_KEYWORDS` plus `extra_sensitive_keywords`. Nested dicts are always
+    traversed; lists and other mappings are traversed only under non-sensitive keys.
 
     NOTE: this function is used to avoid logging sensitive information like passwords or secrets
     """
@@ -102,10 +114,9 @@ def mask_sensitive_data(data: dict[str, Any], *, extra_sensitive_keywords: set[s
     for key, value in data.items():
         if isinstance(value, dict):
             masked_data[key] = mask_sensitive_data(value, extra_sensitive_keywords=sensitive_keywords)
-        elif isinstance(value, SecretStr | SecretBytes):
-            # values explicitly marked as secrets are masked regardless of the key name
+        elif _is_possibly_sensitive(f"{key}", sensitive_keywords):
             masked_data[key] = _PLACEHOLDER
         else:
-            masked_data[key] = _PLACEHOLDER if _is_possibly_sensitive(f"{key}", sensitive_keywords) else value
+            masked_data[key] = _mask_nested(value, sensitive_keywords)
 
     return masked_data

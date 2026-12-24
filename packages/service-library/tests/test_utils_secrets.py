@@ -5,6 +5,7 @@
 # pylint: disable=unused-variable
 
 
+from types import MappingProxyType
 from uuid import uuid4
 
 import pytest
@@ -84,7 +85,8 @@ async def test_secure_randint(start: int, end: int):
 
 async def test_secure_randint_called_with_wrong_tuples():
     with pytest.raises(ValidationError):
-        secure_randint(1.1, 2)
+        secure_randint(1.1, 2)  # pyright: ignore[reportArgumentType]  # wrong types on purpose
+
 
 def test_mask_sensitive_data():
 
@@ -160,6 +162,22 @@ def test_mask_sensitive_data_masks_http_credentials_by_default():
             "X-Real-IP": "18.183.7.40",
         },
         "user_id": 42,
+    }
+
+
+def test_mask_sensitive_data_descends_into_mappings_and_lists():
+    masked_data = mask_sensitive_data(
+        {
+            "request_headers": MappingProxyType({"Cookie": "_session_id_=abc", "Host": "s4l-lite.io"}),
+            "items": [{"password": "foo", "name": "bar"}, [SecretStr("foo")], "plain"],
+            "tokens": ["foo"],
+        }
+    )
+
+    assert masked_data == {
+        "request_headers": {"Cookie": _PLACEHOLDER, "Host": "s4l-lite.io"},
+        "items": [{"password": _PLACEHOLDER, "name": "bar"}, [_PLACEHOLDER], "plain"],
+        "tokens": _PLACEHOLDER,
     }
 
 
