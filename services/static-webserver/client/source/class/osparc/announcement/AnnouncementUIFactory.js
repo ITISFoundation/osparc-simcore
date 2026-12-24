@@ -129,6 +129,8 @@ qx.Class.define("osparc.announcement.AnnouncementUIFactory", {
         allowGrowX: true,
         allowGrowY: false,
       });
+      slideBar.getLayout().setSpacing(0);
+      slideBar.getChildControl("scrollpane").setMaxWidth(osparc.auth.core.BaseAuthPage.FORM_WIDTH);
       slideBar.getChildControl("button-backward").set({
         backgroundColor: "transparent"
       });
@@ -137,11 +139,15 @@ qx.Class.define("osparc.announcement.AnnouncementUIFactory", {
       });
       const buttonWidth = slideBar.getButtonsWidth();
       loginAnnouncements.forEach(loginAnnouncement => {
-        loginAnnouncement.set({
-          width: osparc.auth.core.BaseAuthPage.FORM_WIDTH - 5 - buttonWidth,
-          marginRight: buttonWidth
+        const slide = new qx.ui.container.Composite(new qx.ui.layout.Grow()).set({
+          width: osparc.auth.core.BaseAuthPage.FORM_WIDTH,
+          paddingLeft: buttonWidth,
+          paddingRight: buttonWidth,
+          allowGrowY: false
         });
-        slideBar.add(loginAnnouncement);
+        loginAnnouncement.setWidth(osparc.auth.core.BaseAuthPage.FORM_WIDTH - 2 * buttonWidth);
+        slide.add(loginAnnouncement);
+        slideBar.add(slide);
       });
       return slideBar;
     },

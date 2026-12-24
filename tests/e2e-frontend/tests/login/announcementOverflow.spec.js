@@ -247,6 +247,98 @@ test('TIP returns to the login layout after opening the password reset page', as
   await expect(page.locator('div[qxclass="qx.ui.basic.Label"]').filter({ hasText: /^Disclaimer$/ })).toBeVisible();
 });
 
+for (const viewport of [
+  { width: 390, height: 806 },
+  { width: 1366, height: 768 },
+]) {
+  test(`Login carousel displays only the selected announcement at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openLogin(page, [
+      announcement('first', 'First announcement', longDescription),
+      announcement('second', 'Second announcement', longDescription),
+      announcement('third', 'Third announcement', longDescription),
+    ]);
+    if (viewport.width < 600) {
+      await expect(page.locator('div[qxclass="osparc.TooSmallDialog"]')).toBeVisible();
+      await page.evaluate(() => {
+        const element = document.querySelector('div[qxclass="osparc.TooSmallDialog"]');
+        const dialog = qx.ui.core.Widget.getWidgetByElement(element);
+        dialog.getChildControl('close-button').getContentElement().getDomElement()
+          .setAttribute('data-test-size-warning-close', '');
+      });
+      await page.locator('[data-test-size-warning-close]').click();
+    }
+
+    const carouselLayout = () => page.evaluate(() => {
+      const element = Array.from(document.querySelectorAll('div')).find(node =>
+        node.textContent === 'First announcement' && qx.ui.core.Widget.getWidgetByElement(node)
+      );
+      let carousel = qx.ui.core.Widget.getWidgetByElement(element);
+      while (carousel && !(carousel instanceof osparc.widget.SlideBar)) {
+        carousel = carousel.getLayoutParent();
+      }
+      const pane = carousel.getChildControl('scrollpane').getContentElement().getDomElement().getBoundingClientRect();
+      const slides = carousel.getChildren().map(slide => {
+        const bounds = slide.getContentElement().getDomElement().getBoundingClientRect();
+        const scroll = slide instanceof qx.ui.container.Scroll ? slide : slide.getChildren()[0];
+        const card = scroll.getContentElement().getDomElement().getBoundingClientRect();
+        return { left: bounds.left, right: bounds.right, cardLeft: card.left, cardRight: card.right };
+      });
+      const buttons = {};
+      ['backward', 'forward'].forEach(direction => {
+        const button = carousel.getChildControl(`button-${direction}`).getContentElement().getDomElement();
+        if (button) {
+          button.setAttribute(`data-test-carousel-${direction}`, '');
+          const bounds = button.getBoundingClientRect();
+          buttons[direction] = { left: bounds.left, right: bounds.right };
+        }
+      });
+      return { left: pane.left, right: pane.right, slides, buttons };
+    });
+
+    const expectSelected = async selected => {
+      await expect.poll(async () => {
+        const { left, right, slides } = await carouselLayout();
+        return slides.every((slide, index) => {
+          if (index < selected) {
+            return slide.right <= left;
+          }
+          if (index > selected) {
+            return slide.left >= right;
+          }
+          return slide.left >= left && slide.right <= right;
+        });
+      }).toBe(true);
+    };
+
+    const expectArrowClear = async (direction, selected) => {
+      await expect(page.locator(`[data-test-carousel-${direction}]`)).toBeVisible();
+      await expect.poll(async () => {
+        const { slides, buttons } = await carouselLayout();
+        return direction === 'backward'
+          ? buttons.backward.right <= slides[selected].cardLeft
+          : buttons.forward.left >= slides[selected].cardRight;
+      }).toBe(true);
+    };
+
+    await expectSelected(0);
+    await expect(page.locator('[data-test-carousel-backward]')).toBeHidden();
+    await expectArrowClear('forward', 0);
+    await page.locator('[data-test-carousel-forward]').click();
+    await expectSelected(1);
+    await expectArrowClear('backward', 1);
+    await expectArrowClear('forward', 1);
+    await page.locator('[data-test-carousel-forward]').click();
+    await expectSelected(2);
+    await expectArrowClear('backward', 2);
+    await expect(page.locator('[data-test-carousel-forward]')).toBeHidden();
+    await page.locator('[data-test-carousel-backward]').click();
+    await expectSelected(1);
+    await page.locator('[data-test-carousel-backward]').click();
+    await expectSelected(0);
+  });
+}
+
 test('Login scrolls each announcement independently when the carousel contains a long message', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await openLogin(page, [
@@ -274,6 +366,7 @@ test('Login scrolls each announcement independently when the carousel contains a
     }, title);
     const knob = page.locator(`[data-test-scrollbar-knob="${title}"]`);
     await expect(knob).toBeVisible();
+    await knob.hover();
     const bounds = await knob.boundingBox();
     await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
     await page.mouse.down();
