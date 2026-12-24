@@ -7,7 +7,7 @@ from collections.abc import Callable
 import pytest
 from aws_library.ec2 import EC2InstanceData
 from pydantic import AnyUrl
-from simcore_service_clusters_keeper.core.errors import EC2InvalidDnsNameError
+from simcore_service_clusters_keeper.core.errors import EC2PrivateDNSNameNotAssignedError
 from simcore_service_clusters_keeper.utils.dask import get_scheduler_url
 
 
@@ -24,5 +24,5 @@ def test_get_scheduler_url_raises_without_private_dns_name(
 ):
     instance_data = fake_ec2_instance_data(aws_private_dns=None)
 
-    with pytest.raises(EC2InvalidDnsNameError):
+    with pytest.raises(EC2PrivateDNSNameNotAssignedError):
         get_scheduler_url(instance_data)

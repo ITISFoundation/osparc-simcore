@@ -9,5 +9,5 @@ class ConfigurationError(ClustersKeeperRuntimeError):
     msg_template: str = "Application misconfiguration: {msg}"
 
 
-class EC2InvalidDnsNameError(ClustersKeeperRuntimeError):
+class EC2PrivateDNSNameNotAssignedError(ClustersKeeperRuntimeError):
     msg_template: str = "EC2 instance {instance_id} has no private DNS name assigned yet"
