@@ -4,6 +4,9 @@ const { test, expect } = require('@playwright/test');
 
 import products from '../products.json';
 
+test.use({ launchOptions: { slowMo: 0 } });
+test.describe.configure({ mode: 'parallel' });
+
 const url = process.env.E2E_BASE_URL || products.osparc;
 const tipUrl = process.env.E2E_BASE_URL ? new URL('/tis', url).href : products.tis;
 const longDescription = `${'Announcement details. '.repeat(100)}${'x'.repeat(250)}`;
@@ -324,6 +327,10 @@ for (const viewport of [
     await expectSelected(0);
     await expect(page.locator('[data-test-carousel-backward]')).toBeHidden();
     await expectArrowClear('forward', 0);
+    await expect.poll(async () => {
+      const { slides } = await carouselLayout();
+      return slides[0].cardLeft - slides[0].left;
+    }).toBe(0);
     await page.locator('[data-test-carousel-forward]').click();
     await expectSelected(1);
     await expectArrowClear('backward', 1);
@@ -332,6 +339,10 @@ for (const viewport of [
     await expectSelected(2);
     await expectArrowClear('backward', 2);
     await expect(page.locator('[data-test-carousel-forward]')).toBeHidden();
+    await expect.poll(async () => {
+      const { slides } = await carouselLayout();
+      return slides[2].right - slides[2].cardRight;
+    }).toBe(0);
     await page.locator('[data-test-carousel-backward]').click();
     await expectSelected(1);
     await page.locator('[data-test-carousel-backward]').click();
