@@ -11,6 +11,7 @@ from common_library.logging.logging_errors import create_troubleshooting_log_kwa
 from models_library.rabbitmq_basic_types import RPCMethodName
 
 from ..logging_utils import log_context
+from ..utils_secrets import mask_sensitive_data
 from ._errors import RPCServerError
 
 DecoratedCallable = TypeVar("DecoratedCallable", bound=Callable[..., Any])
@@ -48,12 +49,13 @@ class RPCRouter:
         def _decorator(func: DecoratedCallable) -> DecoratedCallable:
             @functools.wraps(func)
             async def _wrapper(*args, **kwargs):
+                masked_kwargs = mask_sensitive_data(kwargs)
                 with log_context(
                     # NOTE: this is intentionally analogous to the http access log traces.
                     # To change log-level use getLogger("rpc.access").set_level(...)
                     _logger,
                     logging.INFO,
-                    msg=f"RPC call {_create_func_msg(func, args, kwargs)}",
+                    msg=f"RPC call {_create_func_msg(func, args, masked_kwargs)}",
                 ):
                     try:
                         return await func(*args, **kwargs)
@@ -76,7 +78,7 @@ class RPCRouter:
                                 error_context={
                                     "rpc_method": func.__name__,
                                     "args": args,
-                                    "kwargs": kwargs,
+                                    "kwargs": masked_kwargs,
                                 },
                             )
                         )
@@ -90,7 +92,7 @@ class RPCRouter:
                             error_code=error_code,
                         ) from None
 
-            self.routes[RPCMethodName(func.__name__)] = _wrapper
+            self.routes[func.__name__] = _wrapper
             return func
 
         return _decorator

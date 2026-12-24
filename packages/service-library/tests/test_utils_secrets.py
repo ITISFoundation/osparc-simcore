@@ -5,6 +5,7 @@
 # pylint: disable=unused-variable
 
 
+from types import MappingProxyType
 from uuid import uuid4
 
 import pytest
@@ -84,7 +85,7 @@ async def test_secure_randint(start: int, end: int):
 
 async def test_secure_randint_called_with_wrong_tuples():
     with pytest.raises(ValidationError):
-        secure_randint(1.1, 2)
+        secure_randint(1.1, 2)  # pyright: ignore[reportArgumentType]  # wrong types on purpose
 
 
 def test_mask_sensitive_data():
@@ -133,6 +134,50 @@ def test_mask_sensitive_data_masks_explicit_secret_values():
         "payload": {
             "raw_bytes": _PLACEHOLDER,
         },
+    }
+
+
+def test_mask_sensitive_data_masks_http_credentials_by_default():
+    masked_data = mask_sensitive_data(
+        {
+            "request_headers": {
+                "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9",
+                "Cookie": "_session_id_=gJAAAAAAR8L1Iztzv7aaWKNr5P5uNZav",
+                "X-Client-Session-Id": "88da929d-60b3-4d24-ac1d-cfdeadbeef07a",
+                "X-Simcore-Storage-File-Handle-Token": "file-handle-token",
+                "Host": "s4l-lite.io",
+                "X-Real-IP": "18.183.7.40",
+            },
+            "user_id": 42,
+        }
+    )
+
+    assert masked_data == {
+        "request_headers": {
+            "Authorization": _PLACEHOLDER,
+            "Cookie": _PLACEHOLDER,
+            "X-Client-Session-Id": _PLACEHOLDER,
+            "X-Simcore-Storage-File-Handle-Token": _PLACEHOLDER,
+            "Host": "s4l-lite.io",
+            "X-Real-IP": "18.183.7.40",
+        },
+        "user_id": 42,
+    }
+
+
+def test_mask_sensitive_data_descends_into_mappings_and_lists():
+    masked_data = mask_sensitive_data(
+        {
+            "request_headers": MappingProxyType({"Cookie": "_session_id_=abc", "Host": "s4l-lite.io"}),
+            "items": [{"password": "foo", "name": "bar"}, [SecretStr("foo")], "plain"],
+            "tokens": ["foo"],
+        }
+    )
+
+    assert masked_data == {
+        "request_headers": {"Cookie": _PLACEHOLDER, "Host": "s4l-lite.io"},
+        "items": [{"password": _PLACEHOLDER, "name": "bar"}, [_PLACEHOLDER], "plain"],
+        "tokens": _PLACEHOLDER,
     }
 
 
