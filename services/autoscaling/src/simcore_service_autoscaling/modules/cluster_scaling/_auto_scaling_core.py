@@ -294,7 +294,7 @@ async def _try_attach_pending_ec2s(
 
     for instance_data in cluster.pending_ec2s:
         if not instance_data.ec2_instance.has_private_dns_name:
-            _logger.info("EC2 instance %s is not reachable yet", instance_data.ec2_instance.id)
+            _logger.debug("EC2 instance %s is not reachable yet", instance_data.ec2_instance.id)
             still_pending_ec2s.append(instance_data)
             continue
         try:
