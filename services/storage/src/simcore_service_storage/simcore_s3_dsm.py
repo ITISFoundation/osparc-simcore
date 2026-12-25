@@ -1,5 +1,5 @@
 import contextlib
-import datetime
+import datetime as dt
 import fnmatch
 import logging
 import tempfile
@@ -15,6 +15,7 @@ from aws_library.s3 import (
     S3DirectoryMetaData,
     S3KeyNotFoundError,
     S3MetaData,
+    S3UploadNotFoundError,
     SimcoreS3API,
     UploadedBytesTransferredCallback,
     UploadID,
@@ -63,7 +64,9 @@ from .dsm_factory import BaseDataManager
 from .exceptions.errors import (
     FileAccessRightError,
     FileMetaDataNotFoundError,
+    FileTypeMismatchError,
     LinkAlreadyExistsError,
+    PendingUploadNotFoundError,
     ProjectAccessRightError,
     ProjectNodeAccessRightError,
     ProjectNotFoundError,
@@ -83,6 +86,10 @@ from .modules.datcore_adapter import datcore_adapter
 from .modules.db import get_db_engine
 from .modules.db.access_layer import AccessLayerRepository
 from .modules.db.file_meta_data import FileMetaDataRepository
+from .modules.db.file_meta_data_pending_upload import (
+    PendingUploadAtDB,
+    PendingUploadRepository,
+)
 from .modules.db.projects import ProjectRepository
 from .modules.db.tokens import TokenRepository
 from .modules.rabbitmq import post_file_notification
@@ -104,6 +111,7 @@ from .utils.simcore_s3_dsm_utils import (
 from .utils.utils import (
     convert_db_to_model,
     download_to_file_or_raise,
+    is_file_entry_committed,
     is_file_entry_valid,
     is_valid_managed_multipart_upload,
 )
@@ -452,42 +460,73 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
         sha256_checksum: SHA256Str | None,
         is_directory: bool,
     ) -> UploadLinks:
+        """Starts an upload of `file_id`
+
+        A file leaves the committed object and its `file_meta_data` row untouched and
+        readable until `complete_file_upload`: its in-flight state goes to
+        `file_meta_data_pending_upload`. A directory, synced by an external tool (rclone),
+        keeps its in-flight state in `file_meta_data`.
+        A file row an older storage version left with its upload state in `file_meta_data`
+        is not protected from the legacy branch of `clean_expired_uploads` during a rolling deploy.
+
+        Raises:
+            FileTypeMismatchError: `file_id` is registered as the other kind of entry
+        """
         can = await AccessLayerRepository.instance(get_db_engine(self.app)).get_file_access_rights(
             user_id=user_id, file_id=file_id
         )
         if not can.write:
             raise FileAccessRightError(access_right="write", file_id=file_id)
 
+        simcore_file_id = TypeAdapter(SimcoreS3FileID).validate_python(file_id)
+
+        # switching a file into a directory, or the other way round, breaks both sides,
+        # so nothing is touched when the registered entry has the wrong kind
+        with contextlib.suppress(FileMetaDataNotFoundError):
+            existing_fmd = await FileMetaDataRepository.instance(get_db_engine(self.app)).get(file_id=simcore_file_id)
+            if existing_fmd.is_directory != is_directory:
+                raise FileTypeMismatchError(
+                    file_id=simcore_file_id,
+                    existing_type="a directory" if existing_fmd.is_directory else "a file",
+                    requested_type="a directory" if is_directory else "a file",
+                )
+            if existing_fmd.is_soft_link and not is_directory:
+                # the row of a soft link describes another object (its `object_name` is the
+                # target's key), so it cannot host this upload: the link gives its place to
+                # the new object, deleting it removes only the row, the target stays
+                await self.delete_file(user_id, simcore_file_id, enforce_access_rights=False)
+
         # NOTE: if this gets called successively with the same file_id, and
         # there was a multipart upload in progress beforehand, it MUST be
         # cancelled to prevent unwanted costs in AWS
-        await self._clean_pending_upload(TypeAdapter(SimcoreS3FileID).validate_python(file_id))
+        await self._clean_pending_upload(simcore_file_id)
 
-        if (
-            not is_directory
-        ):  # NOTE: Delete is not needed for directories that are synced via an external tool (rclone).
-            # ensure file is deleted first in case it already exists
-            # https://github.com/ITISFoundation/osparc-simcore/pull/5108
-            await self.delete_file(
-                user_id=user_id,
-                file_id=file_id,
-                # NOTE: bypassing check since the project access rights don't play well
-                # with collaborators
-                # SEE https://github.com/ITISFoundation/osparc-simcore/issues/5159
-                enforce_access_rights=False,
-            )
-        # initiate the file meta data table
-        fmd = await self._create_fmd_for_upload(
-            user_id,
-            file_id,
-            upload_id=(
-                S3_UNDEFINED_OR_EXTERNAL_MULTIPART_ID
-                if (get_s3_client(self.app).is_multipart(file_size_bytes) or link_type == LinkType.S3)
-                else None
-            ),
-            is_directory=is_directory,
-            sha256_checksum=sha256_checksum,
+        # external or unmanaged until storage creates the multipart upload, single PUTs have no upload id
+        in_flight_upload_id: UploadID | None = (
+            S3_UNDEFINED_OR_EXTERNAL_MULTIPART_ID
+            if (get_s3_client(self.app).is_multipart(file_size_bytes) or link_type == LinkType.S3)
+            else None
         )
+        upload_expires_at = dt.datetime.now(tz=dt.UTC) + dt.timedelta(
+            seconds=get_application_settings(self.app).STORAGE_DEFAULT_PRESIGNED_LINK_EXPIRATION_SECONDS
+        )
+
+        if is_directory:
+            fmd = await self._create_fmd_for_upload(
+                user_id,
+                simcore_file_id,
+                upload_id=in_flight_upload_id,
+                is_directory=True,
+                sha256_checksum=sha256_checksum,
+            )
+        else:
+            fmd = await self._get_or_insert_fmd_for_upload(user_id, simcore_file_id, sha256_checksum=sha256_checksum)
+            await PendingUploadRepository.instance(get_db_engine(self.app)).upsert(
+                file_id=fmd.file_id,
+                upload_id=in_flight_upload_id,
+                expires_at=upload_expires_at,
+                sha256_checksum=sha256_checksum,
+            )
 
         if link_type == LinkType.PRESIGNED and get_s3_client(self.app).is_multipart(file_size_bytes):
             # create multipart links
@@ -504,11 +543,19 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
                     expiration_secs=get_application_settings(
                         self.app
                     ).STORAGE_DEFAULT_PRESIGNED_LINK_EXPIRATION_SECONDS,
-                    sha256_checksum=fmd.sha256_checksum,
+                    sha256_checksum=sha256_checksum,
                 )
-            # update the database so we keep the upload id
-            fmd.upload_id = multipart_presigned_links.upload_id
-            await FileMetaDataRepository.instance(get_db_engine(self.app)).upsert(fmd=fmd)
+            # keep the upload id where this upload's in-flight state lives
+            if is_directory:
+                fmd.upload_id = multipart_presigned_links.upload_id
+                await FileMetaDataRepository.instance(get_db_engine(self.app)).upsert(fmd=fmd)
+            else:
+                await PendingUploadRepository.instance(get_db_engine(self.app)).upsert(
+                    file_id=fmd.file_id,
+                    upload_id=multipart_presigned_links.upload_id,
+                    expires_at=upload_expires_at,
+                    sha256_checksum=sha256_checksum,
+                )
             return UploadLinks(
                 multipart_presigned_links.urls,
                 multipart_presigned_links.chunk_size,
@@ -549,6 +596,7 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
         user_id: UserID,
         file_id: StorageFileID,
     ) -> None:
+        """Drops the upload in flight of `file_id`, keeping the version storage holds, if any"""
         can = await AccessLayerRepository.instance(get_db_engine(self.app)).get_file_access_rights(
             user_id=user_id, file_id=file_id
         )
@@ -558,13 +606,19 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
         fmd = await FileMetaDataRepository.instance(get_db_engine(self.app)).get(
             file_id=TypeAdapter(SimcoreS3FileID).validate_python(file_id)
         )
-        if is_valid_managed_multipart_upload(fmd.upload_id):
-            assert fmd.upload_id  # nosec
+        pending_upload = await self._try_get_pending_upload(fmd.file_id)
+        # no pending row for uploads started by an older storage version
+        upload_id = pending_upload.upload_id if pending_upload else fmd.upload_id
+        if is_valid_managed_multipart_upload(upload_id):
+            assert upload_id  # nosec
             await get_s3_client(self.app).abort_multipart_upload(
                 bucket=fmd.bucket_name,
                 object_key=fmd.file_id,
-                upload_id=fmd.upload_id,
+                upload_id=upload_id,
             )
+        if pending_upload is not None:
+            await PendingUploadRepository.instance(get_db_engine(self.app)).delete(file_id=fmd.file_id)
+
         # try to recover a file if it existed
         with contextlib.suppress(S3KeyNotFoundError):
             await get_s3_client(self.app).undelete_object(bucket=fmd.bucket_name, object_key=fmd.file_id)
@@ -584,6 +638,8 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
         user_id: UserID,
         uploaded_parts: list[UploadedPart],
     ) -> FileMetaData:
+        """Swaps the uploaded content in: the file meta data row gets refreshed from storage
+        and the pending upload row is dropped"""
         can = await AccessLayerRepository.instance(get_db_engine(self.app)).get_file_access_rights(
             user_id=user_id, file_id=file_id
         )
@@ -592,8 +648,11 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
         fmd = await FileMetaDataRepository.instance(get_db_engine(self.app)).get(
             file_id=TypeAdapter(SimcoreS3FileID).validate_python(file_id)
         )
+        pending_upload = await self._try_get_pending_upload(fmd.file_id)
+        # no pending row for directories and for uploads started by an older storage version
+        upload_id = pending_upload.upload_id if pending_upload else fmd.upload_id
 
-        if is_valid_managed_multipart_upload(fmd.upload_id):
+        if is_valid_managed_multipart_upload(upload_id):
             # NOTE: Processing of a Complete Multipart Upload request
             # could take several minutes to complete. After Amazon S3
             # begins processing the request, it sends an HTTP response
@@ -603,15 +662,23 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
             # a request could fail after the initial 200 OK response
             # has been sent, it is important that you check the response
             # body to determine whether the request succeeded.
-            assert fmd.upload_id  # nosec
+            assert upload_id  # nosec
             await get_s3_client(self.app).complete_multipart_upload(
                 bucket=self.simcore_bucket_name,
                 object_key=fmd.file_id,
-                upload_id=fmd.upload_id,
+                upload_id=upload_id,
                 uploaded_parts=uploaded_parts,
             )
+
+        if pending_upload is not None:
+            # the upload in flight decides the checksum, including when it asks for none
+            fmd.sha256_checksum = pending_upload.sha256_checksum
+
+        # the S3 call is over, the remaining database work runs in short transactions
         fmd = await self._update_database_from_storage(fmd)
         assert fmd  # nosec
+        if pending_upload is not None:
+            await PendingUploadRepository.instance(get_db_engine(self.app)).delete(file_id=fmd.file_id)
 
         await post_file_notification(
             self.app,
@@ -1006,7 +1073,7 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
         current_page_results: list[FileMetaData],
     ) -> list[FileMetaData]:
         current_page_results.sort(
-            key=lambda x: x.last_modified or datetime.datetime.min.replace(tzinfo=datetime.UTC),
+            key=lambda x: x.last_modified or dt.datetime.min.replace(tzinfo=dt.UTC),
             reverse=True,
         )
 
@@ -1080,7 +1147,7 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
         s3_entry: S3MetaData,
         name_pattern_lower: str,
         min_parts_for_valid_s3_object: int,
-        modified_at: tuple[datetime.datetime | None, datetime.datetime | None] | None,
+        modified_at: tuple[dt.datetime | None, dt.datetime | None] | None,
     ) -> FileMetaData | None:
         filename = Path(s3_entry.object_key).name
 
@@ -1127,7 +1194,7 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
         user_id: UserID,
         proj_id: ProjectID,
         name_pattern: str,
-        modified_at: (tuple[datetime.datetime | None, datetime.datetime | None] | None) = None,
+        modified_at: (tuple[dt.datetime | None, dt.datetime | None] | None) = None,
     ) -> AsyncGenerator[FileMetaData]:
         """Search S3 files in a specific project and yield individual results."""
         s3_client = get_s3_client(self.app)
@@ -1173,7 +1240,7 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
         *,
         name_pattern: str,
         project_id: ProjectID | None = None,
-        modified_at: (tuple[datetime.datetime | None, datetime.datetime | None] | None) = None,
+        modified_at: (tuple[dt.datetime | None, dt.datetime | None] | None) = None,
         limit: NonNegativeInt = 100,
     ) -> AsyncGenerator[list[FileMetaData]]:
         """
@@ -1237,38 +1304,155 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
 
         return convert_db_to_model(await file_meta_data_repo.insert(fmd=target))
 
+    async def _try_get_pending_upload(self, file_id: SimcoreS3FileID) -> PendingUploadAtDB | None:
+        with contextlib.suppress(PendingUploadNotFoundError):
+            return await PendingUploadRepository.instance(get_db_engine(self.app)).get(file_id=file_id)
+        return None
+
+    async def _get_or_insert_fmd_for_upload(
+        self,
+        user_id: UserID,
+        file_id: SimcoreS3FileID,
+        *,
+        sha256_checksum: SHA256Str | None,
+    ) -> FileMetaDataAtDB:
+        """Returns the `file_meta_data` row of `file_id`, inserting an empty one when absent
+
+        An existing row is never modified: it holds the committed version readers must
+        keep getting until the upload in flight completes.
+        """
+        file_meta_data_repo = FileMetaDataRepository.instance(get_db_engine(self.app))
+        with contextlib.suppress(FileMetaDataNotFoundError):
+            return await file_meta_data_repo.get(file_id=file_id)
+
+        return await file_meta_data_repo.insert(
+            fmd=FileMetaData.from_simcore_node(
+                user_id=user_id,
+                file_id=file_id,
+                bucket=self.simcore_bucket_name,
+                location_id=self.location_id,
+                location_name=self.location_name,
+                upload_id=None,
+                upload_expires_at=None,
+                is_directory=False,
+                sha256_checksum=sha256_checksum,
+            )
+        )
+
     async def _clean_pending_upload(self, file_id: SimcoreS3FileID) -> None:
-        with (
-            log_context(
-                logger=_logger,
-                level=logging.DEBUG,
-                msg=f"Cleaning pending uploads for {file_id=}",
-            ),
-            suppress(FileMetaDataNotFoundError),
+        """Aborts the multipart uploads a previous start of `file_id` left in flight"""
+        with log_context(
+            logger=_logger,
+            level=logging.DEBUG,
+            msg=f"Cleaning pending uploads for {file_id=}",
         ):
-            fmd = await FileMetaDataRepository.instance(get_db_engine(self.app)).get(file_id=file_id)
-            if is_valid_managed_multipart_upload(fmd.upload_id):
-                assert fmd.upload_id  # nosec
-                await get_s3_client(self.app).abort_multipart_upload(
+            s3_client = get_s3_client(self.app)
+            pending_upload = await self._try_get_pending_upload(file_id)
+            if pending_upload and is_valid_managed_multipart_upload(pending_upload.upload_id):
+                assert pending_upload.upload_id  # nosec
+                await s3_client.abort_multipart_upload(
                     bucket=self.simcore_bucket_name,
                     object_key=file_id,
-                    upload_id=fmd.upload_id,
+                    upload_id=pending_upload.upload_id,
                 )
+            with contextlib.suppress(FileMetaDataNotFoundError):
+                # rows written by an older storage version keep the upload state in `file_meta_data`
+                fmd = await FileMetaDataRepository.instance(get_db_engine(self.app)).get(file_id=file_id)
+                if is_valid_managed_multipart_upload(fmd.upload_id):
+                    assert fmd.upload_id  # nosec
+                    await s3_client.abort_multipart_upload(
+                        bucket=self.simcore_bucket_name,
+                        object_key=file_id,
+                        upload_id=fmd.upload_id,
+                    )
+
+    async def _clean_expired_pending_upload(self, pending_upload: PendingUploadAtDB) -> None:
+        """Drops `pending_upload` and aborts its multipart upload, keeping a committed version
+
+        A single presigned PUT can land in S3 without storage being notified, so the file
+        meta data gets refreshed when S3 holds something else than the row describes.
+
+        The pending row goes away only once everything went through, any other error keeps
+        it so that the next run retries it.
+        """
+        try:
+            s3_client = get_s3_client(self.app)
+            if is_valid_managed_multipart_upload(pending_upload.upload_id):
+                assert pending_upload.upload_id  # nosec
+                try:
+                    await s3_client.abort_multipart_upload(
+                        bucket=self.simcore_bucket_name,
+                        object_key=pending_upload.file_id,
+                        upload_id=pending_upload.upload_id,
+                    )
+                except S3UploadNotFoundError:
+                    _logger.info(
+                        "multipart upload %s of %s is already gone",
+                        pending_upload.upload_id,
+                        pending_upload.file_id,
+                    )
+
+            with contextlib.suppress(FileMetaDataNotFoundError):
+                fmd = await FileMetaDataRepository.instance(get_db_engine(self.app)).get(file_id=pending_upload.file_id)
+                if not fmd.is_directory:
+                    try:
+                        s3_metadata = await s3_client.get_object_metadata(
+                            bucket=fmd.bucket_name, object_key=fmd.object_name
+                        )
+                    except S3KeyNotFoundError:
+                        if not is_file_entry_committed(fmd):
+                            # nothing was ever committed and storage holds nothing: the upload never landed
+                            await self.delete_file(fmd.user_id, fmd.file_id)
+                    else:
+                        if not is_file_entry_committed(fmd) or s3_metadata.e_tag != fmd.entity_tag:
+                            # whatever landed in S3 is what readers now get, checksum included
+                            fmd.sha256_checksum = pending_upload.sha256_checksum
+                            await self._update_database_from_storage(fmd)
+
+            await PendingUploadRepository.instance(get_db_engine(self.app)).delete(file_id=pending_upload.file_id)
+        except Exception:  # pylint:disable=broad-except
+            _logger.exception(
+                "failed cleaning the expired pending upload of %s, keeping it for the next run",
+                pending_upload.file_id,
+            )
+            raise
+
+    async def _clean_expired_pending_uploads(self) -> None:
+        now = dt.datetime.now(tz=dt.UTC)
+        expired_pending_uploads = await PendingUploadRepository.instance(get_db_engine(self.app)).list_expired(now=now)
+        if not expired_pending_uploads:
+            return
+        _logger.debug(
+            "found following expired pending uploads: [%s]",
+            [p.file_id for p in expired_pending_uploads],
+        )
+        # NOTE: no concurrency here as we want to run low resources
+        await limited_gather(
+            *(self._clean_expired_pending_upload(pending_upload) for pending_upload in expired_pending_uploads),
+            reraise=False,
+            log=_logger,
+            limit=_NO_CONCURRENCY,
+        )
 
     async def clean_expired_uploads(self) -> None:
         """Removes uploads that never completed.
 
-        Rationale: an upload starts by creating a file metadata entry with an
-        expiration timestamp and handing the client an upload link. Once the
-        client notifies completion, that entry's expiration is cleared.
-        Any entry whose expiration is set and in the past means the client
-        never completed (or notified) the upload. For each such entry, this method:
-        1. tries to recover it by refreshing its metadata from S3 (the upload might have
-           actually finished and the client just forgot to notify us);
-        2. if nothing exists in S3, deletes the file metadata entry and aborts the multipart
-           upload, if any.
+        Rationale: an upload starts by handing the client an upload link and recording the
+        moment it expires. Once the client notifies completion, that record goes away.
+        An expired record means the client never completed (or notified) the upload.
+        For each such record, this method:
+        1. aborts the multipart upload, if any;
+        2. tries to recover the file by refreshing its metadata from S3 (the upload might
+           have actually finished and the client just forgot to notify us);
+        3. if nothing exists in S3 and nothing was ever committed, deletes the file
+           metadata entry.
+        A committed version is never removed. Entries keeping their upload state in
+        `file_meta_data` (directories, and rows written by an older storage version) are
+        handled by the legacy path below.
         """
-        now = datetime.datetime.now(tz=datetime.UTC)
+        await self._clean_expired_pending_uploads()
+
+        now = dt.datetime.now(tz=dt.UTC)
 
         list_of_expired_uploads = [
             fmd async for fmd in FileMetaDataRepository.instance(get_db_engine(self.app)).list_fmds(expired_after=now)
@@ -1346,7 +1530,7 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
         older than `STORAGE_CLEANER_EXPORT_RETENTION_INTERVAL` and removes them, S3 object first then the
         file_meta_data entry.
         """
-        now = datetime.datetime.now(tz=datetime.UTC)
+        now = dt.datetime.now(tz=dt.UTC)
         retention = get_application_settings(self.app).STORAGE_CLEANER.STORAGE_CLEANER_EXPORT_RETENTION_INTERVAL
         threshold = now - retention
 
@@ -1512,8 +1696,8 @@ class SimcoreS3DataManager(BaseDataManager):  # pylint:disable=too-many-public-m
         is_directory: bool,
         sha256_checksum: SHA256Str | None,
     ) -> FileMetaDataAtDB:
-        now = datetime.datetime.now(tz=datetime.UTC)
-        upload_expiration_date = now + datetime.timedelta(
+        now = dt.datetime.now(tz=dt.UTC)
+        upload_expiration_date = now + dt.timedelta(
             seconds=get_application_settings(self.app).STORAGE_DEFAULT_PRESIGNED_LINK_EXPIRATION_SECONDS
         )
         fmd = FileMetaData.from_simcore_node(
