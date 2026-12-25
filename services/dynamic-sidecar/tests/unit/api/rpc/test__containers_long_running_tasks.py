@@ -507,7 +507,7 @@ async def test_create_containers_task_invalid_yaml_spec(
         (_get_task_id_state_save_task, "unique"),
         (
             _get_task_id_ports_inputs_pull_task,
-            "unique_efc820338c0950e8a546297f3ad5ba4cdf403853a3e62c8e79ed47e475c4b1b9",
+            "unique_efc820338c0950e8a546297f3ad5ba4cdf403853a3e62c8e79ed47e475c4b1b9",  # spellchecker:disable-line
         ),
         (_get_task_id_ports_outputs_pull_task, "unique"),
         (_get_task_id_ports_outputs_push_task, "unique"),
@@ -715,7 +715,7 @@ async def test_container_push_output_ports_missing_node(
     outputs_manager: OutputsManager,
 ):
     for port_key in mock_port_keys if mock_port_keys else []:
-        await outputs_manager.port_key_content_changed(port_key)
+        await outputs_manager.schedule_port_key_upload(port_key)
 
     async def _test_code() -> None:
         await get_lrt_result(
