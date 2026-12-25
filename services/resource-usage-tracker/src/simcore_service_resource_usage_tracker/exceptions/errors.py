@@ -43,12 +43,6 @@ class PricingPlanDoesNotExistsDBError(ResourceUsageTrackerBaseError):
     msg_template = "Pricing plan {pricing_plan_id} does not exists"
 
 
-class PricingPlanAndPricingUnitCombinationDoesNotExistsDBError(ResourceUsageTrackerBaseError):
-    msg_template = (
-        "Pricing plan {pricing_plan_id} and pricing unit {pricing_unit_id} does not exists in product {product_name}"
-    )
-
-
 class PricingUnitCostDoesNotExistsDBError(ResourceUsageTrackerBaseError):
     msg_template = "Pricing unit cost id {pricing_unit_cost_id} does not exists"
 
@@ -65,3 +59,13 @@ class PricingPlanNotFoundForServiceError(RutNotFoundError):
 
 class LicensedItemPurchaseNotFoundError(RutNotFoundError):
     licensed_item_purchase_id: LicensedItemPurchaseID
+
+
+class PricingPlanAndUnitCombinationNotFoundError(RutNotFoundError):
+    """The pricing unit is not billable in that pricing plan of the product: the
+    combination is unknown or the pricing plan is deactivated.
+    """
+
+    msg_template = (
+        "Pricing plan {pricing_plan_id} and pricing unit {pricing_unit_id} not found in product {product_name}"
+    )
