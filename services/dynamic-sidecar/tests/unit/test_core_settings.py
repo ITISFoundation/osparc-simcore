@@ -1,6 +1,8 @@
 # pylint: disable=unused-argument
 # pylint: disable=redefined-outer-name
 
+from datetime import timedelta
+
 import pytest
 from pytest_simcore.helpers.monkeypatch_envs import EnvVarsDict, setenvs_from_dict
 from settings_library.utils_service import DEFAULT_AIOHTTP_PORT
@@ -93,3 +95,30 @@ def test_settings_with_node_ports_storage_auth_as_missing(
     assert settings.NODE_PORTS_STORAGE_AUTH.STORAGE_SECURE is False
     assert settings.NODE_PORTS_STORAGE_AUTH.STORAGE_HOST == "storage"
     assert settings.NODE_PORTS_STORAGE_AUTH.STORAGE_PORT == DEFAULT_AIOHTTP_PORT
+
+
+def test_outputs_mirror_settings_defaults(mock_environment: EnvVarsDict):
+    settings = ApplicationSettings.create_from_envs()
+    outputs_mirror_settings = settings.OUTPUTS_MIRROR_SETTINGS
+
+    assert timedelta(seconds=3) == outputs_mirror_settings.DY_SIDECAR_OUTPUTS_MIRROR_QUIET_PERIOD
+    assert timedelta(seconds=60) == outputs_mirror_settings.DY_SIDECAR_OUTPUTS_MIRROR_PERIODIC_CHECK_INTERVAL
+    assert outputs_mirror_settings.DY_SIDECAR_OUTPUTS_MIRROR_MAX_CONCURRENT_UPLOADS == 2
+
+
+def test_outputs_mirror_settings_from_envs(mock_environment: EnvVarsDict, monkeypatch: pytest.MonkeyPatch):
+    setenvs_from_dict(
+        monkeypatch,
+        {
+            "DY_SIDECAR_OUTPUTS_MIRROR_QUIET_PERIOD": "PT7S",
+            "DY_SIDECAR_OUTPUTS_MIRROR_PERIODIC_CHECK_INTERVAL": "90",
+            "DY_SIDECAR_OUTPUTS_MIRROR_MAX_CONCURRENT_UPLOADS": "4",
+        },
+    )
+
+    settings = ApplicationSettings.create_from_envs()
+    outputs_mirror_settings = settings.OUTPUTS_MIRROR_SETTINGS
+
+    assert timedelta(seconds=7) == outputs_mirror_settings.DY_SIDECAR_OUTPUTS_MIRROR_QUIET_PERIOD
+    assert timedelta(seconds=90) == outputs_mirror_settings.DY_SIDECAR_OUTPUTS_MIRROR_PERIODIC_CHECK_INTERVAL
+    assert outputs_mirror_settings.DY_SIDECAR_OUTPUTS_MIRROR_MAX_CONCURRENT_UPLOADS == 4

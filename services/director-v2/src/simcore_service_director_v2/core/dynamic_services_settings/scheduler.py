@@ -40,7 +40,10 @@ class DynamicServicesSchedulerSettings(BaseCustomSettings):
 
     SWARM_STACK_NAME: str = Field(
         ...,
-        description="in case there are several deployments on the same docker swarm, it is attached as a label on all spawned services",
+        description=(
+            "in case there are several deployments on the same docker swarm, "
+            "it is attached as a label on all spawned services"
+        ),
     )
 
     TRAEFIK_SIMCORE_ZONE: str = Field(
@@ -76,7 +79,9 @@ class DynamicServicesSchedulerSettings(BaseCustomSettings):
         15.0,
         description=(
             "the default timeout each request to the dynamic-sidecar API in seconds; as per "
-            "design, all requests should answer quite quickly, in theory a few seconds or less"
+            "design, all requests should answer quite quickly, in theory a few seconds or less; "
+            "requests known to run longer, e.g. the outputs/inputs toggle, use a dedicated "
+            "longer timeout instead of this default"
         ),
     )
 
@@ -101,7 +106,9 @@ class DynamicServicesSchedulerSettings(BaseCustomSettings):
         description=(
             "When saving and restoring the state of a dynamic service, depending on the payload "
             "some services take longer or shorter to save and restore. Across the "
-            "platform this value is set to 1 hour."
+            "platform this value is set to 1 hour. The same timeout bounds the "
+            "outputs/inputs toggle request, whose enable scans and hashes all file outputs, "
+            "and the final outputs push task."
         ),
     )
 

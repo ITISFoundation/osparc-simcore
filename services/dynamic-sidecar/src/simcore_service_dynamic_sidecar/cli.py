@@ -17,12 +17,13 @@ from ._meta import APP_NAME, PROJECT_NAME
 from .core.application import create_app, create_base_app
 from .core.rabbitmq import configure_rabbitmq
 from .core.settings import ApplicationSettings
+from .models.shared_store import configure_shared_store
 from .modules.long_running_tasks import (
     push_user_services_output_ports,
     save_user_services_state_paths,
 )
 from .modules.mounted_fs import MountedVolumes, configure_mounted_fs
-from .modules.outputs import OutputsManager, configure_outputs
+from .modules.outputs import configure_outputs_mirror, get_outputs_mirror
 from .modules.r_clone_mount_manager import configure_r_clone_mount_manager
 
 log = logging.getLogger(__name__)
@@ -70,7 +71,9 @@ async def _initialized_app(
     if with_mounted_fs:
         configure_mounted_fs(app_lifespan)
     if with_outputs:
-        configure_outputs(app_lifespan)
+        # the mirror persists its state through the shared store
+        configure_shared_store(app_lifespan)
+        configure_outputs_mirror(app_lifespan)
     if with_r_clone_mount_manager:
         configure_r_clone_mount_manager(app_lifespan)
 
@@ -130,8 +133,8 @@ def outputs_push(*, enable_rabbitmq: Annotated[bool, typer.Option(help="allows t
 
     async def _async_outputs_push() -> None:
         async with _initialized_app(with_rabbitmq=enable_rabbitmq, with_mounted_fs=True, with_outputs=True) as app:
-            outputs_manager: OutputsManager = app.state.outputs_manager
-            await push_user_services_output_ports(TaskProgress.create(), app=app, outputs_manager=outputs_manager)
+            outputs_mirror = get_outputs_mirror(app)
+            await push_user_services_output_ports(TaskProgress.create(), app=app, outputs_mirror=outputs_mirror)
 
     asyncio.run(_async_outputs_push())
     _print_highlight("output ports push finished successfully")
