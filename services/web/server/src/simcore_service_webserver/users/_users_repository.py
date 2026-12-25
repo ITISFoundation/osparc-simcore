@@ -1,6 +1,6 @@
 import contextlib
 import logging
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 import sqlalchemy as sa
 from aiohttp import web
@@ -239,16 +239,46 @@ async def get_user_id_from_pgid(app: web.Application, *, primary_gid: int) -> Us
         return _parse_as_user(user_id)
 
 
+_NO_USER_LEGACY_EMAIL: Final[Annotated[str, doc("project API legacy: e-mail for a NULL prj_owner")]] = (
+    "not_a_user@unknown.com"
+)
+_UNKNOWN_USER_LEGACY_EMAIL: Final[Annotated[str, doc("project API legacy: e-mail when prj_owner has no users row")]] = (
+    "Unknown"
+)
+
+
 async def get_user_email_legacy(engine: AsyncEngine, *, user_id: UserID | None) -> str:
     if not user_id:
-        return "not_a_user@unknown.com"
+        return _NO_USER_LEGACY_EMAIL
     async with pass_or_acquire_connection(engine=engine) as conn:
         email: str | None = await conn.scalar(
             sa.select(
                 users.c.email,
             ).where(users.c.id == user_id)
         )
-        return email or "Unknown"
+        return email or _UNKNOWN_USER_LEGACY_EMAIL
+
+
+async def get_users_emails_legacy(engine: AsyncEngine, *, user_ids: list[UserID | None]) -> dict[UserID | None, str]:
+    """One query over 'WHERE id IN': legacy e-mails for every requested user id,
+    with the same placeholders as get_user_email_legacy for None/unknown ids."""
+    real_ids = {user_id for user_id in user_ids if user_id is not None}
+
+    found_emails: dict[UserID, str] = {}
+    if real_ids:
+        async with pass_or_acquire_connection(engine=engine) as conn:
+            result = await conn.execute(
+                sa.select(
+                    users.c.id,
+                    users.c.email,
+                ).where(users.c.id.in_(real_ids))
+            )
+            found_emails = {UserID(row.id): str(row.email) for row in result if row.email}
+
+    return {
+        user_id: _NO_USER_LEGACY_EMAIL if user_id is None else found_emails.get(user_id, _UNKNOWN_USER_LEGACY_EMAIL)
+        for user_id in user_ids
+    }
 
 
 async def get_user_fullname(app: web.Application, *, user_id: UserID) -> FullNameDict:

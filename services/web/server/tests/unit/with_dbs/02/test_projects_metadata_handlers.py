@@ -19,6 +19,7 @@ from models_library.projects import ProjectID
 from models_library.projects_nodes_io import NodeID
 from pydantic import TypeAdapter
 from pytest_simcore.helpers.assert_checks import assert_status
+from pytest_simcore.helpers.postgres_tools import insert_and_get_row_lifespan
 from pytest_simcore.helpers.webserver_parametrizations import (
     ExpectedResponse,
     MockedStorageSubsystem,
@@ -27,6 +28,7 @@ from pytest_simcore.helpers.webserver_parametrizations import (
 from pytest_simcore.helpers.webserver_users import UserInfoDict
 from servicelib.aiohttp import status
 from settings_library.rabbit import RabbitSettings
+from simcore_postgres_database.models.projects_metadata import projects_metadata
 from simcore_postgres_database.utils_projects_metadata import (
     get as get_db_project_metadata,
 )
@@ -99,6 +101,30 @@ async def test_custom_metadata_handlers(
     url = client.app.router["get_project_metadata"].url_for(project_id=user_project["uuid"])
     response = await client.get(f"{url}")
     await assert_status(response, expected_status_code=expected.not_found)
+
+
+@pytest.mark.parametrize(
+    "custom",
+    [[], {"nested": ["not", "allowed"]}],
+    ids=["stored_custom_is_a_list", "stored_custom_has_illegal_value"],
+)
+async def test_get_project_metadata_illegal_stored_custom_returns_500(
+    client: TestClient,
+    logged_user: UserInfoDict,
+    user_project: ProjectDict,
+    sqlalchemy_async_engine: AsyncEngine,
+    custom: object,
+):
+    assert client.app
+    async with insert_and_get_row_lifespan(
+        sqlalchemy_async_engine,
+        table=projects_metadata,
+        values={"project_uuid": user_project["uuid"], "custom": custom},
+        pk_col=projects_metadata.c.project_uuid,
+    ):
+        url = client.app.router["get_project_metadata"].url_for(project_id=user_project["uuid"])
+        response = await client.get(f"{url}")
+        await assert_status(response, expected_status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @pytest.mark.parametrize(*standard_user_role_response())

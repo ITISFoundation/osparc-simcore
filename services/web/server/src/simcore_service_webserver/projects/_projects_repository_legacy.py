@@ -1017,10 +1017,20 @@ class ProjectDBAPI(BaseProjectDB):
             return convert_to_schema_names(project, user_email)
 
     async def get_tags_by_project(self, project_id: int) -> list[int]:
+        return (await self.get_tags_by_projects([project_id]))[project_id]
+
+    async def get_tags_by_projects(self, project_ids: list[int]) -> dict[int, list[int]]:
+        if not project_ids:
+            return {}
         async with self.engine.connect() as conn:
-            query = sa.select(projects_tags.c.tag_id).where(projects_tags.c.project_id == project_id)
+            query = sa.select(projects_tags.c.project_id, projects_tags.c.tag_id).where(
+                projects_tags.c.project_id.in_(set(project_ids))
+            )
             result = await conn.execute(query)
-            return [row.tag_id for row in result]
+            tags_by_project: dict[int, list[int]] = {project_id: [] for project_id in set(project_ids)}
+            for row in result:
+                tags_by_project[row.project_id].append(row.tag_id)
+            return tags_by_project
 
     #
     # Project Wallet

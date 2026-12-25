@@ -4,15 +4,18 @@
 # pylint: disable=unused-variable
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from http import HTTPStatus
 from math import ceil
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+import sqlalchemy.event as sa_event
 from _projects_list_common import assert_page_meta_and_links
+from aiohttp import web
 from aiohttp.test_utils import TestClient
 from aioresponses import aioresponses
 from models_library.api_schemas_directorv2.comp_runs import (
@@ -21,6 +24,7 @@ from models_library.api_schemas_directorv2.comp_runs import (
 from models_library.products import ProductName
 from models_library.projects import ProjectID
 from models_library.projects_state import RunningState
+from models_library.users import UserID
 from pytest_simcore.helpers.assert_checks import assert_status
 from pytest_simcore.helpers.webserver_parametrizations import (
     ExpectedResponse,
@@ -32,9 +36,12 @@ from pytest_simcore.helpers.webserver_users import NewUser, UserInfoDict
 from servicelib.aiohttp import status
 from servicelib.rabbitmq import RabbitMQRPCClient
 from settings_library.redis import RedisSettings
+from simcore_postgres_database.models.projects import projects
 from simcore_service_webserver._meta import api_version_prefix
 from simcore_service_webserver.db.models import UserRole
+from simcore_service_webserver.db.plugin import get_asyncpg_engine
 from simcore_service_webserver.projects.models import ProjectDict
+from simcore_service_webserver.users import users_service
 from simcore_service_webserver.utils import to_datetime
 from yarl import URL
 
@@ -86,7 +93,7 @@ def assert_replaced(current_project, update_data):
 
 async def _list_projects(
     client,
-    expected: HTTPStatus,
+    expected: int,
     query_parameters: dict | None = None,
     expected_error_msg: str | None = None,
     expected_error_code: str | None = None,
@@ -115,13 +122,151 @@ async def _list_projects(
     else:
         assert meta is None
         assert links is None
-    return data, meta, links
+    return cast("list[dict]", data), meta, links
 
 
-def standard_user_role() -> tuple[str, tuple[UserRole, ExpectedResponse]]:
+def standard_user_role() -> tuple[str, list[pytest.ParameterSet]]:
     all_roles = standard_role_response()
 
     return (all_roles[0], [pytest.param(*all_roles[1][2], id="standard user role")])
+
+
+@asynccontextmanager
+async def _captured_statements(app: web.Application) -> AsyncIterator[list[str]]:
+    """Spies on the SQL statements really executed by the web-server engine in the block"""
+    statements: list[str] = []
+
+    def _capture(
+        conn: object,
+        cursor: object,
+        statement: str,
+        parameters: object,
+        context: object,
+        executemany: bool,
+    ) -> None:
+        statements.append(statement)
+
+    engine = get_asyncpg_engine(app)
+    sa_event.listen(engine.sync_engine, "before_cursor_execute", _capture)
+    try:
+        yield statements
+    finally:
+        sa_event.remove(engine.sync_engine, "before_cursor_execute", _capture)
+
+
+async def _create_tag(client: TestClient, name: str) -> int:
+    response = await client.post(
+        client.app.router["create_tag"].url_for(),
+        json={"name": name, "color": "#336699"},
+    )
+    assert response.status == status.HTTP_201_CREATED, await response.text()
+    body = await response.json()
+    return body["data"]["id"]
+
+
+@pytest.mark.parametrize(*standard_user_role())
+async def test_list_projects_fetches_tags_and_owner_emails_as_batch_queries(
+    use_in_memory_redis: RedisSettings,
+    mock_dynamic_scheduler: None,
+    client: TestClient,
+    logged_user: dict[str, Any],
+    primary_group: dict[str, str],
+    expected: ExpectedResponse,
+    osparc_product_name: ProductName,
+    storage_subsystem_mock: MockedStorageSubsystem,
+    director_v2_service_mock: aioresponses,
+    project_db_cleaner: None,
+    mock_batch_get_computations_latest_states: AsyncMock,
+    tests_data_dir: Path,
+):
+    assert client.app
+
+    red_tag_id = await _create_tag(client, "red tag")
+    blue_tag_id = await _create_tag(client, "blue tag")
+
+    async with AsyncExitStack() as stack:
+        tags_by_project: dict[ProjectID, list[int]] = {}
+        for index, tag_ids_of_project in enumerate([(red_tag_id, blue_tag_id), (blue_tag_id,), []]):
+            project = await stack.enter_async_context(
+                NewProject(
+                    {"name": f"tagged-{index}"},
+                    client.app,
+                    user_id=logged_user["id"],
+                    product_name=osparc_product_name,
+                    tests_data_dir=tests_data_dir,
+                )
+            )
+            for tag_id in tag_ids_of_project:
+                response = await client.post(
+                    client.app.router["add_project_tag"].url_for(project_uuid=project["uuid"], tag_id=f"{tag_id}")
+                )
+                await assert_status(response, status.HTTP_200_OK)
+            tags_by_project[ProjectID(project["uuid"])] = list(tag_ids_of_project)
+
+        async with _captured_statements(client.app) as statements:
+            data, _, _ = await _list_projects(client, expected.ok)
+
+    # regression guard for the N+1 removal: one tags query and one owner-email
+    # query per page, whatever the page size; the statements are spied on the
+    # real engine (no mocking) and the payload correctness is asserted below
+    assert len([s for s in statements if "projects_tags" in s]) == 1
+    assert len([s for s in statements if "users.email" in s]) == 1
+
+    assert {ProjectID(p["uuid"]) for p in data} == set(tags_by_project)
+    for project in data:
+        assert sorted(tags_by_project[ProjectID(project["uuid"])]) == sorted(project["tags"])
+        assert project["prjOwner"] == logged_user["email"]
+
+
+@pytest.mark.parametrize(*standard_user_role())
+async def test_list_projects_uses_legacy_placeholder_for_missing_owner(
+    use_in_memory_redis: RedisSettings,
+    mock_dynamic_scheduler: None,
+    client: TestClient,
+    logged_user: dict[str, Any],
+    primary_group: dict[str, str],
+    expected: ExpectedResponse,
+    osparc_product_name: ProductName,
+    storage_subsystem_mock: MockedStorageSubsystem,
+    director_v2_service_mock: aioresponses,
+    project_db_cleaner: None,
+    mock_batch_get_computations_latest_states: AsyncMock,
+    tests_data_dir: Path,
+):
+    assert client.app
+
+    async with NewProject(
+        {"name": "orphaned-null-owner"},
+        client.app,
+        user_id=logged_user["id"],
+        product_name=osparc_product_name,
+        tests_data_dir=tests_data_dir,
+    ) as project_null_owner:
+        # simulate an owner-less project (prj_owner is nullable, FK to users.id)
+        engine = get_asyncpg_engine(client.app)
+        async with engine.begin() as conn:
+            await conn.execute(
+                projects.update().where(projects.c.uuid == f"{project_null_owner['uuid']}").values(prj_owner=None)
+            )
+
+        data, _, _ = await _list_projects(client, expected.ok)
+
+    emails_by_uuid = {ProjectID(p["uuid"]): p["prjOwner"] for p in data}
+    assert emails_by_uuid[ProjectID(project_null_owner["uuid"])] == "not_a_user@unknown.com"
+
+
+async def test_get_users_emails_legacy_maps_unknown_and_missing_users(
+    client: TestClient,
+    logged_user: dict[str, Any],
+):
+    assert client.app
+    real_user_id = UserID(logged_user["id"])
+
+    emails = await users_service.get_users_emails_legacy(client.app, [None, real_user_id, UserID(999_999)])
+
+    assert emails[None] == "not_a_user@unknown.com"
+    assert emails[real_user_id] == logged_user["email"]
+    assert emails[UserID(999_999)] == "Unknown"
 
 
 @pytest.mark.parametrize(
@@ -183,7 +328,7 @@ async def test_list_projects_offset_past_total_returns_empty_page(
     ):
         data, meta, _ = await _list_projects(
             client,
-            HTTPStatus(expected.ok),
+            expected.ok,
             query_parameters={"limit": 10, "offset": 1},
         )
 
@@ -229,7 +374,7 @@ async def test_list_projects_with_pagination(
             data, meta, links = await _list_projects(
                 client,
                 expected.ok,
-                query_parameters=(next_link.query if next_link else default_query_parameter),
+                query_parameters=(dict(next_link.query) if next_link else default_query_parameter),
             )
             print("...received [", meta, "]")
             assert len(data) == meta["count"]

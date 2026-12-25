@@ -58,6 +58,10 @@ class ProjectOwnerNotFoundError(BaseProjectError):
         self.project_uuid = project_uuid
 
 
+class ProjectCustomMetadataCorruptedError(BaseProjectError):
+    msg_template = "Stored custom metadata of project '{project_uuid}' is invalid"
+
+
 class ProjectProductMismatchError(BaseProjectError):
     msg_template = (
         "Claimed product '{claimed_product_name}' does not match the project's product '{project_product_name}'"
