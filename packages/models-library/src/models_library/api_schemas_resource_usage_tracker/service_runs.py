@@ -35,6 +35,10 @@ class ServiceRunGet(BaseModel):
     # Cost in credits
     credit_cost: Decimal | None
     transaction_status: CreditTransactionStatus | None
+    job_name: str | None
+    group_name: str | None
+    # the name shown for the run: the job name if it has one, else the study name
+    project_display_name: str
 
 
 class ServiceRunPage(NamedTuple):

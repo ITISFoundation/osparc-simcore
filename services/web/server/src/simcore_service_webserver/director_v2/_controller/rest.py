@@ -125,6 +125,9 @@ async def start_computation(request: web.Request) -> web.Response:  # pylint: di
     # inject the collection_id to the options
     custom_metadata = await get_project_custom_metadata_or_empty_dict(request.app, project_uuid=path_params.project_id)
     group_id_or_none = custom_metadata.get("group_id")
+    # director-v2 copies these onto every run it starts, for the Usage table. The values are not
+    # restricted to strings here, so cast them
+    job_metadata = {name: str(value) for name in ("job_name", "group_name") if (value := custom_metadata.get(name))}
 
     comp_run_collection: CompRunCollectionDBGet | None = None
     if group_id_or_none:
@@ -167,6 +170,7 @@ async def start_computation(request: web.Request) -> web.Response:  # pylint: di
         "use_on_demand_clusters": group_properties.use_on_demand_clusters,
         "wallet_info": wallet_info,
         "collection_run_id": collection_run_id,
+        **job_metadata,
         **({"encryption": encryption} if encryption is not None else {}),
     }
 

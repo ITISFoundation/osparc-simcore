@@ -48,6 +48,12 @@ class ServiceRunGet(BaseModel):  # NOTE: this is already in use so I didnt modif
     # Cost in credits
     credit_cost: Decimal | None
     transaction_status: CreditTransactionStatus | None
+    # snapshot of the names the run was started with. Only computational runs record them, so
+    # they are None for interactive services
+    job_name: str | None
+    group_name: str | None
+    # the name shown for the run: the job name if it has one, else the study name
+    project_display_name: str
 
 
 class PricingUnitGet(OutputSchema):

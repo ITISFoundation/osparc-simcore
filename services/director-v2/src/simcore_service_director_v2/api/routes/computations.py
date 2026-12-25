@@ -270,6 +270,10 @@ async def _try_start_pipeline(
         wallet_name=wallet_name,
         project_metadata=projects_metadata,
     )
+    if computation.job_name:
+        run_metadata["job_name"] = computation.job_name
+    if computation.group_name:
+        run_metadata["group_name"] = computation.group_name
     if computation.encryption:
         # PoC: the base64 root_key is persisted in plaintext in the run metadata so the scheduler can
         # re-read it at async submission time and derive per-task contexts. The vault phase replaces

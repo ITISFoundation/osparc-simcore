@@ -82,6 +82,20 @@ _MAX_WAITING_TIME_FOR_UNKNOWN_TASKS: Final[datetime.timedelta] = datetime.timede
 _PUBLICATION_CONCURRENCY_LIMIT: Final[int] = 10
 
 
+def _get_service_additional_metadata(run_metadata: RunMetadataDict) -> dict[str, str]:
+    """The names the Usage table shows for this run, stored as-is on the usage entry.
+
+    Only these two: the run metadata also holds the encryption context, the user's email and the
+    wallet, which the resource usage tracker has no use for.
+    """
+    metadata: dict[str, str] = {}
+    if job_name := run_metadata.get("job_name"):
+        metadata["job_name"] = job_name
+    if group_name := run_metadata.get("group_name"):
+        metadata["group_name"] = group_name
+    return metadata
+
+
 def _auto_schedule_callback(
     loop: asyncio.AbstractEventLoop,
     db_engine: AsyncEngine,
@@ -434,7 +448,7 @@ class BaseCompScheduler(ABC):
                     service_version=t.image.tag,
                     service_type=ServiceType.COMPUTATIONAL,
                     service_resources=create_service_resources_from_task(t),
-                    service_additional_metadata={},
+                    service_additional_metadata=_get_service_additional_metadata(run_metadata),
                 )
                 for t in tasks
             ),
