@@ -1,5 +1,6 @@
 ---
-applyTo: '**/*.js'
+description: "Use when editing JavaScript: Qooxdoo client class structure and linting, and Playwright end-to-end test layout."
+applyTo: "**/*.js"
 ---
 
 # JavaScript

@@ -1,5 +1,6 @@
 ---
-applyTo: '**/Makefile,**/*.mk'
+description: "Use when editing Makefiles or .mk files: target naming, shared recipes, help output, and CI contract targets."
+applyTo: "**/Makefile,**/*.mk"
 ---
 
 # Makefile authoring conventions
