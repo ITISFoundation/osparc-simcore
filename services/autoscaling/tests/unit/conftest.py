@@ -113,6 +113,7 @@ pytest_plugins = [
     "pytest_simcore.aws_ec2_service",
     "pytest_simcore.aws_iam_service",
     "pytest_simcore.aws_ssm_service",
+    "pytest_simcore.containers",
     "pytest_simcore.dask_scheduler",
     "pytest_simcore.docker",
     "pytest_simcore.docker_compose",
@@ -137,6 +138,7 @@ def project_slug_dir(osparc_simcore_root_dir: Path) -> Path:
 
 @pytest.fixture(scope="session")
 def installed_package_dir() -> Path:
+    assert simcore_service_autoscaling.__file__
     dirpath = Path(simcore_service_autoscaling.__file__).resolve().parent
     assert dirpath.exists()
     return dirpath
