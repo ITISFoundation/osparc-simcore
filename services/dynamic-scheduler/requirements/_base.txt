@@ -88,7 +88,6 @@ certifi==2026.10.23
     #   -c requirements/../../../requirements/constraints.txt
     #   httpcore
     #   httpx
-    #   nicegui
     #   requests
     #   sentry-sdk
 charset-normalizer==3.5.2
@@ -177,13 +176,13 @@ httpx==0.28.1
     #   -c requirements/../../../requirements/constraints.txt
     #   fastapi
     #   fastapi-cloud-cli
-    #   nicegui
 httpx2==2.18.1
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   -r requirements/../../../packages/service-library/requirements/_base.in
     #   -r requirements/_base.in
     #   fastapi
+    #   nicegui
 hyperframe==6.1.0
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
@@ -253,7 +252,7 @@ multidict==6.9.1
     #   aiohttp
     #   nicegui
     #   yarl
-nicegui==3.19.0
+nicegui==4.1.0
     # via -r requirements/_base.in
 opentelemetry-api==1.46.1
     # via
@@ -580,7 +579,6 @@ typing-extensions==4.16.0
     #   fastapi
     #   faststream
     #   grpcio
-    #   nicegui
     #   opentelemetry-api
     #   opentelemetry-exporter-otlp-proto-grpc
     #   opentelemetry-exporter-otlp-proto-http
