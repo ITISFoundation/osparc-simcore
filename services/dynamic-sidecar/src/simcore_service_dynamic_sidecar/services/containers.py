@@ -10,6 +10,7 @@ from models_library.api_schemas_dynamic_sidecar.containers import (
     ActivityInfo,
     ActivityInfoOrNone,
 )
+from models_library.utils.docker_compose import mask_compose_spec_env
 from pydantic import TypeAdapter, ValidationError
 from servicelib.container_utils import (
     ContainerExecCommandFailedError,
@@ -53,9 +54,9 @@ async def create_compose_spec(
         shared_store.container_names = compose_spec_validation.current_container_names
         shared_store.original_to_container_names = compose_spec_validation.original_to_current_container_names
 
-    _logger.info("Validated compose-spec:\n%s", f"{shared_store.compose_spec}")
+    assert shared_store.compose_spec  # nosec
 
-    assert shared_store.compose_spec
+    _logger.info("Validated compose-spec:\n%s", mask_compose_spec_env(shared_store.compose_spec))
 
 
 def _format_result(container_inspect: dict[str, Any], *, only_status: bool) -> dict[str, Any]:

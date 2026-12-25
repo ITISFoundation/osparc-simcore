@@ -1,6 +1,7 @@
 # pylint: disable=redefined-outer-name
 # pylint: disable=unused-argument
 
+import traceback
 from inspect import signature
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from pytest_mock import MockerFixture
 from pytest_simcore.helpers.monkeypatch_envs import EnvVarsDict, setenvs_from_dict
 from servicelib.docker_constants import DEFAULT_USER_SERVICES_NETWORK_NAME
 from simcore_service_dynamic_sidecar.core.validation import (
+    InvalidComposeSpecError,
     _connect_user_services_to_shared_network,
     get_and_validate_compose_spec,
     parse_compose_spec,
@@ -116,7 +118,7 @@ def incoming_compose_file(
     ],
 )
 @pytest.mark.parametrize("allow_internet_access", [True, False])
-def test_inject_backend_networking(networks: None | dict, incoming_compose_file: str, allow_internet_access: bool):
+def test_inject_backend_networking(networks: dict | None, incoming_compose_file: str, allow_internet_access: bool):
     """
     NOTE: this goes with issue [https://github.com/ITISFoundation/osparc-simcore/issues/3261]
     """
@@ -126,6 +128,33 @@ def test_inject_backend_networking(networks: None | dict, incoming_compose_file:
     assert DEFAULT_USER_SERVICES_NETWORK_NAME in parsed_compose_spec["networks"]
     assert DEFAULT_USER_SERVICES_NETWORK_NAME in parsed_compose_spec["services"]["iseg-app"]["networks"]
     assert DEFAULT_USER_SERVICES_NETWORK_NAME in parsed_compose_spec["services"]["iseg-web"]["networks"]
+
+
+@pytest.mark.parametrize(
+    "compose_file_content,canary",
+    [
+        pytest.param("- app\n- VENDOR_API_TOKEN=s3cr3t-v4lue\n", "s3cr3t-v4lue", id="non_mapping_spec"),
+        pytest.param(
+            "services:\n  app:\n    environment:\n      VENDOR_API_TOKEN: [oops\n",
+            "oops",
+            id="yaml_error_on_env_line",
+        ),
+        pytest.param("networks: {}\nversion: '3.7'\n", "", id="missing_services_key"),
+    ],
+)
+def test_parse_compose_spec_errors_never_echo_spec_values(compose_file_content: str, canary: str):
+    """The message reaches the log store through the unhandled-exception traceback,
+    so it must not carry substituted env values from the spec.
+    """
+    with pytest.raises(InvalidComposeSpecError) as raises_info:
+        parse_compose_spec(compose_file_content)
+
+    message = f"{raises_info.value}"
+    rendered_traceback = "".join(traceback.format_exception(raises_info.value))
+    if canary:
+        assert canary not in message
+        assert canary not in rendered_traceback
+    assert "Provided yaml is not valid!" in message
 
 
 @pytest.fixture
