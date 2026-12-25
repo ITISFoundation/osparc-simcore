@@ -44,17 +44,16 @@ _logger = logging.getLogger(__name__)
 async def _get_pending_pre_registration(
     engine: AsyncEngine, *, email: LowerCaseEmailStr, product_name: ProductName
 ) -> dict[str, Any]:
-    pre_registrations, _ = await _accounts_repository.list_user_pre_registrations(
+    pre_registration = await _accounts_repository.get_pre_registration_by_email_in_product(
         engine,
-        filter_by_pre_email=email,
-        filter_by_product_name=product_name,
-        filter_by_account_request_status=AccountRequestStatus.PENDING,
+        email=email,
+        product_name=product_name,
+        account_request_status=AccountRequestStatus.PENDING,
     )
-    if not pre_registrations:
+    if pre_registration is None:
         raise PendingPreRegistrationNotFoundError(email=email, product_name=product_name)
 
-    # There should be only one registration matching these criteria
-    return pre_registrations[0]
+    return pre_registration
 
 
 #

@@ -385,7 +385,7 @@ class _InvitationDetails(InputSchema):
 
 
 class UserAccountApprove(InputSchema):
-    email: EmailStr
+    email: LowerCaseEmailStr
     bcc_emails: list[EmailStr] | None = None
     invitation_url: HttpUrl | None = None
     extra_credits_in_usd: Annotated[
@@ -402,7 +402,7 @@ class UserAccountApprove(InputSchema):
 
 
 class UserAccountPreviewApproval(InputSchema):
-    email: EmailStr
+    email: LowerCaseEmailStr
     invitation: _InvitationDetails
 
 
@@ -417,7 +417,7 @@ class UserAccountPreviewApprovalGet(OutputSchema):
 
 
 class UserAccountReject(InputSchema):
-    email: EmailStr
+    email: LowerCaseEmailStr
     bcc_emails: list[EmailStr] | None = None
     message_content: MessageContent | None = None
 
@@ -428,7 +428,7 @@ class UserAccountMoveProduct(InputSchema):
 
 
 class UserAccountPreviewRejection(InputSchema):
-    email: EmailStr
+    email: LowerCaseEmailStr
 
 
 class UserAccountPreviewRejectionGet(OutputSchema):
