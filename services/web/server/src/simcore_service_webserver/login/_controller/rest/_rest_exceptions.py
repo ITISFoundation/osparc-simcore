@@ -32,6 +32,9 @@ from ...constants import (
     MSG_WRONG_PASSWORD_MERGED_ACCOUNTS,
 )
 from ...errors import (
+    InvalidInvitationCodeError,
+    InvitationCodeUnreadableError,
+    InvitationNotIssuedForThisProductError,
     LoginThrottledError,
     LoginThrottleUnavailableError,
     SendingVerificationEmailError,
@@ -49,6 +52,29 @@ _TO_HTTP_ERROR_MAP: ExceptionToHttpErrorMap = {
             "An account for the email {email} was already submitted. "
             "If you haven't received any updates, please contact support.",
             _version=2,
+        ),
+    ),
+    InvalidInvitationCodeError: HttpErrorInfo(
+        status.HTTP_403_FORBIDDEN,
+        user_message(
+            "Invalid invitation code. Your invitation was already used or might have expired. "
+            "Please contact our support team to request a new invitation.",
+            _version=1,
+        ),
+    ),
+    InvitationCodeUnreadableError: HttpErrorInfo(
+        status.HTTP_403_FORBIDDEN,
+        user_message(
+            "Invalid invitation code. This invitation code could not be read. "
+            "Please contact our support team to request a new invitation.",
+            _version=1,
+        ),
+    ),
+    InvitationNotIssuedForThisProductError: HttpErrorInfo(
+        status.HTTP_403_FORBIDDEN,
+        user_message(
+            "Invalid invitation code. This invitation was not issued for this product, please contact our support.",
+            _version=1,
         ),
     ),
     LoginThrottleUnavailableError: HttpErrorInfo(

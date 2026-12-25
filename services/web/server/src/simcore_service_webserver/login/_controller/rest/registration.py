@@ -114,8 +114,8 @@ async def _consume_invitation(
 
     Returns None when the product disables invitations; two kinds of codes are
     accepted: encrypted ones issued by the `invitation` service, and the
-    deprecated codes written by hand into the db confirmation table (these do
-    not understand products).
+    deprecated codes written by hand into the db confirmation table (only the
+    ones carrying a product understand products).
 
     raises web.HTTPBadRequest, web.HTTPForbidden
     """
@@ -218,9 +218,6 @@ async def register(request: web.Request):
         )
 
     assert user is not None  # nosec
-    assert (  # nosec
-        product.name == invitation.product if invitation and invitation.product else True
-    )
 
     # an existing account is enrolled here, after the password check and before
     # the second factor below: the session, and with it any use of the product's
