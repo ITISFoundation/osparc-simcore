@@ -61,42 +61,47 @@ qx.Class.define("osparc.notification.RibbonNotifications", {
      * @param {osparc.notification.RibbonNotification} notification
      */
     __createNotificationUI: function(notification) {
+      const isAnnouncement = notification.getType() === "announcement";
       const notificationLayout = new qx.ui.container.Composite(new qx.ui.layout.HBox(5, "center")).set({
-        backgroundColor: notification.getType() === "announcement" ? "strong-main" : "warning-yellow",
+        backgroundColor: isAnnouncement ? "strong-main" : "warning-yellow",
         allowGrowX: true
       });
 
-      const notificationAtom = new qx.ui.basic.Atom().set({
-        label: notification.getFullText(),
-        icon: notification.getType() === "announcement" ? null : "@FontAwesomeSolid/exclamation-triangle/14",
-        padding: notification.getType() === "announcement" ? 6 : 2,
-        height: notification.getType() === "announcement" ? 30 : 20,
-        center: true,
-        gap: 10
-      });
-      notificationAtom.getChildControl("label").set({
-        textColor: notification.getType() === "announcement" ? "white" : "black",
+      if (!isAnnouncement) {
+        const icon = new qx.ui.basic.Image("@FontAwesomeSolid/exclamation-triangle/14").set({
+          textColor: "black",
+          alignY: "middle",
+          allowGrowY: false,
+          marginLeft: 6
+        });
+        notificationLayout.add(icon);
+      }
+
+      const label = new qx.ui.basic.Label(notification.getFullText(isAnnouncement)).set({
+        textColor: isAnnouncement ? "white" : "black",
         font: "text-14",
         rich: true,
         wrap: true,
-        selectable: true
+        breakWithinWords: true,
+        selectable: true,
+        textAlign: "center",
+        padding: 6,
+        minWidth: 0
       });
-      notificationAtom.getChildControl("icon").set({
-        textColor: "black"
-      });
-      notificationLayout.add(notificationAtom);
+      notificationLayout.add(label, { flex: 1 });
 
       if (notification.getClosable()) {
         const closeButton = new qx.ui.form.Button(null, "@FontAwesomeSolid/times/12").set({
           backgroundColor: "transparent",
-          textColor: notification.getType() === "announcement" ? "white" : "black",
-          alignY: "middle"
+          textColor: isAnnouncement ? "white" : "black",
+          alignY: "middle",
+          allowGrowY: false
         });
         closeButton.addListener("tap", () => this.removeNotification(notification), this);
         notificationLayout.add(closeButton);
       }
 
-      if (notification.getType() === "announcement") {
+      if (isAnnouncement) {
         const dontShowButton = new qx.ui.form.Button(this.tr("Don't show again")).set({
           appearance: "strong-button",
           alignY: "middle",

@@ -60,7 +60,9 @@ qx.Class.define("osparc.auth.ui.LoginView", {
           this.remove(this.__loginAnnouncements);
         }
         this.__loginAnnouncements = announcementUIFactory.createLoginAnnouncements();
-        this.addAt(this.__loginAnnouncements, 0);
+        // Due to the disclaimer, TIP's scroll areas share space from their minimum up to their content height.
+        const layout = osparc.product.Utils.isTIPProduct() ? { flex: 1, height: "0%" } : { flex: 1 };
+        this.addAt(this.__loginAnnouncements, 0, layout);
       };
       if (announcementUIFactory.hasLoginAnnouncement()) {
         addAnnouncements();
@@ -162,7 +164,11 @@ qx.Class.define("osparc.auth.ui.LoginView", {
         const disclaimer = osparc.announcement.AnnouncementUIFactory.createLoginAnnouncement(this.tr("Disclaimer"), text);
         disclaimer.getChildren()[0].setFont("text-14"); // title
         disclaimer.getChildren()[1].setFont("text-12"); // description
-        this.add(disclaimer);
+        const disclaimerScroll = new qx.ui.container.Scroll(disclaimer).set({
+          width: osparc.auth.core.BaseAuthPage.FORM_WIDTH-5,
+          allowGrowY: false
+        });
+        this.add(disclaimerScroll, { flex: 1, height: "0%" });
 
         const poweredByLayout = new qx.ui.container.Composite(new qx.ui.layout.VBox()).set({
           alignX: "center",

@@ -27,6 +27,8 @@ qx.Class.define("osparc.auth.LoginPageSplit", {
 
     const loginPage = this.__loginPage = new osparc.auth.LoginWithDecorators();
     loginPage.addListener("done", e => this.fireDataEvent("done", e.getData()));
+    this.__scrollContainer = new qx.ui.container.Scroll();
+    this.__scrollContainer.add(loginPage);
 
     this.__rebuildLayout();
 
@@ -55,6 +57,7 @@ qx.Class.define("osparc.auth.LoginPageSplit", {
 
   members: {
     __loginPage: null,
+    __scrollContainer: null,
 
     _getBackgroundImage: function() {
       throw new Error("Abstract method called!");
@@ -73,8 +76,7 @@ qx.Class.define("osparc.auth.LoginPageSplit", {
       this._removeAll();
 
       const loginPage = this.__loginPage;
-      const container = new qx.ui.container.Scroll();
-      container.add(loginPage);
+      const container = this.__scrollContainer;
       const spacers = [
         loginPage.getChildControl("top-spacer"),
         loginPage.getChildControl("bottom-spacer"),
