@@ -27,7 +27,7 @@ spec:
     spec:
       containers:
         - name: adminer
-          image: adminer:6.3.2
+          image: adminer:6.3.4
           env:
             - name: ADMINER_DEFAULT_SERVER
               value: postgres
