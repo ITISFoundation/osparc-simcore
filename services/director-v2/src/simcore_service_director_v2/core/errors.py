@@ -142,10 +142,6 @@ class ComputationalBackendNotConnectedError(ComputationalSchedulerError):
     msg_template = "The dask computational backend is not connected"
 
 
-class ComputationalBackendNoS3AccessError(ComputationalSchedulerError):
-    msg_template = "The S3 backend is not ready, please try again later"
-
-
 class ComputationalBackendTaskNotFoundError(ComputationalSchedulerError):
     msg_template = "The dask computational backend does not know about the task '{job_id}'"
 

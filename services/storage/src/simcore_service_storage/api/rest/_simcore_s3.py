@@ -1,22 +1,17 @@
 import logging
 from typing import Annotated, cast
 
-from common_library.serialization import model_dump_with_secrets
 from fastapi import APIRouter, Depends, Request
-from models_library.api_schemas_storage.simcore_s3_schemas import S3SettingsGet
 from models_library.api_schemas_storage.storage_schemas import (
     FileMetaDataGet,
 )
 from models_library.generics import Envelope
-from settings_library.s3 import S3Settings
 
 from ...dsm import get_dsm_provider
 from ...models import (
     FileMetaData,
     SearchFilesQueryParams,
-    StorageQueryParamsBase,
 )
-from ...modules import sts
 from ...simcore_s3_dsm import SimcoreS3DataManager
 
 _logger = logging.getLogger(__name__)
@@ -26,24 +21,6 @@ router = APIRouter(
         "simcore-s3",
     ],
 )
-
-
-@router.post("/simcore-s3:access", response_model=Envelope[S3SettingsGet])
-async def get_or_create_temporary_s3_access(
-    query_params: Annotated[StorageQueryParamsBase, Depends()],
-    request: Request,
-):
-    # NOTE: the name of the method is not accurate, these are not temporary at all
-    # it returns the credentials of the s3 backend!
-    s3_settings: S3Settings = await sts.get_or_create_temporary_token_for_user(request.app, query_params.user_id)
-
-    # Manually construct the response dict with secrets exposed as plain strings
-    response_data = model_dump_with_secrets(
-        s3_settings,
-        show_secrets=True,
-    )
-    settings_get = S3SettingsGet(**response_data)
-    return Envelope[S3SettingsGet](data=settings_get, error=None)
 
 
 @router.post(

@@ -3471,9 +3471,7 @@ def with_real_dask_cluster_url(
 
 
 @pytest.fixture
-def with_mocked_node_ports_and_storage(
-    mock_env: EnvVarsDict, mocker: MockerFixture, mocked_storage_service_api: Any
-) -> None:
+def with_mocked_node_ports(mock_env: EnvVarsDict, mocker: MockerFixture) -> None:
     # file-transfer machinery is out of scope here: only dask job submission/idempotency is under test
     mocker.patch(
         "simcore_service_director_v2.modules.dask_client.dask_utils.create_node_ports",
@@ -3520,7 +3518,7 @@ async def test_start_tasks_retry_after_db_write_failure_does_not_duplicate_dask_
     with_disabled_scheduler_publisher: mock.Mock,
     with_real_dask_cluster_url: None,
     with_long_running_dask_tasks: None,
-    with_mocked_node_ports_and_storage: None,
+    with_mocked_node_ports: None,
     initialized_app: FastAPI,
     with_disabled_distributed_scheduling: None,
     scheduler_api: BaseCompScheduler,
