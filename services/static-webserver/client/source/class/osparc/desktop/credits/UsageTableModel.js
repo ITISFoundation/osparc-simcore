@@ -25,6 +25,7 @@ qx.Class.define("osparc.desktop.credits.UsageTableModel", {
     this.setSortColumnIndexWithoutSortingData(usageCols.START.column);
     this.setSortAscendingWithoutSortingData(false)
     this.setColumnSortable(usageCols.DURATION.column, false);
+    this.setColumnSortable(usageCols.TAGS.column, false);
   },
 
   properties: {
@@ -61,7 +62,7 @@ qx.Class.define("osparc.desktop.credits.UsageTableModel", {
       5: "service_run_status",
       6: "credit_cost",
       7: "user_email",
-      8: "projects_tags",
+      // 8: "project_tags", backend not implemented yet
     }
   },
 
