@@ -4,26 +4,47 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-test("Usage table disables tag sorting and preserves user sorting when initialized", () => {
+const SORT_ICONS = {
+  "table-ascending": "arrow-up.svg",
+  "table-descending": "arrow-down.svg",
+  "table-sortable": "swap-vert.svg",
+};
+
+function createHarness() {
   const definitions = {};
   const context = vm.createContext({
     qx: {
       Class: { define: (name, definition) => { definitions[name] = definition; } },
       locale: { Manager: { tr: value => value } },
-      ui: { table: { Table: class {}, model: { Remote: class {} } } },
+      ui: {
+        table: {
+          Table: class {},
+          headerrenderer: { Default: class { updateHeaderCell() {} } },
+          model: { Remote: class {} },
+        },
+      },
     },
     osparc: {
       desktop: { credits: {} },
       product: { Utils: { getStudyAlias: () => "Study" } },
+      theme: { common: { Image: { URLS: SORT_ICONS } } },
+      ui: { table: { headerrenderer: {} } },
     },
   });
-  for (const file of ["UsageTable.js", "UsageTableModel.js"]) {
-    const source = path.join(__dirname, "../source/class/osparc/desktop/credits", file);
+  const sources = [
+    "desktop/credits/UsageTable.js",
+    "desktop/credits/UsageTableModel.js",
+    "ui/table/headerrenderer/SortableHeader.js",
+  ];
+  for (const file of sources) {
+    const source = path.join(__dirname, "../source/class/osparc", file);
     vm.runInContext(fs.readFileSync(source, "utf8"), context);
   }
+
   const table = definitions["osparc.desktop.credits.UsageTable"];
   const modelDefinition = definitions["osparc.desktop.credits.UsageTableModel"];
   context.osparc.desktop.credits.UsageTable = table.statics;
+
   const model = {
     ...modelDefinition.members,
     base() {},
@@ -38,10 +59,62 @@ test("Usage table disables tag sorting and preserves user sorting when initializ
   };
   modelDefinition.construct.call(model, null);
 
+  const rendererDefinition = definitions["osparc.ui.table.headerrenderer.SortableHeader"];
+  const renderer = { ...rendererDefinition.members, base() {} };
+
+  return { model, renderer };
+}
+
+test("Usage table disables tag sorting and preserves user sorting when initialized", () => {
+  const { model } = createHarness();
+
   assert.equal(model.sortable[model.ids.indexOf("tags")], false);
   assert.notEqual(model.sortable[model.ids.indexOf("user")], false);
   assert.equal(model.sortable[model.ids.indexOf("duration")], false);
   model.sortByColumn(model.ids.indexOf("user"), true);
   assert.equal(model.orderBy.field, "user_email");
   assert.equal(model.orderBy.direction, "asc");
+});
+
+function renderHeaderCell({ model, renderer }, columnId, { sorted = false, ascending = true } = {}) {
+  const col = model.ids.indexOf(columnId);
+  const cellWidget = {
+    icon: "stale",
+    setSortIcon(source) { this.icon = source; },
+    resetSortIcon() { this.icon = undefined; },
+    addState() {},
+    removeState() {},
+  };
+  const cellInfo = {
+    col,
+    sorted,
+    sortedAscending: ascending,
+    table: {
+      getTableModel: () => ({
+        isColumnSortable: index => model.sortable[index] !== false,
+      }),
+    },
+  };
+  renderer.updateHeaderCell(cellInfo, cellWidget);
+  return cellWidget.icon;
+}
+
+test("Usage table header shows the active sort arrow when a sortable column is sorted", () => {
+  const harness = createHarness();
+
+  assert.equal(renderHeaderCell(harness, "user", { sorted: true }), SORT_ICONS["table-ascending"]);
+  assert.equal(renderHeaderCell(harness, "user", { sorted: true, ascending: false }), SORT_ICONS["table-descending"]);
+});
+
+test("Usage table header shows a neutral icon when a sortable column is not sorted", () => {
+  const harness = createHarness();
+
+  assert.equal(renderHeaderCell(harness, "project"), SORT_ICONS["table-sortable"]);
+});
+
+test("Usage table header shows no icon when the column is not sortable", () => {
+  const harness = createHarness();
+
+  assert.equal(renderHeaderCell(harness, "tags"), undefined);
+  assert.equal(renderHeaderCell(harness, "duration"), undefined);
 });

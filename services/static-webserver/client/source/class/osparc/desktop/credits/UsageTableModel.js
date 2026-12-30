@@ -62,7 +62,7 @@ qx.Class.define("osparc.desktop.credits.UsageTableModel", {
       5: "service_run_status",
       6: "credit_cost",
       7: "user_email",
-      // 8: "project_tags", backend not implemented yet
+      // 8: (not used) SORTING BY TAGS, backend does not support it yet
     }
   },
 
