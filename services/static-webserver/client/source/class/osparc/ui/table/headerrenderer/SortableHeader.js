@@ -7,7 +7,8 @@
 
 /**
  * Header cells of sortable columns show an arrow while holding the current
- * sort order and a neutral icon while hovered. Unsortable columns show none.
+ * sort order and a neutral icon while hovered. Unsortable columns show no
+ * icon and no pointer cursor.
  */
 qx.Class.define("osparc.ui.table.headerrenderer.SortableHeader", {
   extend: qx.ui.table.headerrenderer.Default,
@@ -37,29 +38,38 @@ qx.Class.define("osparc.ui.table.headerrenderer.SortableHeader", {
         return;
       }
       let info = this.__cells.get(cellWidget);
-      if (!info) {
-        info = { hoverBound: false };
+      if (info === undefined) {
+        info = { hovered: false };
         this.__cells.set(cellWidget, info);
+        cellWidget.addListener("pointerover", () => {
+          info.hovered = true;
+          this.__updateSortIcon(cellWidget);
+        }, this);
+        cellWidget.addListener("pointerout", () => {
+          info.hovered = false;
+          this.__updateSortIcon(cellWidget);
+        }, this);
       }
       info.sortable = tableModel.isColumnSortable(cellInfo.col);
       info.sorted = cellInfo.sorted;
       info.sortedAscending = cellInfo.sortedAscending;
-      if (!info.hoverBound) {
-        info.hoverBound = true;
-        cellWidget.addListener("pointerover", () => this.__updateSortIcon(cellWidget, true), this);
-        cellWidget.addListener("pointerout", () => this.__updateSortIcon(cellWidget, false), this);
+      // the themed cursor advertises sorting, so drop it where clicking does nothing
+      if (info.sortable) {
+        cellWidget.resetCursor();
+      } else {
+        cellWidget.setCursor("default");
       }
-      this.__updateSortIcon(cellWidget, false);
+      this.__updateSortIcon(cellWidget);
     },
 
-    __updateSortIcon(cellWidget, hovered) {
+    __updateSortIcon(cellWidget) {
       const info = this.__cells.get(cellWidget);
       const URLS = osparc.theme.common.Image.URLS;
       if (!info.sortable) {
         cellWidget.resetSortIcon();
       } else if (info.sorted) {
         cellWidget.setSortIcon(URLS[info.sortedAscending ? "table-ascending" : "table-descending"]);
-      } else if (hovered) {
+      } else if (info.hovered) {
         cellWidget.setSortIcon(URLS["table-sortable"]);
       } else {
         cellWidget.resetSortIcon();

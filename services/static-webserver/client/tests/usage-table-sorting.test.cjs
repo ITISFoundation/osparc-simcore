@@ -88,18 +88,29 @@ test("Usage table disables tag sorting and preserves user sorting when initializ
   assert.equal(model.orderBy.direction, "asc");
 });
 
-function renderHeaderCell({ model, renderer }, columnId, { sorted = false, ascending = true } = {}) {
+function createHeaderCellWidget() {
   const listeners = {};
-  const cellWidget = {
+  return {
+    // "themed" stands for the value the appearance provides once the user value is removed
     icon: "stale",
+    cursor: "themed",
     setSortIcon(source) { this.icon = source; },
     resetSortIcon() { this.icon = undefined; },
+    setCursor(value) { this.cursor = value; },
+    resetCursor() { this.cursor = "themed"; },
     addListener(type, callback) { listeners[type] = callback; },
     hover() { listeners.pointerover(); },
     unhover() { listeners.pointerout(); },
     addState() {},
     removeState() {},
   };
+}
+
+// the table caches and reuses header cell widgets, so re-rendering passes the same widget
+function renderHeaderCell({ model, renderer }, columnId, { sorted = false, ascending = true } = {}, cellWidget) {
+  if (cellWidget === undefined) {
+    cellWidget = createHeaderCellWidget();
+  }
   const cellInfo = {
     col: model.ids.indexOf(columnId),
     sorted,
@@ -162,8 +173,37 @@ test("Usage table header keeps the arrow when a newly sorted column is re-render
 
   // re-render the same cached widget after sorting happened elsewhere
   cell.hover();
-  const sortedCell = renderHeaderCell(harness, "user", { sorted: true, ascending: false });
-  assert.equal(sortedCell.icon, SORT_ICONS["table-descending"]);
-  sortedCell.unhover();
-  assert.equal(sortedCell.icon, SORT_ICONS["table-descending"]);
+  renderHeaderCell(harness, "user", { sorted: true, ascending: false }, cell);
+  assert.equal(cell.icon, SORT_ICONS["table-descending"]);
+  cell.unhover();
+  assert.equal(cell.icon, SORT_ICONS["table-descending"]);
+});
+
+test("Usage table header keeps the neutral icon when a hovered column is re-rendered", () => {
+  const harness = createHarness();
+  const cell = renderHeaderCell(harness, "project");
+
+  cell.hover();
+  renderHeaderCell(harness, "project", {}, cell);
+  assert.equal(cell.icon, SORT_ICONS["table-sortable"]);
+  cell.unhover();
+  assert.equal(cell.icon, undefined);
+});
+
+test("Usage table header drops the pointer cursor on unsortable columns", () => {
+  const harness = createHarness();
+
+  const project = renderHeaderCell(harness, "project");
+  const user = renderHeaderCell(harness, "user");
+  assert.equal(project.cursor, "themed");
+  assert.equal(user.cursor, "themed");
+
+  const tags = renderHeaderCell(harness, "tags");
+  const duration = renderHeaderCell(harness, "duration");
+  assert.equal(tags.cursor, "default");
+  assert.equal(duration.cursor, "default");
+
+  // a widget reused for a sortable column must get the themed cursor back
+  renderHeaderCell(harness, "project", {}, tags);
+  assert.equal(tags.cursor, "themed");
 });
