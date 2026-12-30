@@ -12,6 +12,17 @@
 qx.Class.define("osparc.ui.table.headerrenderer.SortableHeader", {
   extend: qx.ui.table.headerrenderer.Default,
 
+  statics: {
+    /**
+     * Makes Qooxdoo create this renderer (instead of its own default) for
+     * every table column that does not set a header renderer explicitly.
+     * Call once at startup, before any table is built.
+     */
+    registerAsDefault: function() {
+      qx.ui.table.columnmodel.Basic.DEFAULT_HEADER_RENDERER = osparc.ui.table.headerrenderer.SortableHeader;
+    }
+  },
+
   members: {
     // overridden
     updateHeaderCell(cellInfo, cellWidget) {

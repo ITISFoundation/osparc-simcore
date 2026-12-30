@@ -19,6 +19,7 @@ function createHarness() {
       ui: {
         table: {
           Table: class {},
+          columnmodel: { Basic: {} },
           headerrenderer: { Default: class { updateHeaderCell() {} } },
           model: { Remote: class {} },
         },
@@ -60,10 +61,20 @@ function createHarness() {
   modelDefinition.construct.call(model, null);
 
   const rendererDefinition = definitions["osparc.ui.table.headerrenderer.SortableHeader"];
+  // qx.Class.define registers the class in its namespace; mimic that so the
+  // class can refer to itself by name
+  context.osparc.ui.table.headerrenderer.SortableHeader = rendererDefinition;
   const renderer = { ...rendererDefinition.members, base() {} };
 
-  return { model, renderer };
+  return { context, model, renderer, rendererDefinition };
 }
+
+test("SortableHeader replaces the framework default header renderer when registered as default", () => {
+  const { context, rendererDefinition } = createHarness();
+
+  rendererDefinition.statics.registerAsDefault();
+  assert.equal(context.qx.ui.table.columnmodel.Basic.DEFAULT_HEADER_RENDERER, rendererDefinition);
+});
 
 test("Usage table disables tag sorting and preserves user sorting when initialized", () => {
   const { model } = createHarness();

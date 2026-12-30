@@ -32,9 +32,6 @@ qx.Class.define("osparc.desktop.credits.UsageTable", {
 
     columnModel.setDataCellRenderer(this.self().COLS.COST.column, new qx.ui.table.cellrenderer.Number());
 
-    const headerRenderer = new osparc.ui.table.headerrenderer.SortableHeader()
-    Object.values(this.self().COLS).forEach(col => columnModel.setHeaderCellRenderer(col.column, headerRenderer));
-
     if (!osparc.store.StaticInfo.isBillableProduct()) {
       columnModel.setColumnVisible(this.self().COLS.COST.column, false);
       columnModel.setColumnVisible(this.self().COLS.USER.column, false);
