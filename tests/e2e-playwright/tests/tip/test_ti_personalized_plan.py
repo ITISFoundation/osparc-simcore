@@ -108,14 +108,14 @@ def _open_project_from_dashboard(page: Page, start_project_uuid: str) -> None:
 
 
 @retry(
-    stop=stop_after_attempt(10),
+    stop=stop_after_attempt(15),
     wait=wait_fixed(60),
     reraise=True,
 )
 def _wait_for_personalization_complete(start_button: Locator, outputs_button: Locator) -> None:
     icon_class = start_button.locator("i").first.evaluate("el => el.className")
     outputs_text = outputs_button.inner_text()
-    if "fa-check" not in icon_class or "Outputs (6)" not in outputs_text:
+    if "fa-check" not in icon_class or "Outputs (9)" not in outputs_text:
         msg = f"Personalization still running: {icon_class=}, {outputs_text=}"
         raise ValueError(msg)
 
@@ -174,6 +174,15 @@ def _wait_for_export_simulation_results(export_button: Locator) -> None:
 
 def _run_simulations(simulator_iframe: FrameLocator, page: Page) -> None:
     with log_context(logging.INFO, "Setup simulation"):
+        electrode_selection = simulator_iframe.get_by_text("Electrode Selection", exact=True)
+        electrode_selection.click(timeout=_SIMULATOR_SETUP_APPEARANCE_TIME)
+
+        select_none_button = simulator_iframe.get_by_role("button", name="Select None")
+        select_none_button.click(timeout=_SIMULATOR_SETUP_APPEARANCE_TIME)
+        for electrode in ["AF 3", "AF 4", "AF 7", "AF 8"]:
+            electrode_button = simulator_iframe.get_by_role("button", name=electrode)
+            electrode_button.click(timeout=_SIMULATOR_SETUP_APPEARANCE_TIME)
+
         setup_button = simulator_iframe.get_by_role("button", name="Setup")
         setup_button.click(timeout=_SIMULATOR_SETUP_APPEARANCE_TIME)
 
@@ -421,8 +430,8 @@ def test_personalized_classic_ti_plan(
     # 6. Exposure Analysis (sim4life-postpro)
     expected_number_of_steps = 6
     step_buttons = page.locator("[osparc-test-id^='AppMode_StepBtn_']")
-    assert step_buttons.count() == expected_number_of_steps, (
-        f"Expected {expected_number_of_steps} step buttons, found {step_buttons.count()}"
+    expect(step_buttons, f"Expected {expected_number_of_steps} step buttons").to_have_count(
+        expected_number_of_steps, timeout=20 * SECOND
     )
     assert len(workbench) >= expected_number_of_steps, (
         f"Expected at least {expected_number_of_steps} nodes in the workbench"
