@@ -104,7 +104,7 @@ qx.Class.define("osparc.auth.LoginWithDecorators", {
           control = new qx.ui.container.Stack().set({
             allowGrowX: false,
             alignX: "center",
-            minHeight: 165,
+            dynamic: true,
           });
           this._add(control, {
             flex: 1

@@ -114,8 +114,12 @@ qx.Class.define("osparc.announcement.AnnouncementUIFactory", {
       this.__announcements.forEach(announcement => {
         if (this.self().isValid(announcement, "login")) {
           const loginAnnouncement = this.self().createLoginAnnouncement(announcement.getTitle(), announcement.getDescription())
-          loginAnnouncement.setWidth(osparc.auth.core.BaseAuthPage.FORM_WIDTH-5); // show 1-2 pixel of the nearby announcement
-          loginAnnouncements.push(loginAnnouncement);
+          loginAnnouncement.getChildren().forEach(label => label.setBreakWithinWords(true));
+          const scroll = new qx.ui.container.Scroll(loginAnnouncement).set({
+            width: osparc.auth.core.BaseAuthPage.FORM_WIDTH-5,
+            allowGrowY: false
+          });
+          loginAnnouncements.push(scroll);
         }
       });
       if (loginAnnouncements.length === 1) {
@@ -123,14 +127,30 @@ qx.Class.define("osparc.announcement.AnnouncementUIFactory", {
       }
       const slideBar = new osparc.widget.SlideBar().set({
         allowGrowX: true,
+        allowGrowY: false,
       });
+      slideBar.getLayout().setSpacing(0);
+      slideBar.getChildControl("scrollpane").setMaxWidth(osparc.auth.core.BaseAuthPage.FORM_WIDTH);
       slideBar.getChildControl("button-backward").set({
         backgroundColor: "transparent"
       });
       slideBar.getChildControl("button-forward").set({
         backgroundColor: "transparent"
       });
-      loginAnnouncements.forEach(loginAnnouncement => slideBar.add(loginAnnouncement));
+      const buttonWidth = slideBar.getButtonsWidth();
+      loginAnnouncements.forEach((loginAnnouncement, index) => {
+        const paddingLeft = index > 0 ? buttonWidth : 0;
+        const paddingRight = index < loginAnnouncements.length - 1 ? buttonWidth : 0;
+        const slide = new qx.ui.container.Composite(new qx.ui.layout.Grow()).set({
+          width: osparc.auth.core.BaseAuthPage.FORM_WIDTH,
+          paddingLeft,
+          paddingRight,
+          allowGrowY: false
+        });
+        loginAnnouncement.setWidth(osparc.auth.core.BaseAuthPage.FORM_WIDTH - paddingLeft - paddingRight);
+        slide.add(loginAnnouncement);
+        slideBar.add(slide);
+      });
       return slideBar;
     },
 
