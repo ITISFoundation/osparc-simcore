@@ -196,6 +196,14 @@ products = sa.Table(
         "When set to None, this feature is disabled.",
     ),
     sa.Column(
+        "statuspage_page_id",
+        sa.String,
+        unique=False,
+        nullable=True,
+        doc="Statuspage page ID (from https://manage.statuspage.io/) used to fetch this product's"
+        " scheduled maintenance. When set to None, this feature is disabled.",
+    ),
+    sa.Column(
         "vendor",
         JSONB,
         nullable=True,

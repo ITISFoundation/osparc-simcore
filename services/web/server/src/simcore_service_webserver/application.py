@@ -58,6 +58,7 @@ from .security.plugin import setup_security
 from .session.plugin import setup_session
 from .socketio.plugin import setup_socketio
 from .statics.plugin import setup_statics
+from .statuspage.plugin import setup_statuspage
 from .storage.plugin import setup_storage
 from .studies_dispatcher.plugin import setup_studies_dispatcher
 from .tags.plugin import setup_tags
@@ -185,6 +186,7 @@ def create_application(tracing_config: TracingConfig) -> web.Application:  # noq
     setup_tags(app)
 
     setup_announcements(app)
+    setup_statuspage(app)
     setup_studies_dispatcher(app)
     setup_exporter(app)
     setup_realtime_collaboration(app)

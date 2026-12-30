@@ -9,10 +9,16 @@ from .basic_types import HostNamePortStr, PortInt
 
 
 class RedisDatabase(IntEnum):
+    """Physical database index in a Redis server, shared by every service talking to
+    the same one. Never renumber an existing entry: during a rollout, old and new
+    replicas would then read different data out of the same server.
+    """
+
     RESOURCES = 0
     LOCKS = 1
     VALIDATION_CODES = 2
-    SCHEDULED_MAINTENANCE = 3
+    # 3 was SCHEDULED_MAINTENANCE, retired when announcements moved to Atlassian
+    # Statuspage. Left unused so the indices below it keep their meaning.
     USER_NOTIFICATIONS = 4
     ANNOUNCEMENTS = 5
     LONG_RUNNING_TASKS = 6

@@ -129,12 +129,7 @@ body:
         - [ ] Draft [release changelog](https://github.com/ITISFoundation/osparc-simcore/releases)
         - [ ] Update [release notes](https://github.com/ITISFoundation/osparc-issues/blob/master/scripts/run_after_hotfix_to_prod.py)
         - [ ] Announce maintenance ( ** ANNOUNCE AT LEAST 24 HOURS BEFORE ** )
-        - redis add an entry in db `scheduled_maintenance` with key `maintenance` ``{"start": "2023-03-06T13:00:00.000Z", "end": "2023-03-06T15:00:00.000Z", "reason": "Release <vX.X.0>"}``. Note the time is in UTC, please adjust accordingly
-            - [ ] sim4life.io
-            - [ ] osparc.speag.com
-            - [ ] osparc.io
-            - [ ] tip.science
-        - status page (https://manage.statuspage.io/)
+        - status page: scheduled maintenance (https://manage.statuspage.io/). The web-server derives the in-app banner and the automatic logout from it
             - [ ] sim4life.io
             - [ ] s4l-lite.io
             - [ ] osparc.io
@@ -150,7 +145,6 @@ body:
       value: |
         - [ ] Maintenance page up (https://git.speag.com/oSparc/osparc-ops-deployment-configuration/-/pipeline_schedules)
         - [ ] Check hanging sidecars. Helper command to run in director-v2 CLI `simcore-service-director-v2 close-and-save-service <uuid>`
-        - [ ] Remove redis key
         - [ ] Check deployed
           - [ ] sim4life.io
           - [ ] osparc.speag.com

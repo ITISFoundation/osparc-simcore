@@ -51,6 +51,7 @@ from .rest.settings import RestSettings
 from .scicrunch.settings import SciCrunchSettings
 from .session.settings import SessionSettings
 from .statics.settings import FrontEndAppSettings, StaticWebserverModuleSettings
+from .statuspage.settings import StatuspageSettings
 from .storage.settings import StorageSettings
 from .studies_dispatcher.settings import StudiesDispatcherSettings
 from .trash.settings import TrashSettings
@@ -371,6 +372,14 @@ class ApplicationSettings(BaseApplicationSettings, MixinLoggingSettings):
         StaticWebserverModuleSettings | None,
         Field(
             description="static-webserver service plugin",
+            json_schema_extra={"auto_default_from_env": True},
+        ),
+    ]
+
+    WEBSERVER_STATUSPAGE: Annotated[
+        StatuspageSettings | None,
+        Field(
+            description="scheduled maintenance from Atlassian Statuspage",
             json_schema_extra={"auto_default_from_env": True},
         ),
     ]

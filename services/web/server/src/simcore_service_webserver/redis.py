@@ -49,7 +49,6 @@ async def setup_redis_client(app: web.Application):
                 RedisDatabase.RESOURCES,
                 RedisDatabase.LOCKS,
                 RedisDatabase.VALIDATION_CODES,
-                RedisDatabase.SCHEDULED_MAINTENANCE,
                 RedisDatabase.USER_NOTIFICATIONS,
                 RedisDatabase.ANNOUNCEMENTS,
                 RedisDatabase.DOCUMENTS,
@@ -104,11 +103,6 @@ def get_redis_validation_code_client(app: web.Application) -> aioredis.Redis:
 
 def get_redis_login_throttle_client(app: web.Application) -> aioredis.Redis:
     redis_client: aioredis.Redis = _get_redis_client_sdk(app, RedisDatabase.LOGIN_THROTTLE).redis
-    return redis_client
-
-
-def get_redis_scheduled_maintenance_client(app: web.Application) -> aioredis.Redis:
-    redis_client: aioredis.Redis = _get_redis_client_sdk(app, RedisDatabase.SCHEDULED_MAINTENANCE).redis
     return redis_client
 
 
