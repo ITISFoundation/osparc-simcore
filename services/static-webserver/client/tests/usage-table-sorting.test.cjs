@@ -65,6 +65,7 @@ function createHarness() {
   // class can refer to itself by name
   context.osparc.ui.table.headerrenderer.SortableHeader = rendererDefinition;
   const renderer = { ...rendererDefinition.members, base() {} };
+  rendererDefinition.construct.call(renderer);
 
   return { context, model, renderer, rendererDefinition };
 }
@@ -88,16 +89,19 @@ test("Usage table disables tag sorting and preserves user sorting when initializ
 });
 
 function renderHeaderCell({ model, renderer }, columnId, { sorted = false, ascending = true } = {}) {
-  const col = model.ids.indexOf(columnId);
+  const listeners = {};
   const cellWidget = {
     icon: "stale",
     setSortIcon(source) { this.icon = source; },
     resetSortIcon() { this.icon = undefined; },
+    addListener(type, callback) { listeners[type] = callback; },
+    hover() { listeners.pointerover(); },
+    unhover() { listeners.pointerout(); },
     addState() {},
     removeState() {},
   };
   const cellInfo = {
-    col,
+    col: model.ids.indexOf(columnId),
     sorted,
     sortedAscending: ascending,
     table: {
@@ -107,25 +111,59 @@ function renderHeaderCell({ model, renderer }, columnId, { sorted = false, ascen
     },
   };
   renderer.updateHeaderCell(cellInfo, cellWidget);
-  return cellWidget.icon;
+  return cellWidget;
 }
 
-test("Usage table header shows the active sort arrow when a sortable column is sorted", () => {
+test("Usage table header shows no neutral icon when a sortable column is not hovered", () => {
   const harness = createHarness();
 
-  assert.equal(renderHeaderCell(harness, "user", { sorted: true }), SORT_ICONS["table-ascending"]);
-  assert.equal(renderHeaderCell(harness, "user", { sorted: true, ascending: false }), SORT_ICONS["table-descending"]);
+  assert.equal(renderHeaderCell(harness, "project").icon, undefined);
 });
 
-test("Usage table header shows a neutral icon when a sortable column is not sorted", () => {
+test("Usage table header shows a neutral icon when a sortable column is hovered", () => {
   const harness = createHarness();
+  const cell = renderHeaderCell(harness, "project");
 
-  assert.equal(renderHeaderCell(harness, "project"), SORT_ICONS["table-sortable"]);
+  cell.hover();
+  assert.equal(cell.icon, SORT_ICONS["table-sortable"]);
+  cell.unhover();
+  assert.equal(cell.icon, undefined);
 });
 
-test("Usage table header shows no icon when the column is not sortable", () => {
+test("Usage table header keeps the active sort arrow when a sorted column is hovered", () => {
   const harness = createHarness();
 
-  assert.equal(renderHeaderCell(harness, "tags"), undefined);
-  assert.equal(renderHeaderCell(harness, "duration"), undefined);
+  const ascending = renderHeaderCell(harness, "user", { sorted: true });
+  assert.equal(ascending.icon, SORT_ICONS["table-ascending"]);
+  ascending.hover();
+  assert.equal(ascending.icon, SORT_ICONS["table-ascending"]);
+
+  const descending = renderHeaderCell(harness, "user", { sorted: true, ascending: false });
+  assert.equal(descending.icon, SORT_ICONS["table-descending"]);
+  descending.hover();
+  assert.equal(descending.icon, SORT_ICONS["table-descending"]);
+});
+
+test("Usage table header shows no icon when an unsortable column is hovered", () => {
+  const harness = createHarness();
+
+  const tags = renderHeaderCell(harness, "tags");
+  const duration = renderHeaderCell(harness, "duration");
+  tags.hover();
+  duration.hover();
+  assert.equal(tags.icon, undefined);
+  assert.equal(duration.icon, undefined);
+});
+
+test("Usage table header keeps the arrow when a newly sorted column is re-rendered", () => {
+  const harness = createHarness();
+  const cell = renderHeaderCell(harness, "user");
+  assert.equal(cell.icon, undefined);
+
+  // re-render the same cached widget after sorting happened elsewhere
+  cell.hover();
+  const sortedCell = renderHeaderCell(harness, "user", { sorted: true, ascending: false });
+  assert.equal(sortedCell.icon, SORT_ICONS["table-descending"]);
+  sortedCell.unhover();
+  assert.equal(sortedCell.icon, SORT_ICONS["table-descending"]);
 });
