@@ -20,7 +20,7 @@
 
 services:
   adminer:
-    image: adminer:6.3.2
+    image: adminer:6.3.4
     init: true
     environment:
       ADMINER_DEFAULT_SERVER: postgres
