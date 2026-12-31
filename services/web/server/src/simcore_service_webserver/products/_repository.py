@@ -45,6 +45,7 @@ _PRODUCTS_COLUMNS = [
     products.c.support_email,
     products.c.product_owners_email,
     products.c.twilio_messaging_sid,
+    products.c.statuspage_page_id,
     products.c.vendor,
     products.c.issues,
     products.c.manuals,

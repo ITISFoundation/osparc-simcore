@@ -103,6 +103,7 @@ env:
   WEBSERVER_SCICRUNCH: {{ requiredEnv "WEBSERVER_SCICRUNCH" | quote }}
   WEBSERVER_SOCKETIO: {{ requiredEnv "WEBSERVER_SOCKETIO" | quote }}
   WEBSERVER_STATICWEB: {{ requiredEnv "WEBSERVER_STATICWEB" | quote }}
+  WEBSERVER_STATUSPAGE: {{ requiredEnv "WEBSERVER_STATUSPAGE" | quote }}
   WEBSERVER_STUDIES_DISPATCHER: {{ requiredEnv "WEBSERVER_STUDIES_DISPATCHER" | quote }}
   WEBSERVER_TAGS: {{ requiredEnv "WEBSERVER_TAGS" | quote }}
   WEBSERVER_TRACING: {{ requiredEnv "WEBSERVER_TRACING" | quote }}
@@ -111,6 +112,7 @@ env:
 secretEnv:
   SCICRUNCH_API_KEY: {{ requiredEnv "SCICRUNCH_API_KEY" | quote }}
   SESSION_SECRET_KEY: {{ requiredEnv "WEBSERVER_SESSION_SECRET_KEY" | quote }}
+  STATUSPAGE_API_TOKEN: {{ requiredEnv "STATUSPAGE_API_TOKEN" | quote }}
   TWILIO_AUTH_TOKEN: {{ requiredEnv "TWILIO_AUTH_TOKEN" | quote }}
 
 # the image's HEALTHCHECK probes /v0/health

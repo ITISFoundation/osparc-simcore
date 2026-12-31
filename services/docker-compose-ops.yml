@@ -132,7 +132,6 @@ services:
         resources:${REDIS_HOST}:${REDIS_PORT}:0:${REDIS_PASSWORD},
         locks:${REDIS_HOST}:${REDIS_PORT}:1:${REDIS_PASSWORD},
         validation_codes:${REDIS_HOST}:${REDIS_PORT}:2:${REDIS_PASSWORD},
-        scheduled_maintenance:${REDIS_HOST}:${REDIS_PORT}:3:${REDIS_PASSWORD},
         user_notifications:${REDIS_HOST}:${REDIS_PORT}:4:${REDIS_PASSWORD},
         announcements:${REDIS_HOST}:${REDIS_PORT}:5:${REDIS_PASSWORD},
         long_running_tasks:${REDIS_HOST}:${REDIS_PORT}:6:${REDIS_PASSWORD},

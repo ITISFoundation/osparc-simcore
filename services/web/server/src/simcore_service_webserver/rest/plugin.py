@@ -20,6 +20,7 @@ from ..application_setup import ModuleCategory, app_setup_func
 from ..locale import locale_middleware
 from ..security.plugin import setup_security
 from . import _handlers
+from ._handlers import _MAINTENANCE_CACHE_APPKEY, _MAINTENANCE_FETCH_LOCKS_APPKEY
 from ._utils import get_openapi_specs_path
 from .healthcheck import HEALTHCHECK_APPKEY, HealthCheck
 from .settings import RestSettings, get_plugin_settings
@@ -42,6 +43,10 @@ def setup_rest(app: web.Application):
 
     app[HEALTHCHECK_APPKEY] = HealthCheck(app)
     _logger.debug("Setup %s", f"{app[HEALTHCHECK_APPKEY]=}")
+
+    # scheduled maintenance fetched from Statuspage, cached per page id
+    app[_MAINTENANCE_CACHE_APPKEY] = {}
+    app[_MAINTENANCE_FETCH_LOCKS_APPKEY] = {}
 
     # basic routes
     app.add_routes(_handlers.routes)

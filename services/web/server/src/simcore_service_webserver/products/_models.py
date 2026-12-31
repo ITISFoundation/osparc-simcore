@@ -121,6 +121,11 @@ class Product(BaseModel):
         Field(min_length=34, max_length=34, description="Identifier for SMS"),
     ] = None
 
+    statuspage_page_id: Annotated[
+        str | None,
+        Field(description="Statuspage page ID to fetch this product's scheduled maintenance from"),
+    ] = None
+
     vendor: Annotated[
         Vendor | None,
         Field(
