@@ -270,7 +270,7 @@ tenacity==9.2.1
     # via -r requirements/_base.in
 toolz==1.2.0
     # via -r requirements/_base.in
-tqdm==4.70.1
+tqdm==4.70.2
     # via -r requirements/_base.in
 truststore==0.10.5
     # via
