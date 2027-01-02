@@ -98,7 +98,7 @@ tenacity==9.2.1
     # via -r requirements/_test.in
 typing-extensions==4.16.0
     # via anyio
-urllib3==2.8.0
+urllib3==2.8.1
     # via
     #   -c requirements/../../../requirements/constraints.txt
     #   docker

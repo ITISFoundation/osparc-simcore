@@ -342,7 +342,7 @@ typing-inspection==0.4.5
     # via
     #   -c requirements/_base.txt
     #   pydantic
-urllib3==2.8.0
+urllib3==2.8.1
     # via
     #   -c requirements/../../../requirements/constraints.txt
     #   -c requirements/_base.txt

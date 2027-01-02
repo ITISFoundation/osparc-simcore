@@ -634,7 +634,7 @@ tzdata==2025.3
     #   arrow
 tzlocal==5.2
     # via dateparser
-urllib3==2.8.0
+urllib3==2.8.1
     # via
     #   -c requirements/../../../packages/service-library/requirements/_base.txt
     #   -c requirements/../../../requirements/constraints.txt

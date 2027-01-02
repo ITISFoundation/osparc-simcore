@@ -77,7 +77,7 @@ types-jsonschema==4.26.0.20261006
     # via -r requirements/_test.in
 types-pyyaml==6.0.12.20261113
     # via -r requirements/_test.in
-urllib3==2.8.0
+urllib3==2.8.1
     # via
     #   -c requirements/../../../requirements/constraints.txt
     #   -c requirements/_base.txt
