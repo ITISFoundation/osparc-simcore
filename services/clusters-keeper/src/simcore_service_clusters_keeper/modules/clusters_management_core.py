@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import logging
 from collections.abc import Iterable
 from typing import Final
@@ -55,11 +55,11 @@ def _log_instance(instance: EC2InstanceData) -> str:
     )
 
 
-def _get_instance_last_heartbeat(instance: EC2InstanceData) -> datetime.datetime | None:
+def _get_instance_last_heartbeat(instance: EC2InstanceData) -> dt.datetime | None:
     if last_heartbeat := instance.tags.get(
         HEARTBEAT_TAG_KEY,
     ):
-        last_heartbeat_time: datetime.datetime = arrow.get(last_heartbeat).datetime
+        last_heartbeat_time: dt.datetime = arrow.get(last_heartbeat).datetime
         return last_heartbeat_time
 
     return None
@@ -264,7 +264,14 @@ async def _handle_broken_clusters(app: FastAPI, broken_instances: set[EC2Instanc
 @traced
 async def check_clusters(app: FastAPI) -> None:
     primary_instances = await get_all_clusters(app)
-    connected = {i for i in primary_instances if await ping_scheduler(get_scheduler_url(i), get_scheduler_auth(app))}
+    reachable_instances = {i for i in primary_instances if i.has_private_dns_name}
+    if not_reachable := primary_instances - reachable_instances:
+        _logger.debug(
+            "%d instance(s) are not reachable yet: %s",
+            len(not_reachable),
+            [_log_instance(i) for i in not_reachable],
+        )
+    connected = {i for i in reachable_instances if await ping_scheduler(get_scheduler_url(i), get_scheduler_auth(app))}
     disconnected = primary_instances - connected
 
     busy_instances = await _heartbeat_connected_clusters(app, connected)

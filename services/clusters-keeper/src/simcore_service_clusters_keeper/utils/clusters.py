@@ -18,11 +18,11 @@ from models_library.api_schemas_clusters_keeper.clusters import (
 from models_library.clusters import ClusterAuthentication, TLSAuthentication
 from models_library.users import UserID
 from models_library.wallets import WalletID
+from pydantic import AnyUrl
 from types_aiobotocore_ec2.literals import InstanceStateNameType
 
 from .._meta import PACKAGE_DATA_FOLDER
 from ..core.settings import ApplicationSettings
-from .dask import get_scheduler_url
 
 _DOCKER_COMPOSE_FILE_NAME: Final[str] = "docker-compose.yml"
 _PROMETHEUS_FILE_NAME: Final[str] = "prometheus.yml"
@@ -216,12 +216,13 @@ def create_cluster_from_ec2_instance(
     user_id: UserID,
     wallet_id: WalletID | None,
     *,
+    endpoint: AnyUrl | None,
     dask_scheduler_ready: bool,
     cluster_auth: ClusterAuthentication,
     max_cluster_start_time: datetime.timedelta,
 ) -> OnDemandCluster:
     return OnDemandCluster(
-        endpoint=get_scheduler_url(instance),
+        endpoint=endpoint,
         authentication=cluster_auth,
         state=_convert_ec2_state_to_cluster_state(instance.state),
         user_id=user_id,

@@ -4,8 +4,9 @@
 # pylint: disable=unused-variable
 # pylint: disable=too-many-arguments
 
-import datetime
+import datetime as dt
 import json
+import logging
 import secrets
 from collections.abc import Callable
 from pathlib import Path
@@ -99,6 +100,28 @@ async def test_associate_ec2_instances_with_nodes_with_invalid_dns(
     assert non_associated_instances
 
 
+async def test_associate_ec2_instances_with_nodes_without_dns_name_yet(
+    fake_ec2_instance_data: Callable[..., EC2InstanceData],
+    node: Callable[..., DockerNode],
+    caplog: pytest.LogCaptureFixture,
+):
+    """AWS assigns the private DNS name some time after launching an instance, which is an
+    expected state and not a fault
+    """
+    nodes = [node() for _ in range(10)]
+    ec2_instances = [fake_ec2_instance_data(aws_private_dns=None) for _ in range(10)]
+
+    with caplog.at_level(logging.INFO):
+        (
+            associated_instances,
+            non_associated_instances,
+        ) = associate_ec2_instances_with_nodes(nodes, ec2_instances)
+
+    assert not associated_instances
+    assert len(non_associated_instances) == len(ec2_instances)
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
 async def test_associate_ec2_instances_with_corresponding_nodes(
     fake_ec2_instance_data: Callable[..., EC2InstanceData],
     node: Callable[..., DockerNode],
@@ -120,9 +143,12 @@ async def test_associate_ec2_instances_with_corresponding_nodes(
     assert len(associated_instances) == len(ec2_instances)
     assert len(associated_instances) == len(nodes)
     for associated_instance in associated_instances:
+        dns_name = associated_instance.ec2_instance.aws_private_dns
+        assert dns_name is not None
         assert associated_instance.node.description
-        assert associated_instance.node.description.hostname
-        assert associated_instance.node.description.hostname in associated_instance.ec2_instance.aws_private_dns
+        hostname = associated_instance.node.description.hostname
+        assert hostname is not None
+        assert hostname in dns_name
 
 
 @pytest.fixture
@@ -445,19 +471,19 @@ def test_sort_drained_nodes_inactivity_timeout(
         selected_ec2_instance_type_with_inactivity_timeout
     ]
     ec2_config.hot_buffer_count = 2
-    ec2_config.hot_buffer_max_inactivity_time = datetime.timedelta(seconds=5)
+    ec2_config.hot_buffer_max_inactivity_time = dt.timedelta(seconds=5)
 
     old_node = create_fake_node()
     assert old_node.spec
     assert old_node.spec.labels is not None
     old_node.spec.labels[_OSPARC_SERVICES_READY_DATETIME_LABEL_KEY] = (
-        datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=10)
+        dt.datetime.now(dt.UTC) - dt.timedelta(seconds=10)
     ).isoformat()
 
     fresh_node = create_fake_node()
     assert fresh_node.spec
     assert fresh_node.spec.labels is not None
-    fresh_node.spec.labels[_OSPARC_SERVICES_READY_DATETIME_LABEL_KEY] = datetime.datetime.now(datetime.UTC).isoformat()
+    fresh_node.spec.labels[_OSPARC_SERVICES_READY_DATETIME_LABEL_KEY] = dt.datetime.now(dt.UTC).isoformat()
 
     drained_nodes = [
         create_associated_instance(

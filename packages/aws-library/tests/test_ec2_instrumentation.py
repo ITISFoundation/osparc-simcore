@@ -61,7 +61,7 @@ def test_update_gauge_sets_old_entries_to_0(
         label_extractor=lambda instance: (f"{instance.type}",),
     )
 
-    ec2_instance_type_1 = fake_ec2_instance_data()
+    ec2_instance_type_1 = fake_ec2_instance_data(type="g4dn.xlarge")
 
     # Update the gauge with some values
     tracked_gauge.update_from_instances([ec2_instance_type_1])
@@ -77,7 +77,7 @@ def test_update_gauge_sets_old_entries_to_0(
     )
 
     # ensure we show an explicit 0 so that prometheus correctly updates
-    ec2_instance_type_2 = fake_ec2_instance_data()
+    ec2_instance_type_2 = fake_ec2_instance_data(type="m5n.xlarge")
     assert ec2_instance_type_1.type != ec2_instance_type_2.type
     tracked_gauge.update_from_instances([ec2_instance_type_2])
     _assert_metrics(
@@ -157,7 +157,8 @@ async def test_instrument_ec2_client_skips_missing_methods(
     fake_client = cast(SimcoreEC2API, _PartialEC2Client())
     ec2_client = instrument_ec2_client(fake_client, metrics)
 
-    await ec2_client.launch_instances()
+    # the partial client is not a SimcoreEC2API and its AsyncMock ignores the launch arguments
+    await ec2_client.launch_instances()  # pyright: ignore[reportCallIssue]
     _assert_metrics(
         metrics.launched_instances,
         expected_num_samples=2,

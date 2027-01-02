@@ -1,10 +1,11 @@
 from textwrap import dedent
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from types_aiobotocore_ec2 import EC2Client
 from types_aiobotocore_ec2.type_defs import (
     InstanceTypeDef,
     SubnetTypeDef,
+    TagTypeDef,
 )
 
 from ._errors import EC2TooManyInstancesError
@@ -53,13 +54,23 @@ Content-Type: text/x-shellscript-per-boot; charset="us-ascii"
     )
 
 
+def _to_ec2_tags(tags: list[TagTypeDef]) -> EC2Tags:
+    """Collect the AWS tags that have both a key and a value"""
+    tags_map: EC2Tags = {}
+    for tag in tags:
+        key = tag.get("Key")
+        value = tag.get("Value")
+        if key is not None and value is not None:
+            tags_map[key] = value
+    return tags_map
+
+
 async def ec2_instance_data_from_aws_instance(
-    ec2_client: "SimcoreEC2API",
+    ec2_client: SimcoreEC2API,
     instance: InstanceTypeDef,
 ) -> EC2InstanceData:
     assert "LaunchTime" in instance  # nosec
     assert "InstanceId" in instance  # nosec
-    assert "PrivateDnsName" in instance  # nosec
     assert "InstanceType" in instance  # nosec
     assert "State" in instance  # nosec
     assert "Name" in instance["State"]  # nosec
@@ -69,17 +80,17 @@ async def ec2_instance_data_from_aws_instance(
     return EC2InstanceData(
         launch_time=instance["LaunchTime"],
         id=instance["InstanceId"],
-        aws_private_dns=instance["PrivateDnsName"],
+        aws_private_dns=instance.get("PrivateDnsName"),
         aws_public_ip=instance.get("PublicIpAddress", None),
         type=instance["InstanceType"],
         state=instance["State"]["Name"],
         resources=ec2_instance_types[0].resources,
-        tags=cast(EC2Tags, {tag["Key"]: tag["Value"] for tag in instance["Tags"]}),
+        tags=_to_ec2_tags(instance["Tags"]),
     )
 
 
 async def check_max_number_of_instances_not_exceeded(
-    ec2_client: "SimcoreEC2API",
+    ec2_client: SimcoreEC2API,
     instance_config: EC2InstanceConfig,
     *,
     required_number_instances: int,
