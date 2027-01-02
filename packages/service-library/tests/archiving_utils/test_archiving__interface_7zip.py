@@ -1,18 +1,25 @@
 # pylint: disable=redefined-outer-name
 # pylint: disable=unused-argument
 
+import asyncio
+import contextlib
 import json
+import time
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Final
 
 import pytest
 from helpers import print_tree
 from pydantic import NonNegativeInt
+from servicelib.archiving_utils import _interface_7zip
 from servicelib.archiving_utils._interface_7zip import (
     _7ZipProgressParser,
     _extract_file_names_from_archive,
     archive_dir,
     unarchive_dir,
 )
+from servicelib.archiving_utils._utils import iter_files_to_compress
 
 
 @pytest.fixture
@@ -131,3 +138,52 @@ async def test_archive_unarchive_with_names_with_spaces(tmp_path: Path, compress
     await archive_dir(to_archive_path, archive_path, compress=compress)
     await unarchive_dir(archive_path, extracted_to_path)
     _assert_same_folder_content(to_archive_path, extracted_to_path)
+
+
+_SCAN_BLOCK_S: Final[float] = 0.5
+_TICK_INTERVAL_S: Final[float] = 0.01
+_MAX_TICK_GAP_S: Final[float] = _SCAN_BLOCK_S / 2
+
+
+async def test_archive_dir_size_scan_does_not_block_the_event_loop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Regression: the folder size scan runs in a worker thread so a slow scan
+    of a large folder cannot stall other coroutines on the event loop."""
+    source_dir = tmp_path / "source_dir"
+    source_dir.mkdir()
+    for i in range(3):
+        (source_dir / f"f{i}.txt").write_text("x" * 10)
+    archive_path = tmp_path / "archive"
+
+    def _slow_iter_files_to_compress(dir_path: Path) -> Iterator[Path]:
+        # simulate the filesystem scan of a large folder
+        time.sleep(_SCAN_BLOCK_S)
+        return iter_files_to_compress(dir_path)
+
+    monkeypatch.setattr(_interface_7zip, "iter_files_to_compress", _slow_iter_files_to_compress)
+
+    tick_gaps: list[float] = []
+
+    async def _heartbeat() -> None:
+        loop = asyncio.get_running_loop()
+        last_tick = loop.time()
+        while True:
+            await asyncio.sleep(_TICK_INTERVAL_S)
+            now = loop.time()
+            tick_gaps.append(now - last_tick)
+            last_tick = now
+
+    heartbeat_task = asyncio.create_task(_heartbeat())
+    # let the heartbeat tick once before archive_dir, whose size scan runs before
+    # its first await point
+    await asyncio.sleep(5 * _TICK_INTERVAL_S)
+    try:
+        await archive_dir(source_dir, archive_path, compress=False)
+    finally:
+        heartbeat_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await heartbeat_task
+
+    assert archive_path.exists()
+    assert tick_gaps
+    # a loop blocked by the scan reports a gap of at least the simulated scan time
+    assert max(tick_gaps) < _MAX_TICK_GAP_S

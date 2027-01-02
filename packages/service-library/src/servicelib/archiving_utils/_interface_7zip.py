@@ -184,6 +184,10 @@ async def _run_cli_command(
     return command_output
 
 
+def _folder_size_bytes(dir_to_scan: Path) -> NonNegativeInt:
+    return sum(file.stat().st_size for file in iter_files_to_compress(dir_to_scan))
+
+
 async def archive_dir(
     dir_to_compress: Path,
     destination: Path,
@@ -209,7 +213,7 @@ async def archive_dir(
     )
     command = f"{_7ZIP_EXECUTABLE} {options} {shlex.quote(f'{destination}')} {shlex.quote(f'{dir_to_compress}')}/*"
 
-    folder_size_bytes = sum(file.stat().st_size for file in iter_files_to_compress(dir_to_compress))
+    folder_size_bytes = await asyncio.to_thread(_folder_size_bytes, dir_to_compress)
 
     async with AsyncExitStack() as exit_stack:
         sub_progress = await exit_stack.enter_async_context(
