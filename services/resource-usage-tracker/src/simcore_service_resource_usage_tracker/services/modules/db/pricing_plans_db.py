@@ -1,6 +1,8 @@
 import logging
+from typing import Annotated
 
 import sqlalchemy as sa
+from annotated_types import doc
 from models_library.products import ProductName
 from models_library.resource_tracker import (
     PricingPlanCreate,
@@ -33,7 +35,7 @@ from sqlalchemy.exc import IntegrityError as SqlAlchemyIntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ....exceptions.errors import (
-    PricingPlanAndPricingUnitCombinationDoesNotExistsDBError,
+    PricingPlanAndUnitCombinationNotFoundError,
     PricingPlanDoesNotExistsDBError,
     PricingPlanNotCreatedDBError,
     PricingPlanToServiceNotCreatedDBError,
@@ -459,7 +461,13 @@ async def get_valid_pricing_unit(
     product_name: ProductName,
     pricing_plan_id: PricingPlanId,
     pricing_unit_id: PricingUnitId,
+    exclude_inactive_plans: Annotated[bool, doc("ignore units whose pricing plan is deactivated")],
 ) -> PricingUnitsDB:
+    """Pricing unit with its current cost.
+
+    Raises PricingPlanAndUnitCombinationNotFoundError if the product has no such unit,
+    or if it belongs to a deactivated pricing plan and `exclude_inactive_plans` is set.
+    """
     async with transaction_context(engine, connection) as conn:
         query = (
             _pricing_units_select_stmt()
@@ -491,11 +499,13 @@ async def get_valid_pricing_unit(
                 & (resource_tracker_pricing_plans.c.product_name == product_name)
             )
         )
+        if exclude_inactive_plans:
+            query = query.where(resource_tracker_pricing_plans.c.is_active.is_(True))
         result = await conn.execute(query)
 
     row = result.first()
     if row is None:
-        raise PricingPlanAndPricingUnitCombinationDoesNotExistsDBError(
+        raise PricingPlanAndUnitCombinationNotFoundError(
             pricing_plan_id=pricing_plan_id,
             pricing_unit_id=pricing_unit_id,
             product_name=product_name,

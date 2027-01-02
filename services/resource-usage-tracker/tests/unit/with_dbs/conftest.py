@@ -3,8 +3,9 @@
 # pylint: disable=unused-argument
 # pylint: disable=unused-variable
 
-from collections.abc import AsyncIterable, Awaitable, Callable
+from collections.abc import AsyncIterable, Awaitable, Callable, Iterator
 from datetime import UTC, datetime
+from decimal import Decimal
 from random import choice
 from typing import Any
 
@@ -19,7 +20,13 @@ from models_library.rabbitmq_messages import (
     RabbitResourceTrackingMessageType,
     RabbitResourceTrackingStartedMessage,
 )
-from models_library.resource_tracker import CreditTransactionStatus
+from models_library.resource_tracker import (
+    CreditTransactionStatus,
+    PricingPlanClassification,
+    PricingPlanId,
+    PricingUnitId,
+    UnitExtraInfoTier,
+)
 from pydantic import TypeAdapter
 from pytest_simcore.helpers.monkeypatch_envs import setenvs_from_dict
 from pytest_simcore.helpers.typing_env import EnvVarsDict
@@ -29,6 +36,15 @@ from settings_library.rabbit import RabbitSettings
 from simcore_postgres_database.models.resource_tracker_credit_transactions import (
     CreditTransactionClassification,
     resource_tracker_credit_transactions,
+)
+from simcore_postgres_database.models.resource_tracker_pricing_plans import (
+    resource_tracker_pricing_plans,
+)
+from simcore_postgres_database.models.resource_tracker_pricing_unit_costs import (
+    resource_tracker_pricing_unit_costs,
+)
+from simcore_postgres_database.models.resource_tracker_pricing_units import (
+    resource_tracker_pricing_units,
 )
 from simcore_postgres_database.models.resource_tracker_service_runs import (
     resource_tracker_service_runs,
@@ -143,7 +159,9 @@ def random_resource_tracker_credit_transactions(
             "user_id": faker.pyint(),
             "user_email": faker.email(),
             "osparc_credits": -abs(faker.pyfloat()),
-            "transaction_status": choice([member.value for member in CreditTransactionStatus]),
+            "transaction_status": choice(  # noqa: S311
+                [member.value for member in CreditTransactionStatus]
+            ),
             "transaction_classification": CreditTransactionClassification.DEDUCT_SERVICE_RUN.value,
             "service_run_id": faker.uuid4(),
             "payment_transaction_id": faker.uuid4(),
@@ -281,3 +299,119 @@ async def rpc_client(
     rabbitmq_rpc_client: Callable[[str], Awaitable[RabbitMQRPCClient]],
 ) -> RabbitMQRPCClient:
     return await rabbitmq_rpc_client("client")
+
+
+# Explicit ids: postgres_db is module scoped and the other fixtures in these modules
+# insert without ids and then reference the ids they got, so consuming sequence values
+# here would break them
+_ACTIVE_PRICING_PLAN_ID = 500
+_ACTIVE_PRICING_UNIT_ID = 500
+_DEACTIVATED_PRICING_PLAN_ID = 501
+_DEACTIVATED_PRICING_UNIT_ID = 501
+
+
+def _insert_pricing_plan_with_unit(
+    con: sa.Connection,
+    *,
+    pricing_plan_id: int,
+    pricing_unit_id: int,
+    is_active: bool,
+    cost_per_unit: Decimal,
+) -> None:
+    _pricing_plan_key = f"plan-{pricing_plan_id}"
+    _unit_name = "UNIT"
+    con.execute(
+        resource_tracker_pricing_plans.insert().values(
+            pricing_plan_id=pricing_plan_id,
+            product_name="osparc",
+            display_name="Plan under test",
+            description="",
+            classification=PricingPlanClassification.TIER.value,
+            is_active=is_active,
+            pricing_plan_key=_pricing_plan_key,
+        )
+    )
+    con.execute(
+        resource_tracker_pricing_units.insert().values(
+            pricing_unit_id=pricing_unit_id,
+            pricing_plan_id=pricing_plan_id,
+            unit_name=_unit_name,
+            unit_extra_info=UnitExtraInfoTier.model_config["json_schema_extra"]["examples"][0],
+            default=True,
+            specific_info={},
+            created=datetime.now(tz=UTC),
+            modified=datetime.now(tz=UTC),
+        )
+    )
+    con.execute(
+        resource_tracker_pricing_unit_costs.insert().values(
+            pricing_plan_id=pricing_plan_id,
+            pricing_plan_key=_pricing_plan_key,
+            pricing_unit_id=pricing_unit_id,
+            pricing_unit_name=_unit_name,
+            cost_per_unit=cost_per_unit,
+            valid_from=datetime.now(tz=UTC),
+            valid_to=None,
+            created=datetime.now(tz=UTC),
+            comment="",
+            modified=datetime.now(tz=UTC),
+        )
+    )
+
+
+def _delete_pricing_plan_with_unit(con: sa.Connection, *, pricing_plan_id: int) -> None:
+    con.execute(
+        sa.delete(resource_tracker_pricing_unit_costs).where(
+            resource_tracker_pricing_unit_costs.c.pricing_plan_id == pricing_plan_id
+        )
+    )
+    # units and plans cascade
+    con.execute(
+        sa.delete(resource_tracker_pricing_plans).where(
+            resource_tracker_pricing_plans.c.pricing_plan_id == pricing_plan_id
+        )
+    )
+
+
+@pytest.fixture
+def active_pricing_plan_with_unit(
+    postgres_db: sa.engine.Engine,
+) -> Iterator[tuple[PricingPlanId, PricingUnitId]]:
+    """Pricing plan with ``is_active=True``, one pricing unit and its current cost"""
+    with postgres_db.connect() as con:
+        _insert_pricing_plan_with_unit(
+            con,
+            pricing_plan_id=_ACTIVE_PRICING_PLAN_ID,
+            pricing_unit_id=_ACTIVE_PRICING_UNIT_ID,
+            is_active=True,
+            cost_per_unit=Decimal(5),
+        )
+
+        yield (
+            PricingPlanId(_ACTIVE_PRICING_PLAN_ID),
+            PricingUnitId(_ACTIVE_PRICING_UNIT_ID),
+        )
+
+        _delete_pricing_plan_with_unit(con, pricing_plan_id=_ACTIVE_PRICING_PLAN_ID)
+
+
+@pytest.fixture
+def deactivated_pricing_plan_with_unit(
+    postgres_db: sa.engine.Engine,
+) -> Iterator[tuple[PricingPlanId, PricingUnitId]]:
+    """Pricing plan with ``is_active=False``, one pricing unit and its current cost"""
+    with postgres_db.connect() as con:
+        _insert_pricing_plan_with_unit(
+            con,
+            pricing_plan_id=_DEACTIVATED_PRICING_PLAN_ID,
+            pricing_unit_id=_DEACTIVATED_PRICING_UNIT_ID,
+            is_active=False,
+            cost_per_unit=Decimal(7),
+        )
+
+        yield (
+            PricingPlanId(_DEACTIVATED_PRICING_PLAN_ID),
+            PricingUnitId(_DEACTIVATED_PRICING_UNIT_ID),
+        )
+
+        _delete_pricing_plan_with_unit(con, pricing_plan_id=_DEACTIVATED_PRICING_PLAN_ID)
