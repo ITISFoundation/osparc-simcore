@@ -62,7 +62,7 @@ async def outputs_manager(
     )
     await outputs_manager.start()
 
-    outputs_manager.set_all_ports_for_upload = Mock()
+    outputs_manager.force_safety_sweep = Mock()
 
     yield outputs_manager
     await outputs_manager.shutdown()
@@ -136,7 +136,7 @@ async def test_event_handler_observer_health_ok(
 
     await asyncio.sleep(observer_monitor.wait_for_heart_beat_interval_s * 10)
     await observer_monitor.stop()
-    assert outputs_manager.set_all_ports_for_upload.call_count == 0
+    assert outputs_manager.force_safety_sweep.call_count == 0  # pyright: ignore[reportAttributeAccessIssue]
 
 
 async def test_event_handler_observer_health_degraded(
@@ -153,11 +153,11 @@ async def test_event_handler_observer_health_degraded(
     await observer_monitor.start()
 
     # emulate observer stuck
-    observer_monitor._event_handler_process.stop_process()
+    observer_monitor._event_handler_process.stop_process()  # noqa: SLF001
 
     await asyncio.sleep(observer_monitor.wait_for_heart_beat_interval_s * 3)
     await observer_monitor.stop()
-    assert outputs_manager.set_all_ports_for_upload.call_count >= 1
+    assert outputs_manager.force_safety_sweep.call_count >= 1  # pyright: ignore[reportAttributeAccessIssue]
 
 
 _STATE_PATH: Final[Path] = Path("/some/random/fake/path/for/state/")
@@ -257,7 +257,7 @@ def test_port_keys_event_handler_triggers_for_events(
 ) -> None:
     queue = _MockQueue()
 
-    event_handler = _PortKeysEventHandler(mock_state_path, queue)
+    event_handler = _PortKeysEventHandler(mock_state_path, queue)  # pyright: ignore[reportArgumentType]
     event_handler.handle_set_outputs_port_keys(outputs_port_keys={"output_1"})
     event_handler.handle_toggle_event_propagation(is_enabled=True)
 
