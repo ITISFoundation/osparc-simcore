@@ -36,3 +36,4 @@ python-socketio
 PyYAML
 u-msgpack-python
 watchdog
+xxhash # hashes output port content for the output port signature
