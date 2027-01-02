@@ -2,9 +2,12 @@
 # pylint:disable=unused-argument
 
 import asyncio
+import importlib
 import subprocess
+import sys
 from collections.abc import AsyncIterable
 from contextlib import suppress
+from typing import Final
 
 import pytest
 import sqlalchemy as sa
@@ -14,6 +17,7 @@ from helpers import SCREENSHOT_SUFFIX, SCREENSHOTS_PATH
 from httpx2 import AsyncClient
 from hypercorn.asyncio import serve
 from hypercorn.config import Config
+from nicegui import Client, app
 from playwright.async_api import Page, async_playwright
 from pytest_mock import MockerFixture
 from pytest_simcore.helpers.monkeypatch_envs import setenvs_from_dict
@@ -24,7 +28,24 @@ from settings_library.redis import RedisSettings
 from settings_library.utils_service import DEFAULT_FASTAPI_PORT
 from simcore_service_dynamic_scheduler.core.application import create_app
 from simcore_service_dynamic_scheduler.core.settings import ApplicationSettings
+from starlette.routing import Route
 from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
+
+_FRONTEND_PACKAGE: Final[str] = "simcore_service_dynamic_scheduler.api.frontend"
+_PAGE_ROUTE_MODULE_PREFIX: Final[str] = "routes_"
+
+
+def _loaded_frontend_routes_modules_deepest_first() -> list[str]:
+    package_prefix = f"{_FRONTEND_PACKAGE}."
+    names = [
+        name
+        for name in list(sys.modules)
+        if name.startswith(package_prefix)
+        and any(part.startswith(_PAGE_ROUTE_MODULE_PREFIX) for part in name.split("."))
+    ]
+    # a package re-creates the router that includes its leaf modules' routers
+    names.sort(key=lambda name: (-name.count("."), name))
+    return names
 
 
 @pytest.fixture
@@ -65,9 +86,6 @@ def server_host_port() -> str:
 
 @pytest.fixture
 def reset_nicegui_app() -> None:
-    from nicegui import Client, app
-    from starlette.routing import Route
-
     for route in list(app.routes):
         if isinstance(route, Route) and route.path.startswith("/_nicegui/auto/static/"):
             app.remove_route(route.path)
@@ -79,7 +97,7 @@ def reset_nicegui_app() -> None:
 
     app.routes[:] = [route for route in app.routes if not isinstance(route, _IncludedRouter)]
     # FastAPI 0.141 caches lazy included routes; direct route removal must invalidate that cache.
-    app.router._mark_routes_changed()  # pylint: disable=protected-access
+    app.router._mark_routes_changed()  # pylint: disable=protected-access # noqa: SLF001
 
     for route in list(app.routes):
         if (
@@ -93,6 +111,9 @@ def reset_nicegui_app() -> None:
     Client.instances.clear()
     app.middleware_stack = None
     app.user_middleware.clear()
+
+    for module_name in _loaded_frontend_routes_modules_deepest_first():
+        importlib.reload(importlib.import_module(module_name))
 
 
 @pytest.fixture
@@ -120,7 +141,12 @@ async def app_runner(
         config.bind = [server_host_port]
 
         with suppress(asyncio.CancelledError):
-            await serve(not_initialized_app, config, shutdown_trigger=_wait_for_shutdown_event)
+            # hypercorn types its ASGI callable narrower than FastAPI implements it
+            await serve(
+                not_initialized_app,  # pyright: ignore[reportArgumentType]
+                config,
+                shutdown_trigger=_wait_for_shutdown_event,
+            )
 
     server_task = asyncio.create_task(_run_server())
 
@@ -142,7 +168,7 @@ async def app_runner(
 @pytest.fixture
 def download_playwright_browser() -> None:
     subprocess.run(
-        ["playwright", "install", "chromium"],
+        [sys.executable, "-m", "playwright", "install", "chromium"],
         check=True,
     )
 
