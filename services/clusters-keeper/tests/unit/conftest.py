@@ -44,6 +44,7 @@ pytest_plugins = [
     "pytest_simcore.asyncio_event_loops",
     "pytest_simcore.aws_ec2_service",
     "pytest_simcore.aws_server",
+    "pytest_simcore.containers",
     "pytest_simcore.docker",
     "pytest_simcore.dask_scheduler",
     "pytest_simcore.docker_compose",
@@ -51,6 +52,7 @@ pytest_plugins = [
     "pytest_simcore.environment_configs",
     "pytest_simcore.faker_users_data",
     "pytest_simcore.faker_products_data",
+    "pytest_simcore.k8s_cluster",
     "pytest_simcore.logging",
     "pytest_simcore.rabbit_service",
     "pytest_simcore.repository_paths",
@@ -69,6 +71,7 @@ def project_slug_dir(osparc_simcore_root_dir: Path) -> Path:
 
 @pytest.fixture(scope="session")
 def installed_package_dir() -> Path:
+    assert simcore_service_clusters_keeper.__file__
     dirpath = Path(simcore_service_clusters_keeper.__file__).resolve().parent
     assert dirpath.exists()
     return dirpath
@@ -293,6 +296,11 @@ async def clusters_keeper_rabbitmq_rpc_client(
     rpc_client = await rabbitmq_rpc_client("pytest_clusters_keeper_rpc_client")
     assert rpc_client
     return rpc_client
+
+
+@pytest.fixture
+def wallet_id(faker: Faker) -> WalletID:
+    return WalletID(faker.pyint(min_value=1))
 
 
 @pytest.fixture

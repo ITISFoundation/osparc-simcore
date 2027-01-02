@@ -24,6 +24,8 @@ from models_library.clusters import (
     NoAuthentication,
     TLSAuthentication,
 )
+from models_library.users import UserID
+from models_library.wallets import WalletID
 from pydantic import ByteSize, TypeAdapter
 from pytest_simcore.helpers.monkeypatch_envs import EnvVarsDict, setenvs_from_dict
 from settings_library.rabbit import RabbitSettings
@@ -202,7 +204,6 @@ def rabbitmq_settings_fixture(
 
 
 def test_rabbitmq_settings_are_passed_with_password_clear(
-    docker_swarm: None,
     rabbitmq_settings_fixture: RabbitSettings | None,
     mocked_ec2_server_envs: EnvVarsDict,
     mocked_ssm_server_envs: EnvVarsDict,
@@ -349,8 +350,8 @@ def test_create_cluster_from_ec2_instance(
     instance_data = fake_ec2_instance_data(state=ec2_state)
     cluster_instance = create_cluster_from_ec2_instance(
         instance_data,
-        faker.pyint(),
-        faker.pyint(),
+        UserID(faker.pyint(min_value=1)),
+        WalletID(faker.pyint(min_value=1)),
         dask_scheduler_ready=faker.pybool(),
         cluster_auth=authentication,
         max_cluster_start_time=faker.time_delta(),

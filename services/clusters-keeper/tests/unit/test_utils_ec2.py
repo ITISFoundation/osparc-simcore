@@ -17,11 +17,6 @@ from simcore_service_clusters_keeper.utils.ec2 import (
 )
 
 
-@pytest.fixture
-def wallet_id(faker: Faker) -> WalletID:
-    return faker.pyint(min_value=1)
-
-
 def test_get_cluster_name(
     disabled_rabbitmq: None,
     disabled_ec2: None,

@@ -11,7 +11,6 @@ import arrow
 import pytest
 from aws_library.ec2 import EC2InstanceData
 from aws_library.ec2._errors import EC2InstanceNotFoundError
-from faker import Faker
 from fastapi import FastAPI
 from models_library.products import ProductName
 from models_library.users import UserID
@@ -35,13 +34,7 @@ from types_aiobotocore_ec2 import EC2Client
 
 
 @pytest.fixture
-def wallet_id(faker: Faker) -> WalletID:
-    return faker.pyint(min_value=1)
-
-
-@pytest.fixture
 def _base_configuration(
-    docker_swarm: None,
     disabled_rabbitmq: None,
     mocked_redis_server: None,
     mocked_ec2_server_envs: EnvVarsDict,
