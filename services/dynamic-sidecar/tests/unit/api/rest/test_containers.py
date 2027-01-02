@@ -31,6 +31,7 @@ from pytest_simcore.helpers.monkeypatch_envs import EnvVarsDict, setenvs_from_di
 from servicelib.docker_constants import SUFFIX_EGRESS_PROXY_NAME
 from servicelib.long_running_tasks.models import TaskId
 from settings_library.rabbit import RabbitSettings
+from simcore_sdk.node_ports_v2.port_utils import is_file_type
 from simcore_service_dynamic_sidecar._meta import API_VTAG
 from simcore_service_dynamic_sidecar.core.application import AppState
 from simcore_service_dynamic_sidecar.core.docker_compose_utils import (
@@ -40,68 +41,41 @@ from simcore_service_dynamic_sidecar.core.settings import ApplicationSettings
 from simcore_service_dynamic_sidecar.core.utils import async_command
 from simcore_service_dynamic_sidecar.core.validation import parse_compose_spec
 from simcore_service_dynamic_sidecar.models.shared_store import SharedStore
-from simcore_service_dynamic_sidecar.modules.outputs._context import OutputsContext
-from simcore_service_dynamic_sidecar.modules.outputs._manager import OutputsManager
-from simcore_service_dynamic_sidecar.modules.outputs._watcher import OutputsWatcher
-from tenacity.asyncio import AsyncRetrying
-from tenacity.retry import retry_if_exception_type
-from tenacity.stop import stop_after_delay
-from tenacity.wait import wait_fixed
+from simcore_service_dynamic_sidecar.modules.inputs import InputsState
+from simcore_service_dynamic_sidecar.modules.outputs import OutputsMirror
+from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 pytest_simcore_core_services_selection = [
     "rabbit",
 ]
 
-_WAIT_FOR_OUTPUTS_WATCHER: Final[float] = 0.1
 _FAST_POLLING_INTERVAL: Final[float] = 0.1
+_NO_UPLOAD_OBSERVATION_WINDOW_S: Final[float] = 1.0
 
 
 # UTILS
-
-
-class FailTestError(RuntimeError):
-    pass
-
-
-_TENACITY_RETRY_PARAMS: dict[str, Any] = {
-    "reraise": True,
-    "retry": retry_if_exception_type((FailTestError, AssertionError)),
-    "stop": stop_after_delay(10),
-    "wait": wait_fixed(0.01),
-}
-
-# observation window for a port key created while propagation is disabled,
-# long enough for the emitter poll tick (~1 s) to dispatch its events
-_DISABLED_PHASE_SAMPLES: Final[int] = 8
-_DISABLED_PHASE_SAMPLE_INTERVAL_S: Final[float] = 0.25
 
 
 def _create_network_aliases(network_name: str) -> list[str]:
     return [f"alias_{i}_{network_name}" for i in range(10)]
 
 
-async def _assert_enable_output_ports(
-    test_client: TestClient, wait_for_command_delivered: Callable[[OutputsContext], Awaitable[None]]
-) -> None:
+async def _assert_enable_output_ports(test_client: TestClient) -> None:
     response = await test_client.patch(
         f"/{API_VTAG}/containers/ports/io",
         json={"enable_outputs": True, "enable_inputs": False},
     )
     assert response.status_code == status.HTTP_204_NO_CONTENT, response.text
     assert response.text == ""
-    await wait_for_command_delivered(test_client.application.state.outputs_context)
 
 
-async def _assert_disable_output_ports(
-    test_client: TestClient, wait_for_command_delivered: Callable[[OutputsContext], Awaitable[None]]
-) -> None:
+async def _assert_disable_output_ports(test_client: TestClient) -> None:
     response = await test_client.patch(
         f"/{API_VTAG}/containers/ports/io",
         json={"enable_outputs": False, "enable_inputs": False},
     )
     assert response.status_code == status.HTTP_204_NO_CONTENT, response.text
     assert response.text == ""
-    await wait_for_command_delivered(test_client.application.state.outputs_context)
 
 
 async def _start_containers(
@@ -183,6 +157,9 @@ def mock_environment(
         {
             **mock_environment,
             "RABBIT_SETTINGS": json.dumps(model_dump_with_secrets(rabbit_service, show_secrets=True)),
+            # tiny mirror timings so events settle within the test's patience
+            "DY_SIDECAR_OUTPUTS_MIRROR_QUIET_PERIOD": "0.1",
+            "DY_SIDECAR_OUTPUTS_MIRROR_PERIODIC_CHECK_INTERVAL": "3600",
         },
     )
 
@@ -330,14 +307,6 @@ def mock_aiodocker_containers_get(mocker: MockerFixture, faker: Faker) -> int:
     return mock_status_code
 
 
-@pytest.fixture
-def mock_event_filter_enqueue(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
-    mock = AsyncMock(return_value=None)
-    outputs_watcher: OutputsWatcher = app.state.outputs_watcher
-    monkeypatch.setattr(outputs_watcher._event_filter, "enqueue", mock)  # noqa: SLF001
-    return mock
-
-
 # TESTS
 
 
@@ -427,109 +396,90 @@ async def test_container_docker_error(
         assert response.json() == _expected_error_string(mock_aiodocker_containers_get)
 
 
-async def test_outputs_watcher_disabling(
+async def _write_port_data(outputs_path: Path, port_key: str, payload: bytes) -> None:
+    async with aiofiles.open(outputs_path / port_key / "data.bin", "wb") as file:
+        await file.write(payload)
+
+
+async def test_port_events_upload_only_while_the_mirror_is_enabled(
     test_client: TestClient,
-    mock_event_filter_enqueue: AsyncMock,
-    wait_for_command_delivered: Callable[[OutputsContext], Awaitable[None]],
+    fake_file_port_upload: AsyncMock,
+    create_wait_until: Callable[..., Awaitable[None]],
 ):
     assert isinstance(test_client.application, FastAPI)
-    outputs_context: OutputsContext = test_client.application.state.outputs_context
-    outputs_manager: OutputsManager = test_client.application.state.outputs_manager
-    outputs_manager.task_monitor_interval_s = _WAIT_FOR_OUTPUTS_WATCHER / 10
+    outputs_path: Path = AppState(test_client.application).mounted_volumes.disk_outputs_path
+    outputs_mirror: OutputsMirror = test_client.application.state.outputs_mirror
 
-    def _get_propagated_port_keys() -> set[str]:
-        return {c.args[0] for c in mock_event_filter_enqueue.call_args_list}
+    port_key = f"{uuid4()}"
+    await outputs_mirror.configure_ports([port_key], [])
+    await mkdir(outputs_path / port_key)
 
-    async def _create_port_key_events(*, is_propagation_enabled: bool) -> str:
-        port_key = f"{uuid4()}"
+    async def _wait_for_upload_count(expected: int) -> None:
+        await create_wait_until(lambda: fake_file_port_upload.await_count == expected)
 
-        await outputs_context.set_file_type_port_keys([port_key])
-        await wait_for_command_delivered(outputs_context)
+    async def _assert_no_further_uploads(expected: int) -> None:
+        # bounded window: an upload for these writes lands within this module's tiny quiet period
+        await asyncio.sleep(_NO_UPLOAD_OBSERVATION_WINDOW_S)
+        assert fake_file_port_upload.await_count == expected
 
-        dir_name = outputs_context.outputs_path / port_key
-        await mkdir(dir_name)
-        file_path = dir_name / f"file_{uuid4()}"
-        async with aiofiles.open(file_path, "w") as f:
-            await f.write("ok")
+    # by default the mirror is disabled: changes never upload
+    assert outputs_mirror.is_enabled is False
+    await _write_port_data(outputs_path, port_key, b"disabled-1")
+    await _assert_no_further_uploads(0)
 
-        if is_propagation_enabled:
-            # wait until the port key reaches the event filter, re-writing the
-            # file on every attempt: the queue-size check inside
-            # wait_for_command_delivered is a sender-side view only, so under
-            # load the watcher process can apply the commands after the emitter
-            # already dispatched this directory's events, which the handler then
-            # discards. Any change made after the commands land fires a new
-            # event on the live watch, so this cannot starve
-            async for attempt in AsyncRetrying(**_TENACITY_RETRY_PARAMS):
-                with attempt:
-                    async with aiofiles.open(file_path, "a") as f:
-                        await f.write("x")
-                    assert port_key in _get_propagated_port_keys()
-        else:
-            # no event for a new port key may propagate while disabled: the
-            # toggle-off command precedes the port-key registration on the same
-            # FIFO command queue, so the handler can never hold both the key and
-            # enabled propagation. Sample over a window giving the emitter time
-            # to dispatch this directory's events. A write buffered beyond the
-            # window may still surface after a later enable (the propagation
-            # gate is evaluated at dispatch time, by design); the drain below
-            # absorbs those, so they never reach an assertion as a surprise
-            for _ in range(_DISABLED_PHASE_SAMPLES):
-                await asyncio.sleep(_DISABLED_PHASE_SAMPLE_INTERVAL_S)
-                assert port_key not in _get_propagated_port_keys()
+    await _assert_disable_output_ports(test_client)
+    await _write_port_data(outputs_path, port_key, b"disabled-2")
+    await _assert_no_further_uploads(0)
 
-        return port_key
+    # after enabling, a settled change uploads; the enable baseline itself does not
+    await _assert_enable_output_ports(test_client)
+    assert outputs_mirror.is_enabled is True
+    await _write_port_data(outputs_path, port_key, b"enabled-1")
+    await _wait_for_upload_count(1)
+    await _write_port_data(outputs_path, port_key, b"enabled-2")
+    await _wait_for_upload_count(2)
 
-    async def _drain_and_snapshot() -> set[str]:
-        # a fresh port key observed at the event filter proves the pipeline
-        # caught up: one emitter inserts every event in kernel order into one
-        # queue that the handler dispatches serially, so every event generated
-        # before the drain's -- including a write buffered while propagation was
-        # disabled -- has been delivered or dropped by now. What remains in the
-        # set afterwards (the drain plus any late flush) is the baseline for the
-        # exact-count assertions below
-        await _create_port_key_events(is_propagation_enabled=True)
-        return _get_propagated_port_keys()
+    # disabling again, changes no longer upload
+    await _assert_disable_output_ports(test_client)
+    assert outputs_mirror.is_enabled is False
+    await _write_port_data(outputs_path, port_key, b"disabled-3")
+    await _assert_no_further_uploads(2)
 
-    # by default outputs-watcher it is disabled
-    assert not _get_propagated_port_keys()
-    await _create_port_key_events(is_propagation_enabled=False)
-    assert not _get_propagated_port_keys()
 
-    # after enabling new events will be generated
-    await _assert_enable_output_ports(test_client, wait_for_command_delivered)
-    base_port_keys = await _drain_and_snapshot()
-    port_key = await _create_port_key_events(is_propagation_enabled=True)
-    assert _get_propagated_port_keys() == base_port_keys | {port_key}
+async def test_toggling_ports_io_reports_the_ports_that_blocked_the_mirror_enable(
+    test_client: TestClient,
+):
+    assert isinstance(test_client.application, FastAPI)
+    outputs_mirror: OutputsMirror = test_client.application.state.outputs_mirror
 
-    # disabling again, no longer generate events
-    await _assert_disable_output_ports(test_client, wait_for_command_delivered)
-    await _create_port_key_events(is_propagation_enabled=False)
+    # a configured port whose directory does not exist blocks the enable
+    missing_port_key = f"missing_port_{uuid4()}"
+    await outputs_mirror.configure_ports([missing_port_key], [])
 
-    # enabling once more time, events are once again generated
-    await _assert_enable_output_ports(test_client, wait_for_command_delivered)
-    base_port_keys = await _drain_and_snapshot()
-    for _ in range(10):
-        port_key = await _create_port_key_events(is_propagation_enabled=True)
-        observed_port_keys = _get_propagated_port_keys()
-        assert observed_port_keys == base_port_keys | {port_key}
-        base_port_keys = observed_port_keys
+    response = await test_client.patch(
+        f"/{API_VTAG}/containers/ports/io",
+        json={"enable_outputs": True, "enable_inputs": True},
+    )
+
+    assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR, response.text
+    assert missing_port_key in response.text
+    assert outputs_mirror.is_enabled is False
+    # the inputs side of the same call is applied even though the enable failed
+    inputs_state: InputsState = test_client.application.state.inputs_state
+    assert inputs_state.inputs_pulling_enabled is True
 
 
 async def test_container_create_outputs_dirs(
     test_client: TestClient,
     mock_outputs_labels: dict[str, ServiceOutput],
-    mock_event_filter_enqueue: AsyncMock,
-    wait_for_command_delivered: Callable[[OutputsContext], Awaitable[None]],
+    fake_file_port_upload: AsyncMock,
 ):
     assert isinstance(test_client.application, FastAPI)
     mounted_volumes = AppState(test_client.application).mounted_volumes
+    outputs_mirror: OutputsMirror = test_client.application.state.outputs_mirror
 
-    # by default outputs-watcher it is disabled
-    await _assert_enable_output_ports(test_client, wait_for_command_delivered)
-    await asyncio.sleep(_WAIT_FOR_OUTPUTS_WATCHER)
-
-    assert mock_event_filter_enqueue.call_count == 0
+    # by default the mirror is disabled
+    assert outputs_mirror.is_enabled is False
 
     json_outputs_labels = {k: v.model_dump(by_alias=True) for k, v in mock_outputs_labels.items()}
     response = await test_client.post(
@@ -542,9 +492,48 @@ async def test_container_create_outputs_dirs(
     for dir_name in mock_outputs_labels:
         assert (mounted_volumes.disk_outputs_path / dir_name).is_dir()
 
-    await asyncio.sleep(_WAIT_FOR_OUTPUTS_WATCHER)
-    EXPECT_EVENTS_WHEN_CREATING_OUTPUT_PORT_KEY_DIRS = 0
-    assert mock_event_filter_enqueue.call_count == EXPECT_EVENTS_WHEN_CREATING_OUTPUT_PORT_KEY_DIRS
+    persisted = test_client.application.state.shared_store.outputs_mirror_state
+    assert set(persisted.file_port_keys) == set(mock_outputs_labels)
+    assert persisted.non_file_port_keys == []
+
+    # creating the port directories must not upload anything
+    await asyncio.sleep(_NO_UPLOAD_OBSERVATION_WINDOW_S)
+    assert fake_file_port_upload.await_count == 0
+
+
+async def test_container_create_outputs_dirs_splits_file_and_non_file_ports_over_rest(
+    test_client: TestClient,
+    mock_mixed_outputs_labels: dict[str, ServiceOutput],
+    fake_file_port_upload: AsyncMock,
+):
+    assert isinstance(test_client.application, FastAPI)
+    mounted_volumes = AppState(test_client.application).mounted_volumes
+    file_port_keys = [key for key, label in mock_mixed_outputs_labels.items() if is_file_type(label.property_type)]
+    non_file_port_keys = [
+        key for key, label in mock_mixed_outputs_labels.items() if not is_file_type(label.property_type)
+    ]
+    assert file_port_keys
+    assert non_file_port_keys
+
+    json_outputs_labels = {k: v.model_dump(by_alias=True) for k, v in mock_mixed_outputs_labels.items()}
+    for attempt in range(2):
+        response = await test_client.post(
+            f"/{API_VTAG}/containers/ports/outputs/dirs",
+            json={"outputs_labels": json_outputs_labels},
+        )
+        assert response.status_code == status.HTTP_204_NO_CONTENT, response.text
+
+        persisted = test_client.application.state.shared_store.outputs_mirror_state
+        assert persisted.file_port_keys == file_port_keys, f"on call {attempt}"
+        assert persisted.non_file_port_keys == non_file_port_keys, f"on call {attempt}"
+
+    for port_key in file_port_keys:
+        assert (mounted_volumes.disk_outputs_path / port_key).is_dir()
+    for port_key in non_file_port_keys:
+        assert not (mounted_volumes.disk_outputs_path / port_key).exists()
+
+    await asyncio.sleep(_NO_UPLOAD_OBSERVATION_WINDOW_S)
+    assert fake_file_port_upload.await_count == 0
 
 
 def _get_entrypoint_container_name(test_client: TestClient) -> str:

@@ -34,7 +34,8 @@ class ThinSidecarsClient(BaseThinClient):  # pylint: disable=too-many-public-met
 
         # timeouts
         self._health_request_timeout = Timeout(1.0, connect=1.0)
-        self._save_restore_timeout = Timeout(
+        # the enable request scans and hashes all file outputs before answering
+        self._ports_io_timeout = Timeout(
             scheduler_settings.DYNAMIC_SIDECAR_API_SAVE_RESTORE_STATE_TIMEOUT.total_seconds(),
             connect=scheduler_settings.DYNAMIC_SIDECAR_API_CONNECT_TIMEOUT,
         )
@@ -96,7 +97,11 @@ class ThinSidecarsClient(BaseThinClient):  # pylint: disable=too-many-public-met
         enable_inputs: bool,
     ) -> Response:
         url = self._get_url(dynamic_sidecar_endpoint, "containers/ports/io")
-        return await self.client.patch(url, json={"enable_outputs": enable_outputs, "enable_inputs": enable_inputs})
+        return await self.client.patch(
+            url,
+            json={"enable_outputs": enable_outputs, "enable_inputs": enable_inputs},
+            timeout=self._ports_io_timeout,
+        )
 
     @retry_on_errors()
     @expect_status(status.HTTP_204_NO_CONTENT)

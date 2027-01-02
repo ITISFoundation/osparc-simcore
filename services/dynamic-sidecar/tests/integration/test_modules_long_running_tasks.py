@@ -4,20 +4,14 @@
 
 
 import filecmp
-import os
 import shutil
-from collections.abc import AsyncIterable, Iterable
+from collections.abc import AsyncIterable
 from pathlib import Path
-from typing import Final, cast
 from unittest.mock import AsyncMock
 
-import aioboto3
 import pytest
-import sqlalchemy as sa
-from aiobotocore.session import ClientCreatorContext
 from asgi_lifespan import LifespanManager
 from async_asgi_testclient import TestClient
-from botocore.client import Config
 from botocore.exceptions import ClientError
 from fastapi import FastAPI
 from models_library.api_schemas_storage.storage_schemas import S3BucketName
@@ -25,17 +19,12 @@ from models_library.projects import ProjectID
 from models_library.projects_nodes_io import NodeID, SimcoreS3FileID
 from models_library.users import UserID
 from pydantic import TypeAdapter
-from pytest_mock import MockerFixture
-from pytest_simcore.helpers.faker_factories import random_project
 from pytest_simcore.helpers.monkeypatch_envs import EnvVarsDict, setenvs_from_dict
 from pytest_simcore.helpers.postgres_tools import PostgresTestConfig
-from pytest_simcore.helpers.storage import replace_storage_endpoint
 from servicelib.long_running_tasks.models import TaskProgress
 from servicelib.utils import logged_gather
 from settings_library.rabbit import RabbitSettings
 from settings_library.redis import RedisSettings
-from settings_library.s3 import S3Settings
-from simcore_postgres_database.models.projects import projects
 from simcore_sdk.node_ports_common.constants import SIMCORE_LOCATION
 from simcore_sdk.node_ports_common.filemanager import upload_path
 from simcore_service_dynamic_sidecar.core.application import AppState, create_app
@@ -66,25 +55,6 @@ _TO_REMOVE: set[Path] = {Path(_HIDDEN_FILE_NAME)}
 
 
 @pytest.fixture
-def project_id(user_id: int, postgres_db: sa.engine.Engine) -> Iterable[ProjectID]:
-    # inject project for user in db. This will give user_id, the full project's ownership
-
-    # pylint: disable=no-value-for-parameter
-    stmt = projects.insert().values(**random_project(prj_owner=user_id)).returning(projects.c.uuid)
-    print(f"{stmt}")
-    with postgres_db.connect() as conn:
-        result = conn.execute(stmt)
-        row = result.first()
-        assert row
-        prj_uuid = row.uuid
-
-    yield prj_uuid
-
-    with postgres_db.connect() as conn:
-        conn.execute(projects.delete().where(projects.c.uuid == prj_uuid))
-
-
-@pytest.fixture
 def mock_environment(
     mock_storage_check: None,
     mock_rabbit_check: None,
@@ -107,7 +77,6 @@ def mock_environment(
         "DY_SIDECAR_PROJECT_ID": f"{project_id}",
         "R_CLONE_PROVIDER": "RUSTFS",
         "DY_SIDECAR_CALLBACKS_MAPPING": "{}",
-        **{k: f"{v}" for k, v in rabbit_service.model_dump().items()},
         **base_mock_envs,
     }
 
@@ -154,20 +123,6 @@ def state_paths_to_legacy_archives(app_state: AppState, project_tests_dir: Path)
         results[state_path] = legacy_archive_path
 
     return results
-
-
-@pytest.fixture
-async def simcore_storage_service(mocker: MockerFixture, app: FastAPI) -> None:
-    storage_host: Final[str] | None = os.environ.get("STORAGE_HOST")
-    storage_port: Final[str] | None = os.environ.get("STORAGE_PORT")
-    assert storage_host is not None
-    assert storage_port is not None
-
-    # NOTE: Mock to ensure container IP agrees with host IP when testing
-    mocker.patch(
-        "simcore_sdk.node_ports_common._filemanager_utils._get_https_link_if_storage_secure",
-        replace_storage_endpoint(storage_host, int(storage_port)),
-    )
 
 
 @pytest.fixture
@@ -277,35 +232,6 @@ def _assert_same_directory_content(dir1: Path, dir2: Path) -> None:
         assert f_in_dir2.exists()
 
         assert filecmp.cmp(f_in_dir1, f_in_dir2, shallow=False)
-
-
-@pytest.fixture
-def s3_settings(app_state: AppState) -> S3Settings:
-    return app_state.settings.DY_SIDECAR_R_CLONE_SETTINGS.R_CLONE_S3
-
-
-@pytest.fixture
-def bucket_name(app_state: AppState) -> S3BucketName:
-    return TypeAdapter(S3BucketName).validate_python(
-        app_state.settings.DY_SIDECAR_R_CLONE_SETTINGS.R_CLONE_S3.S3_BUCKET_NAME,
-    )
-
-
-@pytest.fixture
-async def s3_client(s3_settings: S3Settings) -> AsyncIterable[S3Client]:
-    session = aioboto3.Session()
-    session_client = session.client(
-        "s3",
-        endpoint_url=f"{s3_settings.S3_ENDPOINT}",
-        aws_access_key_id=s3_settings.S3_ACCESS_KEY.get_secret_value(),
-        aws_secret_access_key=s3_settings.S3_SECRET_KEY.get_secret_value(),
-        region_name=s3_settings.S3_REGION,
-        config=Config(signature_version="s3v4"),
-    )
-    assert isinstance(session_client, ClientCreatorContext)  # nosec
-    async with session_client as client:
-        client = cast(S3Client, client)
-        yield client
 
 
 async def _is_key_in_s3(s3_client: S3Client, bucket_name: S3BucketName, key: str) -> bool:

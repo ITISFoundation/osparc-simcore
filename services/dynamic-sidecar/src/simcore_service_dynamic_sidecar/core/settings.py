@@ -56,6 +56,30 @@ class SystemMonitorSettings(BaseApplicationSettings):
     ] = False
 
 
+class OutputsMirrorSettings(BaseApplicationSettings):
+    DY_SIDECAR_OUTPUTS_MIRROR_QUIET_PERIOD: Annotated[
+        timedelta,
+        Field(description="time a port must stay unchanged before its content is scanned"),
+    ] = timedelta(seconds=3)
+
+    DY_SIDECAR_OUTPUTS_MIRROR_PERIODIC_CHECK_INTERVAL: Annotated[
+        timedelta,
+        Field(description="time between periodic checks of the output port content"),
+    ] = timedelta(seconds=60)
+
+    DY_SIDECAR_OUTPUTS_MIRROR_MAX_CONCURRENT_UPLOADS: Annotated[
+        PositiveInt,
+        Field(description="how many output ports may transfer at the same time"),
+    ] = 2
+
+    _validate_outputs_mirror_quiet_period = validate_numeric_string_as_timedelta(
+        "DY_SIDECAR_OUTPUTS_MIRROR_QUIET_PERIOD"
+    )
+    _validate_outputs_mirror_periodic_check_interval = validate_numeric_string_as_timedelta(
+        "DY_SIDECAR_OUTPUTS_MIRROR_PERIODIC_CHECK_INTERVAL"
+    )
+
+
 class ApplicationSettings(BaseApplicationSettings, MixinLoggingSettings):
     DYNAMIC_SIDECAR_DY_VOLUMES_MOUNT_DIR: Annotated[
         Path,
@@ -200,6 +224,8 @@ class ApplicationSettings(BaseApplicationSettings, MixinLoggingSettings):
     RESOURCE_TRACKING: Annotated[ResourceTrackingSettings, Field(json_schema_extra={"auto_default_from_env": True})]
 
     SYSTEM_MONITOR_SETTINGS: Annotated[SystemMonitorSettings, Field(json_schema_extra={"auto_default_from_env": True})]
+
+    OUTPUTS_MIRROR_SETTINGS: Annotated[OutputsMirrorSettings, Field(json_schema_extra={"auto_default_from_env": True})]
 
     DYNAMIC_SIDECAR_TRACING: Annotated[
         TracingSettings | None,

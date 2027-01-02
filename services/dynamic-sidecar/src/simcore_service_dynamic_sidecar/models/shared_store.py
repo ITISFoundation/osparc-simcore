@@ -7,12 +7,15 @@ import aiofiles
 from fastapi import FastAPI
 from fastapi_lifespan_manager import LifespanManager
 from models_library.api_schemas_dynamic_sidecar.containers import DockerComposeYamlStr
+from models_library.services_types import ServicePortKey
 from models_library.sidecar_volumes import VolumeCategory, VolumeState, VolumeStatus
 from pydantic import BaseModel, Field, PrivateAttr
 
 from ..core.settings import ApplicationSettings
 
 type ContainerNameStr = str
+
+type SignatureStr = str
 
 STORE_FILE_NAME: Final[str] = "data.json"
 
@@ -35,6 +38,19 @@ class _StoreMixin(BaseModel):
 
     def post_init(self, shared_store_dir: Path):
         self._shared_store_dir = shared_store_dir
+
+
+class OutputsMirrorState(BaseModel):
+    """Persisted state of the per-port outputs mirror"""
+
+    enabled: bool = Field(default=False, description="whether the mirror is enabled")
+    file_port_keys: list[ServicePortKey] = Field(default_factory=list, description="keys of the file type output ports")
+    non_file_port_keys: list[ServicePortKey] = Field(
+        default_factory=list, description="keys of the non-file type output ports"
+    )
+    signatures: dict[ServicePortKey, SignatureStr] = Field(
+        default_factory=dict, description="signature of the content the remote holds, per port"
+    )
 
 
 class SharedStore(_StoreMixin):  # noqa: PLW1641
@@ -65,6 +81,11 @@ class SharedStore(_StoreMixin):  # noqa: PLW1641
         default_factory=dict, description="persist the state of each volume"
     )
 
+    outputs_mirror_state: OutputsMirrorState = Field(
+        default_factory=OutputsMirrorState,
+        description="persist the state of the per-port outputs mirror",
+    )
+
     def __eq__(self, other: object) -> bool:
         return all(
             getattr(self, n, None) == getattr(other, n, None)
@@ -73,6 +94,7 @@ class SharedStore(_StoreMixin):  # noqa: PLW1641
                 "container_names",
                 "original_to_container_names",
                 "volume_states",
+                "outputs_mirror_state",
             )
         )
 
@@ -88,7 +110,7 @@ class SharedStore(_StoreMixin):  # noqa: PLW1641
                 self.volume_states[category] = VolumeState(status=status)
 
     @classmethod
-    async def init_from_disk(cls, shared_store_dir: Path, *, store_file_name: "str") -> "SharedStore":
+    async def init_from_disk(cls, shared_store_dir: Path, *, store_file_name: str) -> SharedStore:
         data_file_path = shared_store_dir / store_file_name
 
         if not data_file_path.exists():

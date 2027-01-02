@@ -22,12 +22,23 @@ from respx.types import SideEffectTypes
 from servicelib.docker_constants import SUFFIX_EGRESS_PROXY_NAME
 from servicelib.tracing import TracingConfig
 from simcore_service_director_v2._meta import APP_NAME
+from simcore_service_director_v2.core.dynamic_services_settings.scheduler import (
+    DynamicServicesSchedulerSettings,
+)
 from simcore_service_director_v2.core.settings import AppSettings
 from simcore_service_director_v2.modules.dynamic_sidecar.api_client._thin import (
     ThinSidecarsClient,
 )
 
 MockRequestType = Callable[[str, str, Response | None, SideEffectTypes | None], Route]
+
+
+def _get_json_schema_example(model: type) -> dict:
+    extra = model.model_config.get("json_schema_extra")
+    assert isinstance(extra, dict)
+    example = extra["example"]
+    assert isinstance(example, dict)
+    return example
 
 
 # UTILS
@@ -130,6 +141,97 @@ async def test_get_containers(
 
     response = await thin_client.get_containers(dynamic_sidecar_endpoint, only_status=only_status)
     assert_responses(mock_response, response)
+
+
+def _get_scheduler_settings(app: FastAPI) -> DynamicServicesSchedulerSettings:
+    settings: DynamicServicesSchedulerSettings = app.state.settings.DYNAMIC_SERVICES.DYNAMIC_SCHEDULER
+    return settings
+
+
+async def test_patch_containers_ports_io_uses_save_restore_timeout(
+    thin_client: ThinSidecarsClient,
+    mocked_app: FastAPI,
+    dynamic_sidecar_endpoint: AnyHttpUrl,
+    mock_request: MockRequestType,
+) -> None:
+    # the enable request scans and hashes all file outputs before answering
+    scheduler_settings = _get_scheduler_settings(mocked_app)
+    expected_timeout = {
+        "connect": scheduler_settings.DYNAMIC_SIDECAR_API_CONNECT_TIMEOUT,
+        "read": scheduler_settings.DYNAMIC_SIDECAR_API_SAVE_RESTORE_STATE_TIMEOUT.total_seconds(),
+        "write": scheduler_settings.DYNAMIC_SIDECAR_API_SAVE_RESTORE_STATE_TIMEOUT.total_seconds(),
+        "pool": scheduler_settings.DYNAMIC_SIDECAR_API_SAVE_RESTORE_STATE_TIMEOUT.total_seconds(),
+    }
+
+    mock_response = Response(status.HTTP_204_NO_CONTENT)
+    route = mock_request(
+        "PATCH",
+        f"{dynamic_sidecar_endpoint}{thin_client.API_VERSION}/containers/ports/io",
+        mock_response,
+        None,
+    )
+
+    await thin_client.patch_containers_ports_io(
+        dynamic_sidecar_endpoint,
+        enable_outputs=True,
+        enable_inputs=True,
+    )
+
+    assert route.calls.last.request.extensions["timeout"] == expected_timeout
+
+
+@pytest.mark.parametrize(
+    "handler_name, http_method, mock_endpoint, mock_status, extra_kwargs",
+    [
+        pytest.param(
+            "get_containers",
+            "GET",
+            "/containers?only_status=true",
+            status.HTTP_200_OK,
+            {"only_status": True},
+            id="get_containers",
+        ),
+        pytest.param(
+            "post_containers_tasks_ports_outputs_push",
+            "POST",
+            "/containers/ports/outputs:push",
+            status.HTTP_202_ACCEPTED,
+            {},
+            id="ports_outputs_push",
+        ),
+    ],
+)
+async def test_calls_without_dedicated_timeout_keep_default_request_timeout(
+    thin_client: ThinSidecarsClient,
+    mocked_app: FastAPI,
+    dynamic_sidecar_endpoint: AnyHttpUrl,
+    mock_request: MockRequestType,
+    handler_name: str,
+    http_method: str,
+    mock_endpoint: str,
+    mock_status: int,
+    extra_kwargs: dict[str, Any],
+) -> None:
+    scheduler_settings = _get_scheduler_settings(mocked_app)
+    expected_timeout = {
+        "connect": scheduler_settings.DYNAMIC_SIDECAR_API_CONNECT_TIMEOUT,
+        "read": scheduler_settings.DYNAMIC_SIDECAR_API_REQUEST_TIMEOUT,
+        "write": scheduler_settings.DYNAMIC_SIDECAR_API_REQUEST_TIMEOUT,
+        "pool": scheduler_settings.DYNAMIC_SIDECAR_API_REQUEST_TIMEOUT,
+    }
+
+    mock_response = Response(mock_status, json="mocked_task_id")
+    route = mock_request(
+        http_method,
+        f"{dynamic_sidecar_endpoint}{thin_client.API_VERSION}{mock_endpoint}",
+        mock_response,
+        None,
+    )
+
+    thin_client_handler = getattr(thin_client, handler_name)
+    await thin_client_handler(dynamic_sidecar_endpoint, **extra_kwargs)
+
+    assert route.calls.last.request.extensions["timeout"] == expected_timeout
 
 
 @pytest.mark.parametrize("enable_outputs", [False, True])
@@ -285,7 +387,7 @@ async def test_put_volumes(
             "/containers",
             {
                 "metrics_params": TypeAdapter(CreateServiceMetricsAdditionalParams).validate_python(
-                    CreateServiceMetricsAdditionalParams.model_config["json_schema_extra"]["example"],
+                    _get_json_schema_example(CreateServiceMetricsAdditionalParams),
                 )
             },
             id="post_containers_tasks",

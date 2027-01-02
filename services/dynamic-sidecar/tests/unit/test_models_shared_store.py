@@ -19,6 +19,7 @@ from servicelib.utils import logged_gather
 from simcore_service_dynamic_sidecar.core import application
 from simcore_service_dynamic_sidecar.models.shared_store import (
     STORE_FILE_NAME,
+    OutputsMirrorState,
     SharedStore,
     configure_shared_store,
 )
@@ -80,6 +81,14 @@ def mock_docker_compose(mocker: MockerFixture) -> None:
                 ),
             }
         },
+        {
+            "outputs_mirror_state": OutputsMirrorState(
+                enabled=True,
+                file_port_keys=["file_1", "file_2"],
+                non_file_port_keys=["num_1"],
+                signatures={"file_1": "deadbeef"},
+            )
+        },
     ],
 )
 async def test_shared_store_updates(
@@ -128,6 +137,16 @@ async def test_no_concurrency_with_parallel_writes(
     assert len(shared_store.container_names) == PARALLEL_CHANGES
 
 
+def test_shared_store_equality_includes_the_mirror_state():
+    left = SharedStore()
+    right = SharedStore()
+    assert left == right
+
+    right.outputs_mirror_state = OutputsMirrorState(enabled=True)
+
+    assert left != right
+
+
 async def test_init_from_disk_with_legacy_data_format(project_tests_dir: Path):
     MOCKS_DIR = project_tests_dir / "mocks"
     LEGACY_SHARED_STORE = "legacy_shared_store.json"
@@ -147,6 +166,9 @@ async def test_init_from_disk_with_legacy_data_format(project_tests_dir: Path):
 
     _normalize_datetimes(parsed_legacy_format)
     _normalize_datetimes(load_raw_from_disk)
+
+    # the legacy file has no mirror state; loading it yields the default one
+    assert parsed_legacy_format.pop("outputs_mirror_state") == OutputsMirrorState().model_dump()
 
     assert parsed_legacy_format == load_raw_from_disk
 
