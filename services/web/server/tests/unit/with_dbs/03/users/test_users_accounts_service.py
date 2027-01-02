@@ -4,6 +4,7 @@
 # pylint: disable=too-many-arguments
 
 from collections.abc import AsyncIterable
+from datetime import timedelta
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -622,3 +623,74 @@ async def test_pre_register_user_concurrent_duplicate_submission_is_a_conflict(
                 sa.delete(users_pre_registration_details).where(users_pre_registration_details.c.pre_email == email)
             )
             await conn.commit()
+
+
+async def test_pending_request_lookup_resolves_only_the_exact_email(
+    app: web.Application,
+    product_name: ProductName,
+    product_owner_user: dict[str, Any],
+    pre_registration_details_db_cleanup: None,
+):
+    """A lookup for a reviewed email must resolve that email's own row, never a
+    newer row whose email merely contains it."""
+    sqlalchemy_async_engine = get_asyncpg_engine(app)
+    reviewed_email = "reviewed@example.com"
+    containing_email = "reviewed@example.com.secondary.example"
+
+    reviewed_id = await create_user_pre_registration(
+        sqlalchemy_async_engine,
+        email=reviewed_email,
+        created_by=product_owner_user["id"],
+        product_name=product_name,
+        pre_first_name="First",
+        pre_last_name="Applicant",
+        institution="Test University",
+    )
+    containing_id = await create_user_pre_registration(
+        sqlalchemy_async_engine,
+        email=containing_email,
+        created_by=product_owner_user["id"],
+        product_name=product_name,
+        pre_first_name="Second",
+        pre_last_name="Applicant",
+        institution="Test University",
+    )
+
+    async with sqlalchemy_async_engine.connect() as conn:
+        reviewed_created = await conn.scalar(
+            sa.select(users_pre_registration_details.c.created).where(
+                users_pre_registration_details.c.id == reviewed_id
+            )
+        )
+        assert reviewed_created is not None
+        # the second row is linked to an account and is the newest row, so a
+        # substring lookup would answer from it instead of the reviewed row
+        await conn.execute(
+            sa.update(users_pre_registration_details)
+            .values(user_id=product_owner_user["id"], created=reviewed_created + timedelta(hours=1))
+            .where(users_pre_registration_details.c.id == containing_id)
+        )
+        await conn.commit()
+
+    assert (
+        await _accounts_service.get_registered_user_id_for_pending_request(
+            app, email=reviewed_email, product_name=product_name
+        )
+        is None
+    )
+
+    # the reviewed row answers for itself once it has an account
+    async with sqlalchemy_async_engine.connect() as conn:
+        await conn.execute(
+            sa.update(users_pre_registration_details)
+            .values(user_id=product_owner_user["id"])
+            .where(users_pre_registration_details.c.id == reviewed_id)
+        )
+        await conn.commit()
+
+    assert (
+        await _accounts_service.get_registered_user_id_for_pending_request(
+            app, email=reviewed_email, product_name=product_name
+        )
+        == product_owner_user["id"]
+    )

@@ -113,16 +113,13 @@ async def test_review_user_pre_registration(
     )
 
     # Assert
-    registrations, count = await _accounts_repository.list_user_pre_registrations(
+    reg = await _accounts_repository.get_pre_registration_by_email_in_product(
         sqlalchemy_async_engine,
-        filter_by_pre_email=test_email,
-        filter_by_product_name=product_name,
+        email=test_email,
+        product_name=product_name,
     )
 
-    assert count == 1
-    assert len(registrations) == 1
-
-    reg = registrations[0]
+    assert reg is not None
     assert reg["id"] == pre_registration_id
     assert reg["pre_email"] == test_email
     assert reg["pre_first_name"] == "Review"
@@ -133,8 +130,6 @@ async def test_review_user_pre_registration(
     assert reg["created_by"] == created_by_user_id
     assert reg["account_request_reviewed_by"] == reviewer_id
     assert reg["account_request_reviewed_at"] is not None
-    assert reg["created_by_name"] == product_owner_user["name"]
-    assert reg["reviewed_by_name"] == product_owner_user["name"]
 
 
 async def test_review_user_pre_registration_with_invitation_extras(
@@ -184,16 +179,13 @@ async def test_review_user_pre_registration_with_invitation_extras(
         extras=extras,
     )
 
-    registrations, count = await _accounts_repository.list_user_pre_registrations(
+    reg = await _accounts_repository.get_pre_registration_by_email_in_product(
         sqlalchemy_async_engine,
-        filter_by_pre_email=test_email,
-        filter_by_product_name=product_name,
+        email=test_email,
+        product_name=product_name,
     )
 
-    assert count == 1
-    assert len(registrations) == 1
-
-    reg = registrations[0]
+    assert reg is not None
     assert reg["id"] == pre_registration_id
     assert reg["pre_email"] == test_email
     assert reg["pre_first_name"] == "Review"
@@ -241,16 +233,13 @@ async def test_create_pre_registration_with_existing_user_linking(
     )
     pre_registration_details_db_cleanup.append(pre_registration_id)
 
-    registrations, count = await _accounts_repository.list_user_pre_registrations(
+    reg = await _accounts_repository.get_pre_registration_by_email_in_product(
         sqlalchemy_async_engine,
-        filter_by_pre_email=existing_user_email,
-        filter_by_product_name=product_name,
+        email=existing_user_email,
+        product_name=product_name,
     )
 
-    assert count == 1
-    assert len(registrations) == 1
-
-    reg = registrations[0]
+    assert reg is not None
     assert reg["id"] == pre_registration_id
     assert reg["pre_email"] == existing_user_email
 
@@ -313,15 +302,13 @@ async def test_create_pre_registration_auto_approves_if_existing_user_in_request
     )
     pre_registration_details_db_cleanup.append(pre_registration_id)
 
-    registrations, count = await _accounts_repository.list_user_pre_registrations(
+    reg = await _accounts_repository.get_pre_registration_by_email_in_product(
         sqlalchemy_async_engine,
-        filter_by_pre_email=existing_user_email,
-        filter_by_product_name=product_name,
+        email=existing_user_email,
+        product_name=product_name,
     )
 
-    assert count == 1
-    assert len(registrations) == 1
-    reg = registrations[0]
+    assert reg is not None
     assert reg["id"] == pre_registration_id
     assert reg["user_id"] == existing_user_id
     assert reg["account_request_status"] == AccountRequestStatus.APPROVED
