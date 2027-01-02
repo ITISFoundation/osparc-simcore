@@ -47,6 +47,8 @@ class RunMetadataDict(TypedDict, total=False):
     wallet_id: WalletID | None
     wallet_name: str | None
     project_metadata: ProjectMetadataDict
+    job_name: str
+    group_name: str
     encryption: JobEncryptionRunMetadataDict
 
 

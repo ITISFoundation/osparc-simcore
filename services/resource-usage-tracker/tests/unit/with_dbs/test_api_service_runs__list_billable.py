@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -13,6 +14,9 @@ from models_library.resource_tracker import (
     StartedAt,
 )
 from models_library.rest_ordering import OrderBy, OrderDirection
+from pytest_simcore.helpers.postgres_tools import (
+    sync_insert_and_get_row_lifespan,
+)
 from servicelib.rabbitmq import RabbitMQRPCClient
 from servicelib.rabbitmq._errors import RPCServerError
 from servicelib.rabbitmq.rpc_interfaces.resource_usage_tracker import (
@@ -191,6 +195,128 @@ async def test_rpc_list_service_runs_with_order_by__started_at(
     assert result.total == 2
 
     assert result.items[0].service_run_id == service_run_id
+
+
+_JOB_NAME_RUN_1 = "aortic valve model"
+_GROUP_NAME_RUN_1 = "batch 1"
+
+
+@pytest.fixture()
+def resource_tracker_setup_db_with_job_metadata(
+    postgres_db: sa.engine.Engine,
+    random_resource_tracker_service_run,
+) -> Iterator[None]:
+    """Two runs: one snapshotted with job and group names, one recorded without them.
+
+    The first run's job name sorts opposite to its parent project name, so an order by the displayed
+    name can tell the two apart.
+    """
+    with postgres_db.connect() as con:
+        con.execute(resource_tracker_service_runs.delete())
+        con.execute(resource_tracker_credit_transactions.delete())
+
+    primary_keys = [
+        resource_tracker_service_runs.c.product_name,
+        resource_tracker_service_runs.c.service_run_id,
+    ]
+    with ExitStack() as stack:
+        stack.enter_context(
+            sync_insert_and_get_row_lifespan(
+                postgres_db,
+                table=resource_tracker_service_runs,
+                values=random_resource_tracker_service_run(
+                    user_id=_USER_ID,
+                    service_run_id=_SERVICE_RUN_ID_1,
+                    product_name="osparc",
+                    root_parent_project_name="zzz parent project",
+                    service_additional_metadata={"job_name": _JOB_NAME_RUN_1, "group_name": _GROUP_NAME_RUN_1},
+                ),
+                pk_cols=primary_keys,
+            )
+        )
+        stack.enter_context(
+            sync_insert_and_get_row_lifespan(
+                postgres_db,
+                table=resource_tracker_service_runs,
+                values=random_resource_tracker_service_run(
+                    user_id=_USER_ID,
+                    service_run_id=_SERVICE_RUN_ID_2,
+                    product_name="osparc",
+                    root_parent_project_name="mmm parent project",
+                ),
+                pk_cols=primary_keys,
+            )
+        )
+        yield
+
+
+@pytest.mark.rpc_test
+async def test_rpc_list_service_runs_serves_job_metadata_of_the_run(
+    mocked_redis_server: None,
+    postgres_db: sa.engine.Engine,
+    resource_tracker_setup_db_with_job_metadata: None,
+    rpc_client: RabbitMQRPCClient,
+):
+    result = await service_runs.get_service_run_page(
+        rpc_client,
+        user_id=_USER_ID,
+        product_name="osparc",
+        order_by=OrderBy(field="service_run_id", direction=OrderDirection.ASC),
+    )
+    assert isinstance(result, ServiceRunPage)
+    assert result.total == 2
+    by_run_id = {item.service_run_id: item for item in result.items}
+    assert by_run_id[_SERVICE_RUN_ID_1].job_name == _JOB_NAME_RUN_1
+    assert by_run_id[_SERVICE_RUN_ID_1].group_name == _GROUP_NAME_RUN_1
+    # a run recorded before the names were snapshotted serves none of them
+    assert by_run_id[_SERVICE_RUN_ID_2].job_name is None
+    assert by_run_id[_SERVICE_RUN_ID_2].group_name is None
+
+
+@pytest.mark.rpc_test
+async def test_rpc_list_service_runs_with_order_by__project_display_name(
+    mocked_redis_server: None,
+    postgres_db: sa.engine.Engine,
+    resource_tracker_setup_db_with_job_metadata: None,
+    rpc_client: RabbitMQRPCClient,
+):
+    # the displayed name is the job name, falling back to the parent project name
+    result = await service_runs.get_service_run_page(
+        rpc_client,
+        user_id=_USER_ID,
+        product_name="osparc",
+        order_by=OrderBy(field="project_display_name", direction=OrderDirection.ASC),
+    )
+    assert isinstance(result, ServiceRunPage)
+    assert result.total == 2
+    assert [item.service_run_id for item in result.items] == [_SERVICE_RUN_ID_1, _SERVICE_RUN_ID_2]
+
+    result = await service_runs.get_service_run_page(
+        rpc_client,
+        user_id=_USER_ID,
+        product_name="osparc",
+        order_by=OrderBy(field="project_display_name", direction=OrderDirection.DESC),
+    )
+    assert [item.service_run_id for item in result.items] == [_SERVICE_RUN_ID_2, _SERVICE_RUN_ID_1]
+
+
+@pytest.mark.rpc_test
+async def test_rpc_list_service_runs_with_order_by__group_name(
+    mocked_redis_server: None,
+    postgres_db: sa.engine.Engine,
+    resource_tracker_setup_db_with_job_metadata: None,
+    rpc_client: RabbitMQRPCClient,
+):
+    result = await service_runs.get_service_run_page(
+        rpc_client,
+        user_id=_USER_ID,
+        product_name="osparc",
+        order_by=OrderBy(field="group_name", direction=OrderDirection.ASC),
+    )
+    assert isinstance(result, ServiceRunPage)
+    assert result.total == 2
+    assert result.items[0].service_run_id == _SERVICE_RUN_ID_1
+    assert result.items[-1].service_run_id == _SERVICE_RUN_ID_2
 
 
 @pytest.mark.rpc_test

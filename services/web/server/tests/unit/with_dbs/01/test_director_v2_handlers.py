@@ -289,6 +289,104 @@ async def test_start_computation_with_invalid_encryption(
         assert expected_error_fragment in str(error)
 
 
+_JOB_NAME = "spinal cord model"
+_GROUP_NAME = "batch 12"
+
+
+@pytest.fixture
+async def user_project_with_custom_metadata(
+    request: pytest.FixtureRequest,
+    sqlalchemy_async_engine: AsyncEngine,
+    user_project: ProjectDict,
+) -> AsyncIterator[ProjectDict]:
+    """user_project with the parametrized custom metadata attached"""
+    # pylint: disable=contextmanager-generator-missing-cleanup
+    async with insert_and_get_row_lifespan(
+        sqlalchemy_async_engine,
+        table=projects_metadata,
+        values={"project_uuid": user_project["uuid"], "custom": request.param},
+        pk_col=projects_metadata.c.project_uuid,
+    ):
+        yield user_project
+
+
+def _capture_start_computation_options(mocker: MockerFixture) -> list[dict[str, Any]]:
+    start_options: list[dict[str, Any]] = []
+    original_start = DirectorV2RestClient.start_computation
+
+    async def _spy_start(*args, **options: Any) -> tuple[str, int]:
+        start_options.append(options)
+        return await original_start(*args, **options)
+
+    mocker.patch.object(DirectorV2RestClient, "start_computation", new=_spy_start)
+    return start_options
+
+
+@pytest.mark.parametrize(
+    "user_project_with_custom_metadata, expected_job_metadata",
+    [
+        pytest.param(
+            {"job_name": _JOB_NAME, "group_name": _GROUP_NAME},
+            {"job_name": _JOB_NAME, "group_name": _GROUP_NAME},
+            id="names_are_forwarded",
+        ),
+        pytest.param(
+            {"job_name": 12, "group_name": 3.5},
+            {"job_name": "12", "group_name": "3.5"},
+            id="numbers_are_cast_to_strings",
+        ),
+        pytest.param({"job_name": "", "group_name": ""}, {}, id="empty_values_are_not_forwarded"),
+    ],
+    indirect=["user_project_with_custom_metadata"],
+)
+@pytest.mark.parametrize(*standard_role_response(), ids=str)
+async def test_start_computation_forwards_job_name_and_group_name(
+    director_v2_service_mock: AioResponsesMock,
+    mocker: MockerFixture,
+    client: TestClient,
+    logged_user: LoggedUser,
+    user_project_with_custom_metadata: ProjectDict,
+    expected_job_metadata: dict[str, str],
+    user_role: UserRole,
+    expected: ExpectedResponse,
+):
+    assert client.app
+    captured_options = _capture_start_computation_options(mocker)
+
+    url = client.app.router["start_computation"].url_for(project_id=user_project_with_custom_metadata["uuid"])
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_201_CREATED if user_role == UserRole.GUEST else expected.created)
+
+    if user_role != UserRole.ANONYMOUS:
+        assert len(captured_options) == 1
+        forwarded = {name: value for name, value in captured_options[0].items() if name in ("job_name", "group_name")}
+        assert forwarded == expected_job_metadata
+
+
+@pytest.mark.parametrize(*standard_role_response(), ids=str)
+async def test_start_computation_omits_job_metadata_of_a_project_without_it(
+    director_v2_service_mock: AioResponsesMock,
+    mocker: MockerFixture,
+    client: TestClient,
+    logged_user: LoggedUser,
+    user_project: ProjectDict,
+    user_role: UserRole,
+    expected: ExpectedResponse,
+):
+    # a project with no custom metadata must not start a run carrying placeholder names
+    assert client.app
+    captured_options = _capture_start_computation_options(mocker)
+
+    url = client.app.router["start_computation"].url_for(project_id=user_project["uuid"])
+    rsp = await client.post(f"{url}")
+    await assert_status(rsp, status.HTTP_201_CREATED if user_role == UserRole.GUEST else expected.created)
+
+    if user_role != UserRole.ANONYMOUS:
+        assert len(captured_options) == 1
+        assert "job_name" not in captured_options[0]
+        assert "group_name" not in captured_options[0]
+
+
 @pytest.mark.parametrize(*standard_role_response(), ids=str)
 async def test_get_computation(
     director_v2_service_mock: AioResponsesMock,

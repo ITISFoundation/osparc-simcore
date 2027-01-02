@@ -28382,6 +28382,32 @@
                 "type": "null"
               }
             ]
+          },
+          "job_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Name"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
+          },
+          "project_display_name": {
+            "type": "string",
+            "title": "Project Display Name"
           }
         },
         "type": "object",
@@ -28405,7 +28431,10 @@
           "stopped_at",
           "service_run_status",
           "credit_cost",
-          "transaction_status"
+          "transaction_status",
+          "job_name",
+          "group_name",
+          "project_display_name"
         ],
         "title": "ServiceRunGet"
       },

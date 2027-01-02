@@ -72,6 +72,15 @@ class ComputationCreate(BaseModel):
         ),
     ] = None
 
+    job_name: Annotated[
+        str | None,
+        Field(description="Display name of the job, taken from the project's custom metadata"),
+    ] = None
+    group_name: Annotated[
+        str | None,
+        Field(description="Display name of the group of runs this job belongs to"),
+    ] = None
+
     encryption: Annotated[
         JobEncryptionContextMetadata | None,
         Field(description="Optional job encryption context to decrypt input files and encrypt output files"),
