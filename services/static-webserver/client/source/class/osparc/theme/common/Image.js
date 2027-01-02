@@ -86,6 +86,7 @@ qx.Class.define("osparc.theme.common.Image",
       "select-column-order" : "@MaterialIcons/reorder/15",
       "table-ascending" : "@MaterialIcons/keyboard_arrow_up/14",
       "table-descending" : "@MaterialIcons/keyboard_arrow_down/14",
+      "table-sortable" : "@MaterialIcons/swap_vert/14",
 
       // tree virtual
       "treevirtual-line" : "decoration/treevirtual/line.gif",

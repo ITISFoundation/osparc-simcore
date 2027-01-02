@@ -48,6 +48,9 @@ qx.Class.define("osparc.Application", {
       // keep font icons at their postfix size across re-layouts / theme switches (see the class)
       osparc.wrapper.ImageFontIcon.patch();
 
+      // show sort order and sortability in the header of every table column (see the class)
+      osparc.ui.table.headerrenderer.SortableHeader.registerAsDefault();
+
       // Enable logging in debug variant
       if (qx.core.Environment.get("qx.debug")) {
         // support native logging capabilities, e.g. Firebug for Firefox

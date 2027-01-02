@@ -117,7 +117,7 @@ qx.Class.define("osparc.desktop.credits.UsageTable", {
       },
       TAGS: {
         id: "tags",
-        column: 7,
+        column: 8,
         label: qx.locale.Manager.tr("Tags"),
         width: 80
       },
