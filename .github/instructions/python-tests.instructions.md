@@ -1,7 +1,7 @@
 ---
-applyTo: '**/test*.py,**/conftest.py,**/tests/**/*.py,**/pytest_simcore/**/*.py'
+description: "Use when writing or changing Python tests: structure, parametrization, fixtures, shared test data types, file naming, and how to run tests."
+applyTo: "**/test*.py,**/conftest.py,**/tests/**/*.py,**/pytest_simcore/**/*.py"
 ---
-
 
 # Python test instructions
 

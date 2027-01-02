@@ -27,7 +27,7 @@ from pytest_simcore.helpers.webserver_users import UserInfoDict
 from simcore_service_webserver.chatbot import _process_chatbot_trigger_service
 from simcore_service_webserver.chatbot._client import Message
 from simcore_service_webserver.chatbot._process_chatbot_trigger_service import (
-    _SUPPORT_ROLE_NAME,
+    _SUPPORT_PARTICIPANT_NAME,
     _process_chatbot_trigger_message,
 )
 from simcore_service_webserver.conversations import conversations_service
@@ -205,7 +205,7 @@ def _make_message(
     )
 
 
-async def test_developer_instruction_never_offers_support_role_name_as_customer_name(
+async def test_developer_instruction_never_offers_support_participant_name_as_customer_name(
     app_environment: EnvVarsDict,
     client: TestClient,
     user: UserInfoDict,
@@ -253,7 +253,7 @@ async def test_developer_instruction_never_offers_support_role_name_as_customer_
         conversation_id=conversation_id,
     )
     instruction = await _trigger([customer_question])
-    assert _SUPPORT_ROLE_NAME not in instruction, instruction
+    assert _SUPPORT_PARTICIPANT_NAME not in instruction, instruction
 
     # 2) a support team member replied: the chatbot is told about them, but explicitly
     #    not to use that name to address the customer
@@ -264,7 +264,7 @@ async def test_developer_instruction_never_offers_support_role_name_as_customer_
         conversation_id=conversation_id,
     )
     instruction = await _trigger([customer_question, staff_reply])
-    assert _SUPPORT_ROLE_NAME in instruction, instruction
+    assert _SUPPORT_PARTICIPANT_NAME in instruction, instruction
     assert "Never address the user you are answering by that name" in instruction, instruction
 
     # 3) a customer who happens to carry the support team member's name: the note stays
@@ -272,7 +272,7 @@ async def test_developer_instruction_never_offers_support_role_name_as_customer_
     mocker.patch.object(
         users_service,
         "get_user_fullname",
-        return_value=FullNameDict(first_name=_SUPPORT_ROLE_NAME, last_name=None),
+        return_value=FullNameDict(first_name=_SUPPORT_PARTICIPANT_NAME, last_name=None),
     )
     instruction = await _trigger([customer_question])
-    assert _SUPPORT_ROLE_NAME not in instruction, instruction
+    assert _SUPPORT_PARTICIPANT_NAME not in instruction, instruction
