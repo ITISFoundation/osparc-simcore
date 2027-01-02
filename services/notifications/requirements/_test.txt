@@ -50,7 +50,7 @@ coverage==7.17.3
     # via
     #   -r requirements/_test.in
     #   pytest-cov
-debugpy==1.8.22
+debugpy==1.8.23
     # via pytest-celery
 docker==7.2.0
     # via
