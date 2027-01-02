@@ -1,9 +1,11 @@
 import logging
+import re
 from collections import deque
 from collections.abc import Coroutine
 from functools import cached_property
-from typing import Any, Final
+from typing import Annotated, Any, Final
 
+from annotated_types import doc
 from fastapi import FastAPI, status
 from httpx2 import AsyncClient
 from models_library.api_schemas_dynamic_sidecar.containers import (
@@ -34,6 +36,7 @@ from servicelib.long_running_tasks.models import (
     TaskId,
 )
 from servicelib.utils import logged_gather
+from settings_library.utils_session import DEFAULT_SESSION_COOKIE_NAME
 
 from ....core.dynamic_services_settings.scheduler import (
     DynamicServicesSchedulerSettings,
@@ -46,6 +49,18 @@ from ._thin import ThinSidecarsClient
 _logger = logging.getLogger(__name__)
 
 _STATUS_POLL_INTERVAL: Final[PositiveFloat] = 1
+
+_REMOVE_SESSION_COOKIE_REPLACEMENTS: Final[
+    Annotated[
+        list[dict[str, str]],
+        doc("applied by Caddy to the Cookie request header in order; patterns are Go RE2"),
+    ]
+] = [
+    # `,` separates cookie pairs when Go joins duplicate `Cookie` headers over HTTP/2
+    {"search_regexp": rf"(^|[;,])\s*{re.escape(DEFAULT_SESSION_COOKIE_NAME)}=[^;,]*", "replace": ""},
+    {"search_regexp": r"^[\s]*[;,]\s*", "replace": ""},
+    {"search_regexp": r"[,;]\s*$", "replace": ""},
+]
 
 
 async def _debug_progress_callback(message: ProgressMessage, percent: ProgressPercent | None, task_id: TaskId) -> None:
@@ -467,6 +482,12 @@ def _get_proxy_configuration(entrypoint_container_name: str, service_port: PortI
                                 "handle": [
                                     {
                                         "handler": "reverse_proxy",
+                                        # the session cookie is scoped to all subdomains, so it arrives here for the
+                                        # auth middleware in front of this proxy to authenticate the user; the user
+                                        # service must not receive it
+                                        "headers": {
+                                            "request": {"replace": {"Cookie": _REMOVE_SESSION_COOKIE_REPLACEMENTS}}
+                                        },
                                         "upstreams": [{"dial": f"{entrypoint_container_name}:{service_port}"}],
                                     }
                                 ]

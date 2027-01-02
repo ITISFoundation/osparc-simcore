@@ -1,9 +1,10 @@
 # pylint:disable=unused-argument
 # pylint:disable=redefined-outer-name
 
+import re
 from collections.abc import AsyncIterable, Callable, Generator
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, Final
 from unittest.mock import AsyncMock
 
 import pytest
@@ -18,10 +19,12 @@ from pytest_mock import MockerFixture
 from pytest_simcore.helpers.typing_env import EnvVarsDict
 from servicelib.fastapi.http_client_thin import ClientHttpError, UnexpectedStatusError
 from servicelib.tracing import TracingConfig
+from settings_library.utils_session import DEFAULT_SESSION_COOKIE_NAME
 from simcore_service_director_v2._meta import APP_NAME
 from simcore_service_director_v2.core.settings import AppSettings
 from simcore_service_director_v2.modules.dynamic_sidecar.api_client._public import (
     SidecarsClient,
+    _get_proxy_configuration,
     get_sidecars_client,
     remove_sidecars_client,
     shutdown,
@@ -386,3 +389,41 @@ async def test_remove_sidecars_client_missing_client_is_a_noop(sidecars_client: 
     await remove_sidecars_client(app, faker.uuid4(cast_to=None))
 
     assert set(app.state.sidecars_api_clients) == existing_node_ids
+
+
+_SESSION_COOKIE: Final[str] = f'{DEFAULT_SESSION_COOKIE_NAME}="gAAAAABn-fake_session=="'
+
+
+@pytest.mark.parametrize(
+    "cookie_header, expected_forwarded",
+    [
+        pytest.param(_SESSION_COOKIE, "", id="only-session-cookie"),
+        pytest.param(f"{_SESSION_COOKIE}; _xsrf=2|abc; theme=dark", "_xsrf=2|abc; theme=dark", id="first"),
+        pytest.param(f"_xsrf=2|abc; {_SESSION_COOKIE}; theme=dark", "_xsrf=2|abc; theme=dark", id="in-between"),
+        pytest.param(f"_xsrf=2|abc; theme=dark; {_SESSION_COOKIE}", "_xsrf=2|abc; theme=dark", id="last"),
+        pytest.param(f"{_SESSION_COOKIE}; {_SESSION_COOKIE};{_SESSION_COOKIE}; a=1", "a=1", id="repeated"),
+        pytest.param(f"theme=a, {_SESSION_COOKIE}", "theme=a", id="comma-last"),
+        pytest.param(f"{_SESSION_COOKIE}, theme=a", "theme=a", id="comma-first"),
+        pytest.param(f"theme=a, {_SESSION_COOKIE}; c=1", "theme=a; c=1", id="comma-then-semicolon"),
+        pytest.param(
+            f"my-{DEFAULT_SESSION_COOKIE_NAME}=1; {DEFAULT_SESSION_COOKIE_NAME}-mine=2",
+            f"my-{DEFAULT_SESSION_COOKIE_NAME}=1; {DEFAULT_SESSION_COOKIE_NAME}-mine=2",
+            id="cookies-of-the-service-with-similar-names",
+        ),
+        pytest.param("_xsrf=2|abc; theme=dark", "_xsrf=2|abc; theme=dark", id="no-session-cookie"),
+    ],
+)
+def test_proxy_configuration_does_not_forward_session_cookie(cookie_header: str, expected_forwarded: str):
+    proxy_configuration = _get_proxy_configuration("a_test_container", 8888)
+
+    (route,) = proxy_configuration["apps"]["http"]["servers"]["userservice"]["routes"]
+    (reverse_proxy,) = route["handle"]
+    assert reverse_proxy["handler"] == "reverse_proxy"
+    assert reverse_proxy["upstreams"] == [{"dial": "a_test_container:8888"}]
+
+    # what Caddy does with `headers.request.replace` before it sends the request upstream
+    forwarded = cookie_header
+    for replacement in reverse_proxy["headers"]["request"]["replace"]["Cookie"]:
+        forwarded = re.sub(replacement["search_regexp"], replacement["replace"], forwarded)
+
+    assert forwarded == expected_forwarded
