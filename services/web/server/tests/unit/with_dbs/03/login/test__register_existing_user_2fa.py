@@ -9,7 +9,6 @@ factor as auth_login.
 """
 
 import contextlib
-from collections.abc import AsyncIterator
 from unittest import mock
 
 import pytest
@@ -24,16 +23,7 @@ from pytest_simcore.helpers.assert_checks import assert_status
 from pytest_simcore.helpers.webserver_login import NewInvitation, NewUser
 from pytest_simcore.helpers.webserver_users import DEFAULT_TEST_PASSWORD, UserInfoDict
 from servicelib.aiohttp import status
-from simcore_postgres_database.models.wallets import wallets
-from simcore_service_webserver.db.models import (
-    GroupType,
-    UserStatus,
-    confirmations,
-    groups,
-    products,
-    user_to_groups,
-    users,
-)
+from simcore_service_webserver.db.models import UserStatus, users
 from simcore_service_webserver.db.plugin import get_asyncpg_engine
 from simcore_service_webserver.login import _auth_service, _invitations_service
 from simcore_service_webserver.login._controller.rest._rest_dependencies import (
@@ -66,51 +56,6 @@ def postgres_db(postgres_db_with_2fa_enabled_for_osparc: sa.engine.Engine) -> sa
     return postgres_db_with_2fa_enabled_for_osparc
 
 
-@pytest.fixture
-async def victim_outside_product(
-    client: TestClient,
-    user_email: str,
-) -> AsyncIterator[UserInfoDict]:
-    """Existing ACTIVE account that is NOT a member of the default product:
-    the state where /auth/register reaches the existing-user branch
-    """
-    assert client.app
-    async with NewUser(
-        user_data={"email": user_email, "status": UserStatus.ACTIVE.name},
-        app=client.app,
-    ) as user:
-        # NewUser auto-joins the default product: remove that membership (and
-        # commit it) so that registration in the default product reaches the
-        # existing-user branch instead of raising 409
-        async with get_asyncpg_engine(client.app).begin() as conn:
-            product_group_ids = (
-                (await conn.execute(sa.select(products.c.group_id).where(products.c.group_id.is_not(None))))
-                .scalars()
-                .all()
-            )
-            await conn.execute(
-                user_to_groups.delete().where(
-                    (user_to_groups.c.uid == user["id"]) & (user_to_groups.c.gid.in_(product_group_ids))
-                )
-            )
-        try:
-            yield user
-        finally:
-            # rows referencing the user (directly or via its personal group)
-            # must go before the user teardown in NewUser.__aexit__:
-            # - invitation confirmations (FK to users)
-            # - wallets, created by the product-access grant, whose gid is
-            #   RESTRICTed to the user's owner group
-            async with get_asyncpg_engine(client.app).begin() as conn:
-                primary_gid = (
-                    sa.select(user_to_groups.c.gid)
-                    .select_from(sa.join(groups, user_to_groups, user_to_groups.c.gid == groups.c.gid))
-                    .where((user_to_groups.c.uid == user["id"]) & (groups.c.type == GroupType.PRIMARY))
-                )
-                await conn.execute(wallets.delete().where(wallets.c.owner.in_(primary_gid)))
-                await conn.execute(confirmations.delete().where(confirmations.c.user_id == user["id"]))
-
-
 async def _create_invitation_code(
     client: TestClient,
     issuer: UserInfoDict,
@@ -134,13 +79,13 @@ async def _create_invitation_code(
     return confirmation.code.get_secret_value()
 
 
-async def _register_victim(client: TestClient, victim: UserInfoDict, invitation: str) -> ClientResponse:
+async def _register_user(client: TestClient, user: UserInfoDict, invitation: str) -> ClientResponse:
     assert client.app
     url = client.app.router["auth_register"].url_for()
     return await client.post(
         f"{url}",
         json={
-            "email": victim["email"],
+            "email": user["email"],
             "password": DEFAULT_TEST_PASSWORD,
             "invitation": invitation,
         },
@@ -163,7 +108,7 @@ async def _register(client: TestClient, *, email: str, password: str, invitation
 
 async def test_register_existing_sms_account_continues_over_registered_phone(
     client: TestClient,
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
     user_phone_number: str,
     mocked_twilio_service: dict[str, MockType],
     mocked_notifications_service_send_message_from_template: mock.AsyncMock,
@@ -173,19 +118,19 @@ async def test_register_existing_sms_account_continues_over_registered_phone(
     and the half-open session may resend and then complete via auth_login_2fa
     """
     assert client.app
-    victim = victim_outside_product
+    user = active_user_outside_product
     async with get_asyncpg_engine(client.app).begin() as conn:
-        await conn.execute(users.update().values(phone=user_phone_number).where(users.c.id == victim["id"]))
+        await conn.execute(users.update().values(phone=user_phone_number).where(users.c.id == user["id"]))
     await user_preferences_service.set_frontend_user_preference(
         client.app,
-        user_id=UserID(victim["id"]),
+        user_id=UserID(user["id"]),
         product_name="osparc",
         frontend_preference_identifier=TwoFAFrontendUserPreference().preference_identifier,
         value=TwoFactorAuthenticationMethod.SMS,
     )
 
-    invitation = await _create_invitation_code(client, victim)
-    response = await _register_victim(client, victim, invitation)
+    invitation = await _create_invitation_code(client, user)
+    response = await _register_user(client, user, invitation)
     data, _ = await assert_status(response, status.HTTP_202_ACCEPTED)
     assert data["name"] == CODE_2FA_SMS_CODE_REQUIRED
 
@@ -201,14 +146,14 @@ async def test_register_existing_sms_account_continues_over_registered_phone(
     # the continuation access grants cover resend: a second code goes to the
     # same phone; the login below proves the delivered value is the valid one
     url = client.app.router["auth_resend_2fa_code"].url_for()
-    response = await client.post(f"{url}", json={"email": victim["email"], "via": "SMS"})
+    response = await client.post(f"{url}", json={"email": user["email"], "via": "SMS"})
     await assert_status(response, status.HTTP_200_OK)
     assert mocked_twilio_service["send_sms_code"].call_count == 2
     assert mocked_twilio_service["send_sms_code"].call_args.kwargs["phone_number"] == user_phone_number
     resent_code = mocked_twilio_service["send_sms_code"].call_args.kwargs["code"]
 
     url = client.app.router["auth_login_2fa"].url_for()
-    response = await client.post(f"{url}", json={"email": victim["email"], "code": resent_code})
+    response = await client.post(f"{url}", json={"email": user["email"], "code": resent_code})
     data, _ = await assert_status(response, status.HTTP_200_OK)
     assert MSG_LOGGED_IN in data["message"]
 
@@ -219,24 +164,24 @@ async def test_register_existing_sms_account_continues_over_registered_phone(
 
 async def test_register_existing_email_2fa_account_resends_and_completes(
     client: TestClient,
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
     mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     """An existing account with the EMAIL preference gets 202 EMAIL_CODE_REQUIRED
     and completes through auth_resend_2fa_code + auth_login_2fa
     """
     assert client.app
-    victim = victim_outside_product
+    user = active_user_outside_product
     await user_preferences_service.set_frontend_user_preference(
         client.app,
-        user_id=UserID(victim["id"]),
+        user_id=UserID(user["id"]),
         product_name="osparc",
         frontend_preference_identifier=TwoFAFrontendUserPreference().preference_identifier,
         value=TwoFactorAuthenticationMethod.EMAIL,
     )
 
-    invitation = await _create_invitation_code(client, victim)
-    response = await _register_victim(client, victim, invitation)
+    invitation = await _create_invitation_code(client, user)
+    response = await _register_user(client, user, invitation)
     data, _ = await assert_status(response, status.HTTP_202_ACCEPTED)
     assert data["name"] == CODE_2FA_EMAIL_CODE_REQUIRED
 
@@ -257,13 +202,13 @@ async def test_register_existing_email_2fa_account_resends_and_completes(
     # a second code goes to the same address; the login below proves the
     # delivered value is the valid one
     url = client.app.router["auth_resend_2fa_code"].url_for()
-    response = await client.post(f"{url}", json={"email": victim["email"], "via": "Email"})
+    response = await client.post(f"{url}", json={"email": user["email"], "via": "Email"})
     await assert_status(response, status.HTTP_200_OK)
     assert len(_email_codes()) == 2
     resent_code = _email_codes()[-1]
 
     url = client.app.router["auth_login_2fa"].url_for()
-    response = await client.post(f"{url}", json={"email": victim["email"], "code": resent_code})
+    response = await client.post(f"{url}", json={"email": user["email"], "code": resent_code})
     data, _ = await assert_status(response, status.HTTP_200_OK)
     assert MSG_LOGGED_IN in data["message"]
 
@@ -273,7 +218,7 @@ async def test_register_existing_email_2fa_account_resends_and_completes(
 
 async def test_register_existing_account_delivery_failure_falls_back_to_login(
     client: TestClient,
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
     user_phone_number: str,
     mocked_twilio_service: dict[str, MockType],
 ):
@@ -281,53 +226,53 @@ async def test_register_existing_account_delivery_failure_falls_back_to_login(
     a sign-in hint; registering again is a 409, and auth_login delivers the code
     """
     assert client.app
-    victim = victim_outside_product
+    user = active_user_outside_product
     async with get_asyncpg_engine(client.app).begin() as conn:
-        await conn.execute(users.update().values(phone=user_phone_number).where(users.c.id == victim["id"]))
+        await conn.execute(users.update().values(phone=user_phone_number).where(users.c.id == user["id"]))
     await user_preferences_service.set_frontend_user_preference(
         client.app,
-        user_id=UserID(victim["id"]),
+        user_id=UserID(user["id"]),
         product_name="osparc",
         frontend_preference_identifier=TwoFAFrontendUserPreference().preference_identifier,
         value=TwoFactorAuthenticationMethod.SMS,
     )
 
     mocked_twilio_service["send_sms_code"].side_effect = SendingVerificationSmsError(
-        details="twilio down", user_id=victim["id"], twilio_error=Exception()
+        details="twilio down", user_id=user["id"], twilio_error=Exception()
     )
-    invitation = await _create_invitation_code(client, victim)
-    response = await _register_victim(client, victim, invitation)
+    invitation = await _create_invitation_code(client, user)
+    response = await _register_user(client, user, invitation)
     _, error = await assert_status(response, status.HTTP_503_SERVICE_UNAVAILABLE)
     assert MSG_2FA_UNAVAILABLE_AFTER_REGISTRATION in error["message"]
 
     # the account is enrolled: registering again is no way forward
-    response = await _register_victim(client, victim, await _create_invitation_code(client, victim))
+    response = await _register_user(client, user, await _create_invitation_code(client, user))
     await assert_status(response, status.HTTP_409_CONFLICT)
 
     # signing in is
     mocked_twilio_service["send_sms_code"].side_effect = None
     url = client.app.router["auth_login"].url_for()
-    response = await client.post(f"{url}", json={"email": victim["email"], "password": DEFAULT_TEST_PASSWORD})
+    response = await client.post(f"{url}", json={"email": user["email"], "password": DEFAULT_TEST_PASSWORD})
     data, _ = await assert_status(response, status.HTTP_202_ACCEPTED)
     assert data["name"] == CODE_2FA_SMS_CODE_REQUIRED
 
 
 async def test_register_existing_user_password_alone_gets_no_session(
     client: TestClient,
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
     clean_login_throttle_state: None,
 ):
     """Wrong password through /auth/register is a failed login, never a
-    session grant on the victim's account, and it leaves the code usable
+    session grant on the user's account, and it leaves the code usable
     """
     assert client.app
-    code = await _create_invitation_code(client, victim_outside_product)
+    code = await _create_invitation_code(client, active_user_outside_product)
 
     url = client.app.router["auth_register"].url_for()
     response = await client.post(
         url.path,
         json={
-            "email": victim_outside_product["email"],
+            "email": active_user_outside_product["email"],
             "password": "wrong-password-9f3k",
             "invitation": code,
         },
@@ -340,21 +285,21 @@ async def test_register_existing_user_password_alone_gets_no_session(
 
 async def test_register_existing_account_keeps_its_expiry_with_trial_invitation(
     client: TestClient,
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
     mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     """A trial invitation cannot impose an expiry on an account that already exists"""
     assert client.app
-    victim = victim_outside_product
+    user = active_user_outside_product
 
     async def _expires_at() -> object:
         async with get_asyncpg_engine(client.app).connect() as conn:
-            return (await conn.execute(sa.select(users.c.expires_at).where(users.c.id == victim["id"]))).scalar()
+            return (await conn.execute(sa.select(users.c.expires_at).where(users.c.id == user["id"]))).scalar()
 
     assert await _expires_at() is None
 
-    code = await _create_invitation_code(client, victim, trial_days=30)
-    response = await _register_victim(client, victim, code)
+    code = await _create_invitation_code(client, user, trial_days=30)
+    response = await _register_user(client, user, code)
     await assert_status(response, status.HTTP_202_ACCEPTED)
 
     assert await _expires_at() is None
@@ -362,7 +307,7 @@ async def test_register_existing_account_keeps_its_expiry_with_trial_invitation(
 
 async def test_register_existing_user_granted_when_product_has_no_2fa(
     client: TestClient,
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
     mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     """An existing account on a product without LOGIN_2FA_REQUIRED gets its
@@ -374,8 +319,8 @@ async def test_register_existing_user_granted_when_product_has_no_2fa(
         update={"LOGIN_2FA_REQUIRED": False}
     )
 
-    code = await _create_invitation_code(client, victim_outside_product)
-    response = await _register_victim(client, victim_outside_product, code)
+    code = await _create_invitation_code(client, active_user_outside_product)
+    response = await _register_user(client, active_user_outside_product, code)
     data, _ = await assert_status(response, status.HTTP_200_OK)
     assert MSG_LOGGED_IN in data["message"]
 
@@ -385,23 +330,23 @@ async def test_register_existing_user_granted_when_product_has_no_2fa(
 
 async def test_register_existing_tester_is_granted_without_second_factor(
     client: TestClient,
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
     mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     """TESTER accounts skip the second factor, also entering through /auth/register"""
     assert client.app
     async with get_asyncpg_engine(client.app).begin() as conn:
-        await conn.execute(users.update().values(role="TESTER").where(users.c.id == victim_outside_product["id"]))
+        await conn.execute(users.update().values(role="TESTER").where(users.c.id == active_user_outside_product["id"]))
 
-    code = await _create_invitation_code(client, victim_outside_product)
-    response = await _register_victim(client, victim_outside_product, code)
+    code = await _create_invitation_code(client, active_user_outside_product)
+    response = await _register_user(client, active_user_outside_product, code)
     data, _ = await assert_status(response, status.HTTP_200_OK)
     assert MSG_LOGGED_IN in data["message"]
 
 
 async def test_register_granted_session_caps_code_resends(
     client: TestClient,
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
     mocked_notifications_service_send_message_from_template: mock.AsyncMock,
     mocker: MockerFixture,
 ):
@@ -417,42 +362,42 @@ async def test_register_granted_session_caps_code_resends(
     )
     await user_preferences_service.set_frontend_user_preference(
         client.app,
-        user_id=UserID(victim_outside_product["id"]),
+        user_id=UserID(active_user_outside_product["id"]),
         product_name="osparc",
         frontend_preference_identifier=TwoFAFrontendUserPreference().preference_identifier,
         value=TwoFactorAuthenticationMethod.EMAIL,
     )
 
-    code = await _create_invitation_code(client, victim_outside_product)
-    response = await _register_victim(client, victim_outside_product, code)
+    code = await _create_invitation_code(client, active_user_outside_product)
+    response = await _register_user(client, active_user_outside_product, code)
     await assert_status(response, status.HTTP_202_ACCEPTED)
 
     url = client.app.router["auth_resend_2fa_code"].url_for()
     for _ in range(MAX_2FA_CODE_RESEND):
-        response = await client.post(f"{url}", json={"email": victim_outside_product["email"], "via": "Email"})
+        response = await client.post(f"{url}", json={"email": active_user_outside_product["email"], "via": "Email"})
         await assert_status(response, status.HTTP_200_OK)
 
-    response = await client.post(f"{url}", json={"email": victim_outside_product["email"], "via": "Email"})
+    response = await client.post(f"{url}", json={"email": active_user_outside_product["email"], "via": "Email"})
     assert response.status == status.HTTP_401_UNAUTHORIZED
 
 
 async def test_register_existing_user_continues_with_second_factor(
     client: TestClient,
     user_phone_number: str,
-    victim_outside_product: UserInfoDict,
+    active_user_outside_product: UserInfoDict,
     mocked_twilio_service: dict[str, MockType],
     mocked_notifications_service_send_message_from_template: mock.AsyncMock,
 ):
     assert client.app
-    assert victim_outside_product["raw_password"] == DEFAULT_TEST_PASSWORD
-    code = await _create_invitation_code(client, victim_outside_product)
+    assert active_user_outside_product["raw_password"] == DEFAULT_TEST_PASSWORD
+    code = await _create_invitation_code(client, active_user_outside_product)
 
     # 1. password check -> second factor required, no identity granted
     url = client.app.router["auth_register"].url_for()
     response = await client.post(
         url.path,
         json={
-            "email": victim_outside_product["email"],
+            "email": active_user_outside_product["email"],
             "password": DEFAULT_TEST_PASSWORD,
             "invitation": code,
         },
@@ -469,7 +414,7 @@ async def test_register_existing_user_continues_with_second_factor(
     url = client.app.router["auth_login_2fa"].url_for()
     response = await client.post(
         url.path,
-        json={"email": victim_outside_product["email"], "code": "000000"},
+        json={"email": active_user_outside_product["email"], "code": "000000"},
     )
     await assert_status(response, status.HTTP_401_UNAUTHORIZED)
 
@@ -478,7 +423,7 @@ async def test_register_existing_user_continues_with_second_factor(
     url = client.app.router["auth_register_phone"].url_for()
     response = await client.post(
         url.path,
-        json={"email": victim_outside_product["email"], "phone": phone},
+        json={"email": active_user_outside_product["email"], "phone": phone},
     )
     await assert_status(response, status.HTTP_202_ACCEPTED)
     kwargs = mocked_twilio_service["send_sms_code"].call_args.kwargs
@@ -488,7 +433,7 @@ async def test_register_existing_user_continues_with_second_factor(
     response = await client.post(
         url.path,
         json={
-            "email": victim_outside_product["email"],
+            "email": active_user_outside_product["email"],
             "phone": phone,
             "code": received_code,
         },
