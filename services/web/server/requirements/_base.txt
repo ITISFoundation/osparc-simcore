@@ -589,7 +589,7 @@ truststore==0.10.5
     #   httpx2
 twilio==9.13.1
     # via -r requirements/_base.in
-typer==0.29.1
+typer==0.29.5
     # via
     #   -c requirements/../../../../packages/service-library/requirements/_base.txt
     #   -r requirements/../../../../packages/celery-library/requirements/../../../packages/service-library/requirements/../../../packages/settings-library/requirements/_base.in
