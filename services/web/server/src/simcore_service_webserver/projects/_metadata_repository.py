@@ -1,17 +1,20 @@
 import functools
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 import sqlalchemy as sa
 from aiohttp import web
 from models_library.api_schemas_webserver.projects_metadata import MetadataDict
 from models_library.projects import ProjectID
 from models_library.projects_nodes_io import NodeID
-from pydantic import TypeAdapter
+from models_library.users import UserID
+from pydantic import TypeAdapter, ValidationError
 from simcore_postgres_database import utils_projects_metadata
+from simcore_postgres_database.models.projects import projects
 from simcore_postgres_database.models.projects_metadata import projects_metadata
 from simcore_postgres_database.utils_projects_metadata import (
     DBProjectInvalidAncestorsError,
+    DBProjectInvalidCustomMetadataError,
     DBProjectInvalidParentNodeError,
     DBProjectInvalidParentProjectError,
     DBProjectNotFoundError,
@@ -29,6 +32,7 @@ from .exceptions import (
     NodeNotFoundError,
     ParentNodeNotFoundError,
     ParentProjectNotFoundError,
+    ProjectCustomMetadataCorruptedError,
     ProjectInvalidUsageError,
     ProjectNotFoundError,
 )
@@ -44,6 +48,8 @@ def _handle_projects_metadata_exceptions[F: Callable[..., Awaitable[Any]]](fct: 
 
         except DBProjectNotFoundError as err:
             raise ProjectNotFoundError(project_uuid=err.project_uuid) from err  # type: ignore[attr-defined] # context defined in pydantic error # pylint: disable=no-member
+        except DBProjectInvalidCustomMetadataError as err:
+            raise ProjectCustomMetadataCorruptedError(project_uuid=err.project_uuid) from err
         except ProjectNodesNodeNotFoundError as err:
             raise NodeNotFoundError(
                 project_uuid=err.project_uuid,  # type: ignore[attr-defined] # context defined in pydantic error # pylint: disable=no-member
@@ -80,12 +86,73 @@ async def get_project_custom_metadata(
     """
     Raises:
         ProjectNotFoundError
-        ValidationError: illegal metadata format in the database
+        ProjectCustomMetadataCorruptedError: illegal custom metadata in the database
     """
     async with pass_or_acquire_connection(engine, connection=connection) as connection_:
-        metadata = await utils_projects_metadata.get(connection_, project_uuid=project_uuid)
-        # NOTE: if no metadata in table, it returns None  -- which converts here to --> {}
-        return TypeAdapter(MetadataDict).validate_python(metadata.custom or {})
+        try:
+            metadata = await utils_projects_metadata.get(connection_, project_uuid=project_uuid)
+        except ValidationError as err:  # custom stored as neither dict nor None
+            raise DBProjectInvalidCustomMetadataError(project_uuid=f"{project_uuid}") from err
+        return _validated_custom(f"{project_uuid}", metadata.custom)
+
+
+def _validated_custom(project_uuid: str, custom: Any) -> MetadataDict:
+    try:
+        # NOTE: no metadata row gives None here -- which converts to --> {}
+        return TypeAdapter(MetadataDict).validate_python(custom if custom is not None else {})
+    except ValidationError as err:
+        raise DBProjectInvalidCustomMetadataError(project_uuid=project_uuid) from err
+
+
+class ProjectOwnerCustomMetadata(NamedTuple):
+    owner: UserID | None
+    custom: MetadataDict
+
+
+@_handle_projects_metadata_exceptions
+async def get_projects_owners_custom_metadata(
+    *,
+    engine: AsyncEngine,
+    connection: AsyncConnection | None,
+    project_uuids: list[ProjectID],
+) -> dict[ProjectID, ProjectOwnerCustomMetadata]:
+    """Single joined read of owner + custom metadata for a set of projects.
+
+    The LEFT JOIN keeps projects without a projects_metadata row (metadata = {})
+    and projects are kept even when the requester does not own them, so callers
+    can tell "not found" apart from "not owned" without extra queries. A project
+    with NULL prj_owner comes back with owner=None.
+
+    Raises:
+        ProjectCustomMetadataCorruptedError: custom stored as illegal metadata
+    """
+    if not project_uuids:
+        return {}
+
+    async with pass_or_acquire_connection(engine, connection=connection) as connection_:
+        result = await connection_.execute(
+            sa.select(
+                projects.c.uuid,
+                projects.c.prj_owner,
+                projects_metadata.c.custom,
+            )
+            .select_from(
+                sa.join(
+                    projects,
+                    projects_metadata,
+                    projects.c.uuid == projects_metadata.c.project_uuid,
+                    isouter=True,
+                )
+            )
+            .where(projects.c.uuid.in_([f"{project_uuid}" for project_uuid in project_uuids]))
+        )
+        return {
+            ProjectID(row.uuid): ProjectOwnerCustomMetadata(
+                owner=UserID(row.prj_owner) if row.prj_owner is not None else None,
+                custom=_validated_custom(row.uuid, row.custom),
+            )
+            for row in result
+        }
 
 
 @_handle_projects_metadata_exceptions

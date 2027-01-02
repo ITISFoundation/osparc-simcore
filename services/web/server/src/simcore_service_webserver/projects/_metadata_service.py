@@ -7,12 +7,11 @@ from models_library.projects import ProjectID
 from models_library.projects_nodes_io import NodeID
 from models_library.users import UserID
 from pydantic import TypeAdapter
-from simcore_postgres_database.utils_repos import pass_or_acquire_connection
 
 from ..db.plugin import get_asyncpg_engine
 from . import _metadata_repository
 from ._access_rights_service import validate_project_ownership
-from .exceptions import ProjectNotFoundError
+from .exceptions import ProjectInvalidRightsError, ProjectNotFoundError
 
 _logger = logging.getLogger(__name__)
 
@@ -20,7 +19,7 @@ _logger = logging.getLogger(__name__)
 async def get_project_custom_metadata_for_user(
     app: web.Application, user_id: UserID, project_uuid: ProjectID
 ) -> MetadataDict:
-    """raises: ProjectNotFoundError"""
+    """raises: ProjectNotFoundError, ProjectCustomMetadataCorruptedError"""
     await validate_project_ownership(get_asyncpg_engine(app), user_id=user_id, project_uuid=project_uuid)
 
     return await _metadata_repository.get_project_custom_metadata(
@@ -31,18 +30,31 @@ async def get_project_custom_metadata_for_user(
 async def batch_get_project_custom_metadata_for_user(
     app: web.Application, *, user_id: UserID, project_uuids: list[ProjectID]
 ) -> dict[ProjectID, MetadataDict]:
-    """raises: ProjectNotFoundError, ProjectInvalidRightsError"""
-    engine = get_asyncpg_engine(app)
+    """Owner-only batch read of custom metadata
+
+    raises: ProjectNotFoundError, ProjectInvalidRightsError,
+        ProjectCustomMetadataCorruptedError
+
+    One joined query fetches owner and custom metadata for every uuid, then
+    ownership is checked in request order: the first uuid without a project row
+    raises ProjectNotFoundError -- a project with a NULL prj_owner is owned by
+    no one, like get_project_owner() treats it -- and the first uuid owned by a
+    different user raises ProjectInvalidRightsError. Illegally stored metadata
+    raises ProjectCustomMetadataCorruptedError from the read itself, before any
+    ownership check.
+    """
+    rows = await _metadata_repository.get_projects_owners_custom_metadata(
+        engine=get_asyncpg_engine(app), connection=None, project_uuids=project_uuids
+    )
 
     results: dict[ProjectID, MetadataDict] = {}
-    async with pass_or_acquire_connection(engine) as connection:
-        # N.B. A single connection doesn't support concurrent queries.
-        # For concurrency: implement the following directly as a single db query, don't use multiple connections.
-        for project_uuid in project_uuids:
-            await validate_project_ownership(engine, user_id=user_id, project_uuid=project_uuid, connection=connection)
-            results[project_uuid] = await _metadata_repository.get_project_custom_metadata(
-                engine=engine, connection=connection, project_uuid=project_uuid
-            )
+    for project_uuid in project_uuids:
+        row = rows.get(project_uuid)
+        if row is None or row.owner is None:
+            raise ProjectNotFoundError(project_uuid=project_uuid)
+        if row.owner != user_id:
+            raise ProjectInvalidRightsError(user_id=user_id, project_uuid=project_uuid)
+        results[project_uuid] = row.custom
 
     return results
 
