@@ -112,12 +112,12 @@ async def test_ec2_with_instrumentation_enabled(
     )
 
     # create some EC2s
-    a1_2xlarge_config = create_ec2_instance_config("a1.2xlarge")
-    num_a1_2xlarge = faker.pyint(min_value=1, max_value=12)
-    a1_2xlarge_instances = await ec2_client.launch_instances(
-        a1_2xlarge_config,
-        min_number_of_instances=num_a1_2xlarge,
-        number_of_instances=num_a1_2xlarge,
+    c7g_2xlarge_config = create_ec2_instance_config("c7g.2xlarge")
+    num_c7g_2xlarge = faker.pyint(min_value=1, max_value=12)
+    c7g_2xlarge_instances = await ec2_client.launch_instances(
+        c7g_2xlarge_config,
+        min_number_of_instances=num_c7g_2xlarge,
+        number_of_instances=num_c7g_2xlarge,
         max_total_number_of_instances=500,
     )
 
@@ -128,8 +128,8 @@ async def test_ec2_with_instrumentation_enabled(
         check_sample_index=0,
         expected_sample={
             "name": "simcore_service_autoscaling_computational_launched_instances_total",
-            "value": num_a1_2xlarge,
-            "labels": {"instance_type": "a1.2xlarge"},
+            "value": num_c7g_2xlarge,
+            "labels": {"instance_type": "c7g.2xlarge"},
         },
     )
 
@@ -200,7 +200,7 @@ async def test_ec2_with_instrumentation_enabled(
     )
 
     # we terminate the rest
-    await ec2_client.terminate_instances(a1_2xlarge_instances)
+    await ec2_client.terminate_instances(c7g_2xlarge_instances)
 
     # we get the terminated metrics increased now
     _assert_metrics(
@@ -209,8 +209,8 @@ async def test_ec2_with_instrumentation_enabled(
         check_sample_index=2,
         expected_sample={
             "name": "simcore_service_autoscaling_computational_terminated_instances_total",
-            "value": num_a1_2xlarge,
-            "labels": {"instance_type": "a1.2xlarge"},
+            "value": num_c7g_2xlarge,
+            "labels": {"instance_type": "c7g.2xlarge"},
         },
     )
 
