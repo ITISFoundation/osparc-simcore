@@ -22,6 +22,7 @@ from aws_library.ec2._errors import (
 from aws_library.ec2._models import AWSTagKey
 from aws_library.ssm._errors import SSMAccessError
 from common_library.logging.logging_errors import create_troubleshooting_log_kwargs
+from common_library.user_messages import user_message
 from fastapi import FastAPI
 from models_library.docker import DockerLabelKey
 from models_library.generated_models.docker_rest_api import Node
@@ -84,6 +85,11 @@ from ..ssm import get_ssm_client
 from ._provider_protocol import AutoscalingProvider
 
 _logger = logging.getLogger(__name__)
+
+_MSG_INSUFFICIENT_CAPACITY: Final[str] = user_message(
+    "Required machine is currently not available. Your task will automatically start when a machine becomes available.",
+    _version=1,
+)
 
 
 def _adjust_instances_resources(
@@ -148,7 +154,9 @@ async def _analyze_current_cluster(
 
     # Build adjusted resource map from the already-adjusted allowed_instance_types
     # this accounts for OPS services, sidecar overhead, etc
-    adjusted_resources_by_type = {t.name: t.resources for t in allowed_instance_types}
+    adjusted_resources_by_type: dict[InstanceTypeType, Resources] = {
+        t.name: t.resources for t in allowed_instance_types
+    }
 
     # get the EC2 instances we have
     existing_ec2_instances = _adjust_instances_resources(
@@ -919,6 +927,7 @@ async def _launch_instances(
     )
     # parse results
     last_issue = ""
+    insufficient_capacity = False
     new_pending_instances: list[EC2InstanceData] = []
     for r in results:
         if isinstance(r, EC2TooManyInstancesError):
@@ -928,6 +937,9 @@ async def _launch_instances(
                 message="Exceptionally high load on computational cluster, please try again later.",
                 level=logging.ERROR,
             )
+        elif isinstance(r, EC2InsufficientCapacityError):
+            _logger.error("Machines could not be launched due to insufficient AWS capacity: %s", r)
+            insufficient_capacity = True
         elif isinstance(r, BaseException):
             _logger.error("Unexpected error happened when starting EC2 instance: %s", r)
             last_issue = f"{r}"
@@ -936,13 +948,23 @@ async def _launch_instances(
         else:
             new_pending_instances.append(r)
 
-    log_message = (
-        f"{sum(capped_instances.values())} new machines launched"
-        ", it might take up to "
-        f"{timedelta_as_minute_second(app_settings.AUTOSCALING_EC2_INSTANCES.EC2_INSTANCES_MAX_START_TIME)} "
-        "minutes to start, Please wait..."
-    )
-    await post_tasks_log_message(app, tasks=tasks, message=log_message, level=logging.INFO)
+    if new_pending_instances:
+        log_message = (
+            f"{len(new_pending_instances)} new machines launched"
+            ", it might take up to "
+            f"{timedelta_as_minute_second(app_settings.AUTOSCALING_EC2_INSTANCES.EC2_INSTANCES_MAX_START_TIME)} "
+            "minutes to start, Please wait..."
+        )
+        await post_tasks_log_message(app, tasks=tasks, message=log_message, level=logging.INFO)
+
+    if insufficient_capacity:
+        await post_tasks_log_message(
+            app,
+            tasks=tasks,
+            message=_MSG_INSUFFICIENT_CAPACITY,
+            level=logging.INFO,
+        )
+
     if last_issue:
         await post_tasks_log_message(
             app,
