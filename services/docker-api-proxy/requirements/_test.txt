@@ -329,7 +329,7 @@ tenacity==9.2.1
     #   -r requirements/_test.in
 toolz==1.1.0
     # via -r requirements/../../../packages/service-library/requirements/_base.in
-tqdm==4.70.1
+tqdm==4.70.2
     # via -r requirements/../../../packages/service-library/requirements/_base.in
 truststore==0.10.5
     # via
