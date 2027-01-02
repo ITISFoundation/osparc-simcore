@@ -128,6 +128,7 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
     __header: null,
     __inputsButton: null,
     __preparingInputs: null,
+    __preparingInputsListeners: null,
     __instructionsBtn: null,
     __instructionsWindow: null,
     __nodeStartButton: null,
@@ -335,6 +336,11 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
       if (this.__nodeStatusUI) {
         this.__nodeStatusUI.detachFromNode();
       }
+      if (this.__preparingInputs) {
+        (this.__preparingInputsListeners || []).forEach(id => this.__preparingInputs.removeListenerById(id));
+        this.__preparingInputsListeners = null;
+        this.__preparingInputs.detachFromNodes();
+      }
     },
 
     /**
@@ -535,9 +541,11 @@ qx.Class.define("osparc.node.slideshow.BaseNodeView", {
       }
 
       this.__preparingInputs = new osparc.widget.PreparingInputs(node.getStudy());
-      this.__preparingInputs.addListener("changePreparingNodes", () => this.__dependenciesChanged());
-      this.__preparingInputs.addListener("startPartialPipeline", e => this.fireDataEvent("startPartialPipeline", e.getData()));
-      this.__preparingInputs.addListener("stopPipeline", () => this.fireEvent("stopPipeline"));
+      this.__preparingInputsListeners = [
+        this.__preparingInputs.addListener("changePreparingNodes", () => this.__dependenciesChanged()),
+        this.__preparingInputs.addListener("startPartialPipeline", e => this.fireDataEvent("startPartialPipeline", e.getData())),
+        this.__preparingInputs.addListener("stopPipeline", () => this.fireEvent("stopPipeline"))
+      ];
       this.__dependenciesChanged();
 
       this.__instructionsBtn.setVisibility(node.getSlideshowInstructions() ? "visible" : "excluded");

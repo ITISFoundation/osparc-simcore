@@ -49,7 +49,10 @@ qx.Class.define("osparc.widget.PreparingInputs", {
       flex: 1
     });
 
-    study.addListener("changePipelineRunning", () => this.__updateRunButtonsStatus(study));
+    this.__studyListener = {
+      source: study,
+      id: study.addListener("changePipelineRunning", () => this.__updateRunButtonsStatus(study))
+    };
     this.__updateRunButtonsStatus(study);
   },
 
@@ -68,10 +71,43 @@ qx.Class.define("osparc.widget.PreparingInputs", {
     "stopPipeline": "qx.event.type.Event"
   },
 
+  destruct: function() {
+    this.detachFromNodes();
+  },
+
   members: {
+    __studyListener: null,
+    __nodeListeners: null,
+    __statusUIs: null,
     __monitoredNodesList: null,
     __runAllButton: null,
     __stopButton: null,
+
+    /** Releases subscriptions without disposing the shared node logger. */
+    detachFromNodes: function() {
+      if (this.__studyListener) {
+        this.__studyListener.source.removeListenerById(this.__studyListener.id);
+        this.__studyListener = null;
+      }
+      this.__detachMonitoredNodes();
+    },
+
+    __listenToMonitoredNode: function(source, event, callback) {
+      if (this.__nodeListeners === null) {
+        this.__nodeListeners = [];
+      }
+      this.__nodeListeners.push({
+        source,
+        id: source.addListener(event, callback, this)
+      });
+    },
+
+    __detachMonitoredNodes: function() {
+      (this.__nodeListeners || []).forEach(listener => listener.source.removeListenerById(listener.id));
+      this.__nodeListeners = null;
+      (this.__statusUIs || []).forEach(statusUI => statusUI.detachFromNode());
+      this.__statusUIs = null;
+    },
 
     __getRunAllButton: function() {
       const runAllButton = this.__runAllButton = new osparc.ui.form.FetchButton(this.tr("Run all")).set({
@@ -106,12 +142,13 @@ qx.Class.define("osparc.widget.PreparingInputs", {
     },
 
     __applyMonitoredNodes: function(monitoredNodes) {
+      this.__detachMonitoredNodes();
       monitoredNodes.forEach(monitoredNode => {
         [
           "changeRunning",
           "changeOutput"
         ].forEach(changeEvent => {
-          monitoredNode.getStatus().addListener(changeEvent, () => this.__updatePreparingNodes());
+          this.__listenToMonitoredNode(monitoredNode.getStatus(), changeEvent, () => this.__updatePreparingNodes());
         });
       });
       this.__updateMonitoredNodesList();
@@ -169,11 +206,15 @@ qx.Class.define("osparc.widget.PreparingInputs", {
             const isPipelineRunning = node.getStudy().isPipelineRunning();
             rerunBtn.setEnabled(rerunnable && !(isPipelineRunning === true));
           };
-          node.getStatus().addListener("changeRunning", () => checkRerunStatus());
-          node.getStudy().addListener("changePipelineRunning", () => checkRerunStatus());
+          this.__listenToMonitoredNode(node.getStatus(), "changeRunning", () => checkRerunStatus());
+          this.__listenToMonitoredNode(node.getStudy(), "changePipelineRunning", () => checkRerunStatus());
           checkRerunStatus();
 
           const statusUI = new osparc.ui.basic.NodeStatusUI(node);
+          if (this.__statusUIs === null) {
+            this.__statusUIs = [];
+          }
+          this.__statusUIs.push(statusUI);
           nodeLayout.add(statusUI);
           nodeLayout.add(new qx.ui.basic.Label(node.getLabel()), {
             flex: 1
