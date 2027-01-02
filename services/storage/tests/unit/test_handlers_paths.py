@@ -795,8 +795,11 @@ async def test_path_compute_size_with_file_currently_uploading(
     ],
     project_params: ProjectWithFilesParams,
 ):
-    """compute_path_size reports size 0 for a file currently uploading and
-    excludes it from its parent path's total.
+    """compute_path_size serves committed sizes while uploads are in flight
+
+    A file whose first upload is in flight has no committed version, so it reports size 0
+    and stays out of its parent path's total. A file whose re-upload is in flight keeps
+    reporting the size it committed.
 
     Before https://github.com/ITISFoundation/osparc-simcore/pull/9949, the
     request on an uploading file's path raised S3KeyNotFoundError (HTTP 404).
@@ -807,17 +810,25 @@ async def test_path_compute_size_with_file_currently_uploading(
     project, list_of_files = project_with_seeded_files
     single_file_size = project_params.allowed_file_sizes[0]
     all_file_ids = [file_id for files_in_node in list_of_files.values() for file_id in files_in_node]
-    in_flight_file_id = all_file_ids[0]
+    node_id = next(iter(list_of_files))
+    first_upload_file_id = TypeAdapter(SimcoreS3FileID).validate_python(
+        f"{project['uuid']}/{node_id}/file_currently_uploading.file"
+    )
+    reuploaded_file_id = all_file_ids[0]
 
-    url = url_from_operation_id(
-        client,
-        initialized_app,
-        "upload_file",
-        location_id=f"{location_id}",
-        file_id=in_flight_file_id,
-    ).with_query(user_id=user_id, product_name=product_name, file_size=f"{int(single_file_size)}")
-    response = await client.put(f"{url}")
-    assert_status(response, status.HTTP_200_OK, FileUploadSchema)
+    async def _start_upload(file_id: SimcoreS3FileID) -> None:
+        url = url_from_operation_id(
+            client,
+            initialized_app,
+            "upload_file",
+            location_id=f"{location_id}",
+            file_id=file_id,
+        ).with_query(user_id=user_id, product_name=product_name, file_size=f"{int(single_file_size)}")
+        response = await client.put(f"{url}")
+        assert_status(response, status.HTTP_200_OK, FileUploadSchema)
+
+    await _start_upload(first_upload_file_id)
+    await _start_upload(reuploaded_file_id)
 
     await _assert_compute_path_size(
         initialized_app,
@@ -826,7 +837,7 @@ async def test_path_compute_size_with_file_currently_uploading(
         user_id,
         product_name,
         path=Path(project["uuid"]),
-        expected_total_size=single_file_size * (len(all_file_ids) - 1),
+        expected_total_size=single_file_size * len(all_file_ids),
     )
 
     await _assert_compute_path_size(
@@ -835,8 +846,18 @@ async def test_path_compute_size_with_file_currently_uploading(
         location_id,
         user_id,
         product_name,
-        path=Path(in_flight_file_id),
+        path=Path(first_upload_file_id),
         expected_total_size=0,
+    )
+
+    await _assert_compute_path_size(
+        initialized_app,
+        client,
+        location_id,
+        user_id,
+        product_name,
+        path=Path(reuploaded_file_id),
+        expected_total_size=single_file_size,
     )
 
 

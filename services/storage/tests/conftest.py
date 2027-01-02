@@ -8,7 +8,8 @@
 
 
 import asyncio
-import datetime
+import contextlib
+import datetime as dt
 import logging
 import random
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -45,8 +46,12 @@ from models_library.api_schemas_storage.storage_schemas import (
 from models_library.basic_types import SHA256Str
 from models_library.products import ProductName
 from models_library.projects import ProjectID
-from models_library.projects_nodes import NodeID
-from models_library.projects_nodes_io import LocationID, SimcoreS3FileID, StorageFileID
+from models_library.projects_nodes_io import (
+    LocationID,
+    NodeID,
+    SimcoreS3FileID,
+    StorageFileID,
+)
 from models_library.users import UserID, UserIDAdapter
 from models_library.utils.fastapi_encoders import jsonable_encoder
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -91,6 +96,7 @@ from tenacity.retry import retry_if_exception_type
 from tenacity.stop import stop_after_delay
 from tenacity.wait import wait_fixed
 from types_aiobotocore_s3 import S3Client
+from types_aiobotocore_s3.literals import BucketVersioningStatusType
 from yarl import URL
 
 pytest_plugins = [
@@ -259,7 +265,10 @@ async def client(
 
 
 @pytest.fixture
-async def node_id(project_id: ProjectID, create_project_node: Callable[[ProjectID], Awaitable[NodeID]]) -> NodeID:
+async def node_id(
+    project_id: ProjectID,
+    create_project_node: Callable[[ProjectID], Awaitable[tuple[NodeID, dict[str, Any]]]],
+) -> NodeID:
     node_id, _node_row = await create_project_node(project_id)
     return node_id
 
@@ -470,6 +479,42 @@ async def with_versioning_enabled(
         Bucket=storage_s3_bucket,
         VersioningConfiguration={"MFADelete": "Disabled", "Status": "Enabled"},
     )
+
+
+@pytest.fixture(params=[False, True], ids=["bucket_unversioned", "bucket_versioned"])
+async def with_bucket_versioning(
+    request: pytest.FixtureRequest,
+    s3_client: S3Client,
+    storage_s3_bucket: S3BucketName,
+) -> AsyncIterator[bool]:
+    """Runs the test on an unversioned and on a versioned bucket
+
+    Suspending is the closest to unversioned a bucket that already had versioning can get,
+    a bucket never configured for it is unversioned as it is.
+    """
+    versioning_expected: bool = bool(request.param)
+    versioning_before: BucketVersioningStatusType | None = (
+        await s3_client.get_bucket_versioning(Bucket=storage_s3_bucket)
+    ).get("Status")
+
+    async def _set_versioning(versioning_status: BucketVersioningStatusType) -> None:
+        await s3_client.put_bucket_versioning(
+            Bucket=storage_s3_bucket,
+            VersioningConfiguration={"MFADelete": "Disabled", "Status": versioning_status},
+        )
+
+    if versioning_expected:
+        await _set_versioning("Enabled")
+    elif versioning_before is not None:
+        await _set_versioning("Suspended")
+
+    versioning_in_use = (await s3_client.get_bucket_versioning(Bucket=storage_s3_bucket)).get("Status")
+    assert (versioning_in_use == "Enabled") == versioning_expected
+
+    yield versioning_expected
+
+    if versioning_before is not None:
+        await _set_versioning(versioning_before)
 
 
 @pytest.fixture
@@ -969,7 +1014,7 @@ def celery_config() -> dict[str, Any]:
         "broker_connection_retry_on_startup": True,
         "broker_url": "memory://localhost//",
         "result_backend": "cache+memory://localhost//",
-        "result_expires": datetime.timedelta(days=7),
+        "result_expires": dt.timedelta(days=7),
         "result_extended": True,
         "pool": "threads",
         "task_default_queue": "default",
@@ -1038,13 +1083,17 @@ async def with_storage_celery_worker(
     register_worker_tasks(celery_app)
     register_celery_tasks(celery_app)
 
-    with start_worker(
-        celery_app,
-        pool="threads",
-        concurrency=_TEST_CELERY_WORKER_CONCURRENCY,
-        loglevel="info",
-        perform_ping_check=False,
-        queues="default,cpu_bound",
+    # celery's start_worker is typed as returning a bare Iterable, it is in fact a context manager
+    with cast(
+        contextlib.AbstractContextManager[TestWorkController],
+        start_worker(
+            celery_app,
+            pool="threads",
+            concurrency=_TEST_CELERY_WORKER_CONCURRENCY,
+            loglevel="info",
+            perform_ping_check=False,
+            queues="default,cpu_bound",
+        ),
     ) as worker:
         yield worker
 

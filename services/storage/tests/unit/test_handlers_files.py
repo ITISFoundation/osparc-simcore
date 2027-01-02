@@ -36,6 +36,7 @@ from models_library.api_schemas_storage.storage_schemas import (
     PresignedLink,
     SoftCopyBody,
 )
+from models_library.basic_types import SHA256Str
 from models_library.products import ProductName
 from models_library.projects import ProjectID
 from models_library.projects_nodes_io import LocationID, NodeID, SimcoreS3FileID
@@ -51,10 +52,12 @@ from pytest_simcore.helpers.s3 import upload_file_part
 from pytest_simcore.helpers.storage_utils import FileIDDict, ProjectWithFilesParams
 from pytest_simcore.helpers.storage_utils_file_meta_data import (
     assert_file_meta_data_in_db,
+    get_pending_upload_in_db,
 )
 from servicelib.aiohttp import status
 from simcore_service_storage.constants import S3_UNDEFINED_OR_EXTERNAL_MULTIPART_ID
 from simcore_service_storage.models import FileDownloadResponse, S3BucketName, UploadID
+from simcore_service_storage.modules.db.file_meta_data import FileMetaDataRepository
 from simcore_service_storage.simcore_s3_dsm import SimcoreS3DataManager
 from sqlalchemy.ext.asyncio import AsyncEngine
 from tenacity.asyncio import AsyncRetrying
@@ -479,6 +482,7 @@ async def test_delete_unuploaded_file_correctly_cleans_up_db_and_s3(
         expected_upload_expiration_date=None,
         expected_sha256_checksum=None,
     )
+    assert await get_pending_upload_in_db(sqlalchemy_async_engine, file_id=simcore_file_id) is None
     # the multipart upload shall be aborted
     await assert_multipart_uploads_in_progress(
         storage_s3_client,
@@ -772,12 +776,12 @@ async def test_upload_twice_and_fail_second_time_shall_keep_first_version(
 
     # 2. create an upload link for the second file
     upload_link = await create_upload_file_link_v2(uploaded_file_id, link_type="PRESIGNED", file_size=file_size)
-    # we shall have an entry in the db, waiting for upload
+    # the first version keeps describing the file until the second upload completes
     await assert_file_meta_data_in_db(
         sqlalchemy_async_engine,
         file_id=uploaded_file_id,
         expected_entry_exists=True,
-        expected_file_size=-1,
+        expected_file_size=file_size,
         expected_upload_id=bool(file_size >= MULTIPART_UPLOADS_MIN_TOTAL_SIZE),
         expected_upload_expiration_date=True,
         expected_sha256_checksum=None,
@@ -821,6 +825,285 @@ async def test_upload_twice_and_fail_second_time_shall_keep_first_version(
 @pytest.fixture
 def file_size() -> ByteSize:
     return TypeAdapter(ByteSize).validate_python("1Mib")
+
+
+@pytest.mark.parametrize(
+    "location_id",
+    [SimcoreS3DataManager.get_location_id()],
+    ids=[SimcoreS3DataManager.get_location_name()],
+    indirect=True,
+)
+async def test_starting_a_reupload_keeps_previous_version_readable(
+    sqlalchemy_async_engine: AsyncEngine,
+    initialized_app: FastAPI,
+    client: httpx2.AsyncClient,
+    location_id: LocationID,
+    user_id: UserID,
+    storage_s3_client: SimcoreS3API,
+    storage_s3_bucket: S3BucketName,
+    with_bucket_versioning: bool,
+    upload_file: Callable[[ByteSize, str], Awaitable[tuple[Path, SimcoreS3FileID]]],
+    create_upload_file_link_v2: Callable[..., Awaitable[FileUploadSchema]],
+    faker: Faker,
+    tmp_path: Path,
+):
+    """A re-upload in flight leaves the stored object and its metadata to the readers"""
+    file_size = TypeAdapter(ByteSize).validate_python("1Mib")
+    uploaded_file, file_id = await upload_file(file_size, faker.file_name())
+    file_meta_data_repo = FileMetaDataRepository.instance(sqlalchemy_async_engine)
+    committed_fmd = await file_meta_data_repo.get(file_id=file_id)
+
+    await create_upload_file_link_v2(
+        file_id,
+        link_type=LinkType.PRESIGNED.value,
+        file_size=TypeAdapter(ByteSize).validate_python("2Mib"),
+    )
+
+    started_fmd = await file_meta_data_repo.get(file_id=file_id)
+    assert started_fmd.model_dump() == committed_fmd.model_dump()
+    pending_upload = await get_pending_upload_in_db(sqlalchemy_async_engine, file_id=file_id)
+    assert pending_upload is not None
+    assert pending_upload.expires_at
+
+    download_url = url_from_operation_id(
+        client,
+        initialized_app,
+        "download_file",
+        location_id=f"{location_id}",
+        file_id=file_id,
+    ).with_query(user_id=user_id)
+    response = await client.get(f"{download_url}")
+    data, error = assert_status(response, status.HTTP_200_OK, FileDownloadResponse)
+    assert not error
+    assert data
+    await _assert_file_downloaded(faker, tmp_path, link=data.link, uploaded_file=uploaded_file)
+
+
+@pytest.mark.parametrize(
+    "location_id",
+    [SimcoreS3DataManager.get_location_id()],
+    ids=[SimcoreS3DataManager.get_location_name()],
+    indirect=True,
+)
+async def test_abort_of_a_reupload_keeps_previous_version(
+    sqlalchemy_async_engine: AsyncEngine,
+    client: httpx2.AsyncClient,
+    storage_s3_client: SimcoreS3API,
+    storage_s3_bucket: S3BucketName,
+    with_bucket_versioning: bool,
+    upload_file: Callable[[ByteSize, str], Awaitable[tuple[Path, SimcoreS3FileID]]],
+    create_upload_file_link_v2: Callable[..., Awaitable[FileUploadSchema]],
+    faker: Faker,
+):
+    """Aborting a re-upload aborts its multipart upload and drops its pending row"""
+    file_size = TypeAdapter(ByteSize).validate_python("100Mib")
+    _, file_id = await upload_file(file_size, faker.file_name())
+    file_meta_data_repo = FileMetaDataRepository.instance(sqlalchemy_async_engine)
+    committed_fmd = await file_meta_data_repo.get(file_id=file_id)
+
+    upload_link = await create_upload_file_link_v2(file_id, link_type=LinkType.PRESIGNED.value, file_size=file_size)
+    pending_upload = await get_pending_upload_in_db(sqlalchemy_async_engine, file_id=file_id)
+    assert pending_upload is not None
+    assert pending_upload.upload_id
+    await assert_multipart_uploads_in_progress(
+        storage_s3_client,
+        storage_s3_bucket,
+        expected_upload_ids=[f"{pending_upload.upload_id}"],
+    )
+
+    abort_url = URL(f"{upload_link.links.abort_upload}").relative()
+    response = await client.post(f"{abort_url}")
+    assert_status(response, status.HTTP_204_NO_CONTENT, None)
+
+    assert await get_pending_upload_in_db(sqlalchemy_async_engine, file_id=file_id) is None
+    await assert_multipart_uploads_in_progress(storage_s3_client, storage_s3_bucket, expected_upload_ids=None)
+    aborted_fmd = await file_meta_data_repo.get(file_id=file_id)
+    assert aborted_fmd.file_size == file_size
+    assert aborted_fmd.entity_tag == committed_fmd.entity_tag
+    assert aborted_fmd.upload_id is None
+    assert aborted_fmd.upload_expires_at is None
+    s3_metadata = await storage_s3_client.get_object_metadata(bucket=storage_s3_bucket, object_key=file_id)
+    assert s3_metadata.size == file_size
+
+
+@pytest.mark.parametrize(
+    "location_id",
+    [SimcoreS3DataManager.get_location_id()],
+    ids=[SimcoreS3DataManager.get_location_name()],
+    indirect=True,
+)
+async def test_completing_a_reupload_replaces_content_and_metadata(
+    sqlalchemy_async_engine: AsyncEngine,
+    initialized_app: FastAPI,
+    client: httpx2.AsyncClient,
+    location_id: LocationID,
+    user_id: UserID,
+    storage_s3_client: SimcoreS3API,
+    storage_s3_bucket: S3BucketName,
+    with_bucket_versioning: bool,
+    upload_file: Callable[..., Awaitable[tuple[Path, SimcoreS3FileID]]],
+    faker: Faker,
+    tmp_path: Path,
+):
+    """Completing a re-upload swaps object, size and etag, and drops the pending row"""
+    old_size = TypeAdapter(ByteSize).validate_python("1Mib")
+    new_size = TypeAdapter(ByteSize).validate_python("2Mib")
+    _, file_id = await upload_file(old_size, faker.file_name())
+    file_meta_data_repo = FileMetaDataRepository.instance(sqlalchemy_async_engine)
+    committed_fmd = await file_meta_data_repo.get(file_id=file_id)
+
+    new_file, _ = await upload_file(new_size, faker.file_name(), file_id)
+
+    fmd = await file_meta_data_repo.get(file_id=file_id)
+    assert fmd.file_size == new_size
+    assert fmd.entity_tag is not None
+    assert fmd.entity_tag != committed_fmd.entity_tag
+    s3_metadata = await storage_s3_client.get_object_metadata(bucket=storage_s3_bucket, object_key=file_id)
+    assert s3_metadata.size == new_size
+    assert fmd.entity_tag == s3_metadata.e_tag
+    assert await get_pending_upload_in_db(sqlalchemy_async_engine, file_id=file_id) is None
+
+    download_url = url_from_operation_id(
+        client,
+        initialized_app,
+        "download_file",
+        location_id=f"{location_id}",
+        file_id=file_id,
+    ).with_query(user_id=user_id)
+    response = await client.get(f"{download_url}")
+    data, error = assert_status(response, status.HTTP_200_OK, FileDownloadResponse)
+    assert not error
+    assert data
+    await _assert_file_downloaded(faker, tmp_path, link=data.link, uploaded_file=new_file)
+
+
+@pytest.mark.parametrize(
+    "location_id",
+    [SimcoreS3DataManager.get_location_id()],
+    ids=[SimcoreS3DataManager.get_location_name()],
+    indirect=True,
+)
+async def test_completing_a_reupload_with_another_sha256_checksum_updates_the_row(
+    sqlalchemy_async_engine: AsyncEngine,
+    upload_file: Callable[..., Awaitable[tuple[Path, SimcoreS3FileID]]],
+    faker: Faker,
+):
+    """Completing a re-upload replaces the stored checksum by the one it was started with"""
+    file_size = TypeAdapter(ByteSize).validate_python("1Mib")
+    first_checksum = TypeAdapter(SHA256Str).validate_python(faker.sha256())
+    second_checksum = TypeAdapter(SHA256Str).validate_python(faker.sha256())
+    _, file_id = await upload_file(file_size, faker.file_name(), sha256_checksum=first_checksum)
+
+    await upload_file(file_size, faker.file_name(), file_id, sha256_checksum=second_checksum)
+
+    fmd = await FileMetaDataRepository.instance(sqlalchemy_async_engine).get(file_id=file_id)
+    assert fmd.sha256_checksum == second_checksum
+
+
+@pytest.mark.parametrize(
+    "location_id",
+    [SimcoreS3DataManager.get_location_id()],
+    ids=[SimcoreS3DataManager.get_location_name()],
+    indirect=True,
+)
+async def test_completing_a_reupload_without_a_sha256_checksum_clears_the_stored_one(
+    sqlalchemy_async_engine: AsyncEngine,
+    upload_file: Callable[..., Awaitable[tuple[Path, SimcoreS3FileID]]],
+    faker: Faker,
+):
+    """A re-upload started without a checksum leaves none behind once it completes"""
+    file_size = TypeAdapter(ByteSize).validate_python("1Mib")
+    checksum = TypeAdapter(SHA256Str).validate_python(faker.sha256())
+    _, file_id = await upload_file(file_size, faker.file_name(), sha256_checksum=checksum)
+
+    await upload_file(file_size, faker.file_name(), file_id)
+
+    fmd = await FileMetaDataRepository.instance(sqlalchemy_async_engine).get(file_id=file_id)
+    assert fmd.sha256_checksum is None
+
+
+@pytest.mark.parametrize(
+    "location_id",
+    [SimcoreS3DataManager.get_location_id()],
+    ids=[SimcoreS3DataManager.get_location_name()],
+    indirect=True,
+)
+async def test_upload_file_with_a_type_mismatch_returns_conflict(
+    sqlalchemy_async_engine: AsyncEngine,
+    initialized_app: FastAPI,
+    client: httpx2.AsyncClient,
+    location_id: LocationID,
+    user_id: UserID,
+    project_id: ProjectID,
+    node_id: NodeID,
+    create_empty_directory: Callable[[str, ProjectID, NodeID], Awaitable[SimcoreS3FileID]],
+):
+    directory_file_id = await create_empty_directory("a-directory", project_id, node_id)
+    file_meta_data_repo = FileMetaDataRepository.instance(sqlalchemy_async_engine)
+    directory_fmd = await file_meta_data_repo.get(file_id=directory_file_id)
+
+    url = url_from_operation_id(
+        client,
+        initialized_app,
+        "upload_file",
+        location_id=f"{location_id}",
+        file_id=directory_file_id,
+    ).with_query(user_id=user_id, file_size="1", link_type=LinkType.PRESIGNED.value)
+    response = await client.put(f"{url}")
+
+    data, error = assert_status(response, status.HTTP_409_CONFLICT, None)
+    assert data is None
+    assert len(error["errors"]) == 1
+    assert f"{directory_file_id}" in error["errors"][0]
+
+    unchanged_fmd = await file_meta_data_repo.get(file_id=directory_file_id)
+    assert unchanged_fmd.model_dump() == directory_fmd.model_dump()
+    assert await get_pending_upload_in_db(sqlalchemy_async_engine, file_id=directory_file_id) is None
+
+
+@pytest.mark.parametrize(
+    "location_id",
+    [SimcoreS3DataManager.get_location_id()],
+    ids=[SimcoreS3DataManager.get_location_name()],
+    indirect=True,
+)
+async def test_upload_directory_with_a_type_mismatch_returns_conflict(
+    sqlalchemy_async_engine: AsyncEngine,
+    initialized_app: FastAPI,
+    client: httpx2.AsyncClient,
+    location_id: LocationID,
+    user_id: UserID,
+    storage_s3_client: SimcoreS3API,
+    storage_s3_bucket: S3BucketName,
+    upload_file: Callable[..., Awaitable[tuple[Path, SimcoreS3FileID]]],
+    faker: Faker,
+):
+    """A directory upload onto a committed file conflicts and changes nothing at all"""
+    file_size = TypeAdapter(ByteSize).validate_python("1Mib")
+    _, file_id = await upload_file(file_size, faker.file_name())
+    file_meta_data_repo = FileMetaDataRepository.instance(sqlalchemy_async_engine)
+    committed_fmd = await file_meta_data_repo.get(file_id=file_id)
+
+    url = url_from_operation_id(
+        client,
+        initialized_app,
+        "upload_file",
+        location_id=f"{location_id}",
+        file_id=file_id,
+    ).with_query(user_id=user_id, file_size="0", link_type=LinkType.S3.value, is_directory="true")
+    response = await client.put(f"{url}")
+
+    data, error = assert_status(response, status.HTTP_409_CONFLICT, None)
+    assert data is None
+    assert len(error["errors"]) == 1
+    assert f"{file_id}" in error["errors"][0]
+
+    unchanged_fmd = await file_meta_data_repo.get(file_id=file_id)
+    assert unchanged_fmd.model_dump() == committed_fmd.model_dump()
+    assert await get_pending_upload_in_db(sqlalchemy_async_engine, file_id=file_id) is None
+    s3_metadata = await storage_s3_client.get_object_metadata(bucket=storage_s3_bucket, object_key=file_id)
+    assert s3_metadata.size == file_size
+    assert not await storage_s3_client.list_ongoing_multipart_uploads(bucket=storage_s3_bucket)
 
 
 async def _assert_file_downloaded(faker: Faker, tmp_path: Path, link: AnyUrl, uploaded_file: Path):
@@ -1198,6 +1481,76 @@ async def test_copy_as_soft_link(
     assert not error
     assert fmd
     assert fmd.file_id == link_id
+
+
+@pytest.mark.parametrize(
+    "location_id",
+    [SimcoreS3DataManager.get_location_id()],
+    ids=[SimcoreS3DataManager.get_location_name()],
+    indirect=True,
+)
+async def test_uploading_onto_a_soft_link_id_replaces_the_link_and_keeps_the_target(
+    sqlalchemy_async_engine: AsyncEngine,
+    initialized_app: FastAPI,
+    client: httpx2.AsyncClient,
+    location_id: LocationID,
+    user_id: UserID,
+    node_id: NodeID,
+    storage_s3_client: SimcoreS3API,
+    storage_s3_bucket: S3BucketName,
+    upload_file: Callable[..., Awaitable[tuple[Path, SimcoreS3FileID]]],
+    faker: Faker,
+    tmp_path: Path,
+):
+    """Uploading a file onto a soft link id replaces the link, the target of the link
+    keeps its object and its row untouched"""
+    target_size = TypeAdapter(ByteSize).validate_python("1Mib")
+    new_size = TypeAdapter(ByteSize).validate_python("2Mib")
+    _, target_id = await upload_file(target_size, faker.file_name())
+    file_meta_data_repo = FileMetaDataRepository.instance(sqlalchemy_async_engine)
+    committed_target = await file_meta_data_repo.get(file_id=target_id)
+
+    link_id = TypeAdapter(SimcoreS3FileID).validate_python(f"api/{uuid4()}/{faker.file_name()}")
+    url = url_from_operation_id(client, initialized_app, "copy_as_soft_link", file_id=target_id).with_query(
+        user_id=user_id
+    )
+    response = await client.post(f"{url}", json=jsonable_encoder(SoftCopyBody(link_id=link_id)))
+    link_fmd, error = assert_status(response, status.HTTP_200_OK, FileMetaDataGet)
+    assert not error
+    assert link_fmd
+    link_row = await file_meta_data_repo.get(file_id=link_id)
+    assert link_row.is_soft_link
+    assert link_row.object_name == committed_target.object_name
+
+    # a file upload starts on the very id the link lives on
+    new_file, _ = await upload_file(new_size, faker.file_name(), link_id)
+
+    # the target keeps its row and its bytes
+    assert (await file_meta_data_repo.get(file_id=target_id)).model_dump() == committed_target.model_dump()
+    target_s3_metadata = await storage_s3_client.get_object_metadata(bucket=storage_s3_bucket, object_key=target_id)
+    assert target_s3_metadata.size == target_size
+
+    # the link id now has its own row, no longer a soft link, describing the new object
+    new_link_row = await file_meta_data_repo.get(file_id=link_id)
+    assert not new_link_row.is_soft_link
+    assert new_link_row.object_name == f"{link_id}"
+    assert new_link_row.file_size == new_size
+    link_s3_metadata = await storage_s3_client.get_object_metadata(bucket=storage_s3_bucket, object_key=link_id)
+    assert new_link_row.entity_tag == link_s3_metadata.e_tag
+
+    # downloading the link id returns the new bytes
+    download_url = url_from_operation_id(
+        client,
+        initialized_app,
+        "download_file",
+        location_id=f"{location_id}",
+        file_id=link_id,
+    ).with_query(user_id=user_id)
+    response = await client.get(f"{download_url}")
+    data, error = assert_status(response, status.HTTP_200_OK, FileDownloadResponse)
+    assert not error
+    assert data
+    await _assert_file_downloaded(faker, tmp_path, link=data.link, uploaded_file=new_file)
 
 
 async def _list_files(
